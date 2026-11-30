@@ -25,6 +25,7 @@
   "files": [
     "dist",
     "README.md",
+    "FACTORISED_LINKS.md",
     "TREE_SCHEMA.md",
     "ANNOTATION_SCHEMA.md",
     "LICENSE"
