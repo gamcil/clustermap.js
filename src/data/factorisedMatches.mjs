@@ -144,6 +144,55 @@ export class FactorisedMatches {
       setGenes: this.#members.length, querySet: this.#query.length, targetSet: this.#target.length,
       identity: this.#identity.length, similarity: this.#similarity.length };
   }
+
+  // A data-derived colour scale needs score extrema, not the expanded links.
+  identityExtent(availableGenes = null) {
+    const minimumRank = new Float64Array(this.#offsets.length - 1).fill(Infinity);
+    const maximumRank = new Float64Array(this.#offsets.length - 1).fill(-Infinity);
+    for (let set = 0; set < minimumRank.length; set++) {
+      for (let i = this.#offsets[set]; i < this.#offsets[set + 1]; i++) {
+        const gene = this.#members[i];
+        if (availableGenes && !availableGenes.has(this.#genes[gene])) continue;
+        minimumRank[set] = Math.min(minimumRank[set], this.#ranks[gene]);
+        maximumRank[set] = Math.max(maximumRank[set], this.#ranks[gene]);
+      }
+    }
+    const changed = new Map();
+    for (const uid of new Set([...this.#deleted, ...this.#updates.keys()])) {
+      const position = this.#find(uid);
+      if (!position) continue;
+      let ids = changed.get(position[0]);
+      if (!ids) changed.set(position[0], ids = new Set());
+      ids.add(uid);
+    }
+    let min = Infinity, max = -Infinity;
+    const include = (identity) => {
+      if (!Number.isFinite(identity)) return;
+      min = Math.min(min, identity); max = Math.max(max, identity);
+    };
+    for (const [uid] of this.#updates) {
+      const link = this.get(uid);
+      if (link && (!availableGenes || availableGenes.has(link.query.uid) && availableGenes.has(link.target.uid))) include(link.identity);
+    }
+    for (let match = 0; match < this.#query.length; match++) {
+      const query = this.#query[match], target = this.#target[match];
+      if (!(minimumRank[query] < maximumRank[target])) continue;
+      const touched = changed.get(match);
+      if (!touched) { include(this.#identity[match]); continue; }
+      let unchanged = false;
+      for (let q = this.#offsets[query]; q < this.#offsets[query + 1] && !unchanged; q++) {
+        const queryGene = this.#members[q], queryId = this.#genes[queryGene];
+        if (availableGenes && !availableGenes.has(queryId)) continue;
+        for (let t = this.#offsets[target]; t < this.#offsets[target + 1]; t++) {
+          const targetGene = this.#members[t], targetId = this.#genes[targetGene];
+          if (this.#ranks[queryGene] >= this.#ranks[targetGene] || availableGenes && !availableGenes.has(targetId)) continue;
+          if (!touched.has(factorisedLinkId(queryId, targetId))) { unchanged = true; break; }
+        }
+      }
+      if (unchanged) include(this.#identity[match]);
+    }
+    return min === Infinity ? null : [min, max];
+  }
   *columnChunks(name, chunkSize = 1024 * 1024) {
     const columns = { geneClusterRanks: this.#ranks, setOffsets: this.#offsets, setGenes: this.#members,
       querySet: this.#query, targetSet: this.#target, identity: this.#identity, similarity: this.#similarity };

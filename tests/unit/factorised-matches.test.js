@@ -245,8 +245,10 @@ test("scene projects factorised links only for adjacent clusters, including afte
       genes: genes.map((uid, i) => ({ uid, start: i * 20, end: i * 20 + 10, strand: 1 })) }] })),
     links: source, groups: [{ uid: "g", genes: fixture().genes }], config: { updateGroups: false } });
   const runtime = createChartRuntime(), state = createChartState(data);
+  runtime.configure({ colourBar: { domain: { minMode: "data", maxMode: "data" } } });
   runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state);
   const scene = runtime.updateScene(data);
+  assert.deepEqual(runtime.scales.score.domain(), source.identityExtent(new Set(fixture().genes)));
   const ac = factorisedLinkId("a", "c"), ae = factorisedLinkId("a", "e");
   assert.equal(scene.links.get(ac).visible, true);
   assert.equal(scene.links.get(ae).visible, false);
@@ -261,4 +263,15 @@ test("scene projects factorised links only for adjacent clusters, including afte
   const subsetIndex = createChartIndex(subset);
   assert.equal(subsetIndex.linksByClusterPair.get(clusterPairKey("first", "second")), undefined);
   assert.ok(subsetIndex.linksByClusterPair.get(clusterPairKey("first", "third")).includes(ae));
+});
+
+test("data-derived score extents include sparse edits and exclude absent or deleted pairs", () => {
+  const source = new FactorisedMatches(fixture());
+  const ids = [...source.values()].map((link) => link.uid);
+  const changed = source.withUpdates([{ uid: ids[0], changes: { identity: 0.2 } }]).withDeleted([ids[1]]);
+  for (const genes of [null, new Set(["a", "c", "e"]), new Set(["a"])]) {
+    const scores = [...changed.values()].filter((link) => !genes || genes.has(link.query.uid) && genes.has(link.target.uid))
+      .map((link) => link.identity).filter(Number.isFinite);
+    assert.deepEqual(changed.identityExtent(genes), scores.length ? [Math.min(...scores), Math.max(...scores)] : null);
+  }
 });

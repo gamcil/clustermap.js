@@ -1,4 +1,5 @@
 import { CompactLinkStore } from "../data/linkStore.mjs";
+import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { clusterLabelWidth } from "../scene/clusterLabels.mjs";
 import { quantize } from "d3-interpolate";
 import { scaleLinear, scaleOrdinal, scaleSequential } from "d3-scale";
@@ -156,7 +157,11 @@ function updateIdentityScale(data) {
   const domain = config.colourBar.domain;
   let dataMin = Infinity, dataMax = -Infinity;
   if (domain.minMode === "data" || domain.maxMode === "data") {
-    for (const link of data.links instanceof CompactLinkStore ? data.links.values() : data.links) {
+    if (data.links instanceof FactorisedMatches) {
+      const genes = new Set(data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.map((gene) => gene.uid))));
+      const extent = data.links.identityExtent(genes);
+      if (extent) [dataMin, dataMax] = extent;
+    } else for (const link of data.links instanceof CompactLinkStore ? data.links.values() : data.links) {
       const identity = Number(link.identity);
       if (!Number.isFinite(identity)) continue;
       dataMin = Math.min(dataMin, identity);
