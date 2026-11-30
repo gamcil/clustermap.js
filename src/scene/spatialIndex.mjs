@@ -1,3 +1,5 @@
+import { comparePainterOrder, validPainterOrder } from "./painterOrder.mjs";
+
 const DEFAULT_CELL_WIDTH = 100;
 const DEFAULT_CELL_HEIGHT = 50;
 
@@ -96,7 +98,7 @@ export function patchSpatialIndex(index, entries) {
       continue;
     }
     if (index.sparseOrder) {
-      if (!Number.isFinite(order)) throw new TypeError("Sparse spatial index entries require painter order.");
+      if (!validPainterOrder(order)) throw new TypeError("Sparse spatial index entries require painter order.");
       orderById.set(id, order);
     }
     boundsById.set(id, bounds);
@@ -138,7 +140,7 @@ export function queryViewport(index, viewport) {
  */
 export function queryViewportOrdered(index, viewport) {
   return [...queryViewport(index, viewport)].sort(
-    (left, right) => index.orderById.get(left) - index.orderById.get(right)
+    (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
   );
 }
 
@@ -149,7 +151,7 @@ const orderedIdsCache = new WeakMap();
 export function allIndexedIds(index) {
   let ids = orderedIdsCache.get(index);
   if (!ids) {
-    ids = [...index.boundsById.keys()].sort((a, b) => index.orderById.get(a) - index.orderById.get(b));
+    ids = [...index.boundsById.keys()].sort((a, b) => comparePainterOrder(index.orderById.get(a), index.orderById.get(b)));
     orderedIdsCache.set(index, ids);
   }
   return ids;
@@ -181,6 +183,6 @@ function pointCandidates(index, point) {
 /** Return point candidates in the order they were added to the index. */
 export function queryPointOrdered(index, point) {
   return pointCandidates(index, point).sort(
-    (left, right) => index.orderById.get(left) - index.orderById.get(right)
+    (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
   );
 }

@@ -114,8 +114,13 @@ export class FactorisedMatches {
 
   get(uid) {
     if (this.#deleted.has(uid)) return;
-    return this.#getBase(uid);
+    const position = this.#find(uid);
+    return position && this.#record(...position);
   }
+
+  // The three coordinates preserve expansion order without assigning a
+  // potentially unsafe integer position to every implied link.
+  order(uid) { return this.#deleted.has(uid) ? undefined : this.#find(uid); }
 
   clusterRanksForLink(uid) {
     const record = this.get(uid);
@@ -158,7 +163,7 @@ export class FactorisedMatches {
     }
   }
 
-  #getBase(uid) {
+  #find(uid) {
     if (typeof uid !== "string" || !uid.startsWith(linkPrefix)) return;
     let pair;
     try { pair = JSON.parse(uid.slice(linkPrefix.length)); } catch { return; }
@@ -169,7 +174,7 @@ export class FactorisedMatches {
     if (querySet === 0xffffffff || targetSet === 0xffffffff) return;
     for (let i = this.#matchOffsets[querySet]; i < this.#matchOffsets[querySet + 1]; i++) {
       const match = this.#matchPositions[i];
-      if (this.#target[match] === targetSet) return this.#record(match, query, target);
+      if (this.#target[match] === targetSet) return [match, query, target];
     }
   }
 

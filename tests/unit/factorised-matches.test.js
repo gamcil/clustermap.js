@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { FactorisedMatches, factorisedLinkId } from "../../src/data/factorisedMatches.mjs";
 import { createLinkVisibility, filterLinks } from "../../src/links/groups.mjs";
 import { factorisedLinkIndex } from "../../src/data/factorisedIndex.mjs";
+import { comparePainterOrder } from "../../src/scene/painterOrder.mjs";
 
 function fixture() {
   return {
@@ -176,4 +177,6 @@ test("gene lookup preserves expanded match and member order", () => {
     const expected = all.filter((id) => { const link = source.get(id); return link.query.uid === uid || link.target.uid === uid; });
     assert.deepEqual([...source.linksForGene(uid)].map((link) => link.uid), expected);
   }
+  const sorted = [...all].reverse().sort((a, b) => comparePainterOrder(source.order(a), source.order(b)));
+  assert.deepEqual(sorted, all);
 });

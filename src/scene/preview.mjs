@@ -4,6 +4,7 @@ import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint, or
 import { arrangeTrimIndicators, createTrimIndicators } from "../loci/trimIndicators.mjs";
 import { overlayLinkRecords } from "./linkRecords.mjs";
 import { sameCoordinate } from "../utils/values.mjs";
+import { comparePainterOrder } from "./painterOrder.mjs";
 
 function clusterUidForLocus(locus) {
   return locus.cluster?.uid ?? locus.cluster?.source?.uid ?? locus.source.clusterUid;
@@ -707,7 +708,7 @@ export function interpolateScene(previous, scene, amount) {
   }
   const links = overlayLinkRecords(scene.links, changedLinks);
   const animationLinkIds = previousBounds && nextBounds
-    ? [...changedLinks.keys()].sort((a, b) => scene.links.get(a).order - scene.links.get(b).order) : null;
+    ? [...changedLinks.keys()].sort((a, b) => comparePainterOrder(scene.links.get(a).order, scene.links.get(b).order)) : null;
 
   const priorPanels = new Map((previous.annotationPanels || []).map((panel) => [panel.uid, panel]));
   const annotationPanels = (scene.annotationPanels || []).map((panel) => ({ ...panel,

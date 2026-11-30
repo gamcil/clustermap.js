@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+test("sparse spatial indexes preserve tuple painter order through patches", async () => {
+  const { createSpatialIndex, patchSpatialIndex, queryViewportOrdered, queryPointOrdered, allIndexedIds } = await import("../../src/scene/spatialIndex.mjs");
+  const bounds = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
+  let index = createSpatialIndex([["later", bounds, [1, 0, 0]], ["early", bounds, [0, 100, 200]]], { sparseOrder: true });
+  index = patchSpatialIndex(index, [["middle", bounds, [0, 101, 1]]]);
+  const expected = ["early", "middle", "later"];
+  assert.deepEqual(queryViewportOrdered(index, bounds), expected);
+  assert.deepEqual(queryPointOrdered(index, { x: 0.5, y: 0.5 }), expected);
+  assert.deepEqual(allIndexedIds(index), expected);
+  assert.throws(() => patchSpatialIndex(index, [["invalid", bounds, [0, NaN]]]), /painter order/);
+});
+
 test("sparse painter order tracks only bounded records and restores original order", async () => {
   const { createSpatialIndex, patchSpatialIndex, queryViewportOrdered, allIndexedIds } = await import("../../src/scene/spatialIndex.mjs");
   const box = { minX: 0, maxX: 10, minY: 0, maxY: 10 };

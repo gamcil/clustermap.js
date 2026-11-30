@@ -7,6 +7,7 @@ import { sameCoordinate } from "../utils/values.mjs";
 import { worldViewport } from "../scene/camera.mjs";
 import { sceneRecordsInViewport } from "../scene/viewport.mjs";
 import { allIndexedIds } from "../scene/spatialIndex.mjs";
+import { comparePainterOrder } from "../scene/painterOrder.mjs";
 import { figureConfig } from "../ui/theme.mjs";
 import { sampleLinkGeometry, clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint } from "../links/layout.mjs";
 import { linkColours } from "../links/style.mjs";
@@ -496,7 +497,7 @@ function sceneLinkCandidates(scene) {
   for (let i = 1; i < scene.clusterOrder.length; i++) {
     for (const uid of scene.linksByClusterPair.get(clusterPairKey(scene.clusterOrder[i - 1], scene.clusterOrder[i])) || []) ids.add(uid);
   }
-  return [...ids].map((uid) => scene.links.get(uid)).filter(Boolean).sort((a, b) => a.order - b.order);
+  return [...ids].map((uid) => scene.links.get(uid)).filter(Boolean).sort((a, b) => comparePainterOrder(a.order, b.order));
 }
 
 // A row translation can reuse gene and track vertices with the same cluster
@@ -1017,7 +1018,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       const link = scene.links.get(uid);
       if (link && linkVisibleForPreview(scene, link, nextPreview, config)) links.push(link);
     }
-    links.sort((a, b) => a.order - b.order);
+    links.sort((a, b) => comparePainterOrder(a.order, b.order));
     const offset = (uid, axis) => {
       const slot = geometry.clusterSlots.get(uid);
       return slot === undefined ? 0 : clusterBaseOffsets[slot * 2 + axis];

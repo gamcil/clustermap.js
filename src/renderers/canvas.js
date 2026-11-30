@@ -6,6 +6,7 @@ import { boundsInViewport, worldViewport, worldPoint } from "../scene/camera.mjs
 import { figureConfig } from "../ui/theme.mjs";
 import { sceneRecordsInViewport } from "../scene/viewport.mjs";
 import { allIndexedIds } from "../scene/spatialIndex.mjs";
+import { comparePainterOrder } from "../scene/painterOrder.mjs";
 import {
   interpolateScene,
   clusterPreviewInViewport,
@@ -408,7 +409,7 @@ function recordsForClusterPreview(
   const links = [...linkUids]
     .map((uid) => scene.links.get(uid))
     .filter(Boolean)
-    .sort((left, right) => left.order - right.order);
+    .sort((left, right) => comparePainterOrder(left.order, right.order));
 
   return { clusters, loci, genes, links };
 }
@@ -604,7 +605,7 @@ export function renderCanvas({
       if (affected?.size) {
         linkIds = [...new Set([...linkIds, ...affected])]
           .filter((uid) => displayScene.links.has(uid))
-          .sort((a, b) => displayScene.links.get(a).order - displayScene.links.get(b).order);
+          .sort((a, b) => comparePainterOrder(displayScene.links.get(a).order, displayScene.links.get(b).order));
       }
     }
   }
