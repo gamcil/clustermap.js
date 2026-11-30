@@ -1,4 +1,5 @@
 import { CompactLinkStore } from "./linkStore.mjs";
+import { FactorisedMatches } from "./factorisedMatches.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
 import { treeMetrics } from "../tree/model.mjs";
 /** Prune absent leaves and collapse unary ancestors without changing source records. */
@@ -83,7 +84,7 @@ export function visibleChartData(data, state) {
   const nodeIds = new Set(tree?.nodes.map((node) => node.uid));
   const hasEndpoint = (endpoint) => endpoint.kind === "span"
     ? locusIds.has(endpoint.locusId) : geneIds.has(endpointGeneId(endpoint));
-  const links = data.links instanceof CompactLinkStore
+  const links = data.links instanceof FactorisedMatches ? data.links : data.links instanceof CompactLinkStore
     ? data.links.filterEndpoints(geneIds, locusIds)
     : data.links.filter((link) => hasEndpoint(link.query) && hasEndpoint(link.target));
   return { ...data, clusters, tree,

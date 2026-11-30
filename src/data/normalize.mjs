@@ -1,4 +1,5 @@
 import { CompactLinkStore, linkStoreFromRecords } from "./linkStore.mjs";
+import { FactorisedMatches } from "./factorisedMatches.mjs";
 import { validateTreePresentation } from "../tree/model.mjs";
 import { validateAnnotationPanels } from "../annotations/model.mjs";
 import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
@@ -55,7 +56,7 @@ function validateRecordIds(data) {
     records("loci", cluster.loci);
     for (const locus of cluster.loci) records("genes", locus.genes);
   }
-  if (!(data.links instanceof CompactLinkStore)) records("links", data.links);
+  if (!(data.links instanceof CompactLinkStore) && !(data.links instanceof FactorisedMatches)) records("links", data.links);
   records("groups", data.groups ?? []);
 }
 
@@ -76,7 +77,7 @@ function validateRecords(data) {
       if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
     }
   }
-  for (const link of data.links instanceof CompactLinkStore ? [] : data.links) {
+  for (const link of data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? [] : data.links) {
     for (const side of ["query", "target"]) {
       const endpoint = link[side];
       if (!isPlainObject(endpoint)) fail(`link '${link.uid}' ${side} requires an endpoint`);
@@ -112,7 +113,7 @@ export function normalizeChartData(data, treeConfig = {}) {
   validateRecordIds(data);
   validateRecords(data);
   const source = clonePlainValue({ ...data, links: [] });
-  const links = data.links instanceof CompactLinkStore ? data.links : linkStoreFromRecords(data.links);
+  const links = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
   if (source.tree != null) {
     validateTree(source.tree, source.clusters);
     validateTreePresentation(source.tree, treeConfig);

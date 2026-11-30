@@ -7,6 +7,10 @@ import { comparePainterOrder } from "../../src/scene/painterOrder.mjs";
 import { createChartIndex } from "../../src/data/index.mjs";
 import { clusterPairKey } from "../../src/links/layout.mjs";
 import { applyChartOperations } from "../../src/data/operations.mjs";
+import { normalizeChartData } from "../../src/data/normalize.mjs";
+import { createChartState } from "../../src/chart/state.mjs";
+import { createChartRuntime } from "../../src/chart/runtime.js";
+import { visibleChartData } from "../../src/data/visibility.mjs";
 
 function fixture() {
   return {
@@ -227,4 +231,29 @@ test("chart link operations and their inverses retain sparse factorised edits", 
   assert.equal(index.linkById.get(uid).label, "marked");
   applyChartOperations(data, index, updated.inverse);
   assert.equal(index.linkById.get(uid).label, undefined);
+});
+
+test("scene projects factorised links only for adjacent clusters, including after reorder", () => {
+  const source = new FactorisedMatches(fixture());
+  const data = normalizeChartData({ clusters: [["first", ["a", "b"]], ["second", ["c", "d"]], ["third", ["e", "f"]]]
+    .map(([uid, genes]) => ({ uid, loci: [{ uid: `${uid}-locus`, start: 0, end: 100,
+      genes: genes.map((uid, i) => ({ uid, start: i * 20, end: i * 20 + 10, strand: 1 })) }] })),
+    links: source, groups: [{ uid: "g", genes: fixture().genes }], config: { updateGroups: false } });
+  const runtime = createChartRuntime(), state = createChartState(data);
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state);
+  const scene = runtime.updateScene(data);
+  const ac = factorisedLinkId("a", "c"), ae = factorisedLinkId("a", "e");
+  assert.equal(scene.links.get(ac).visible, true);
+  assert.equal(scene.links.get(ae).visible, false);
+  state.clusterOrder = ["first", "third", "second"];
+  const reordered = runtime.updateScene(data, { sourceScene: scene, changes: {} });
+  assert.equal(reordered.links.get(ae).visible, true);
+  assert.ok(reordered.index.links.boundsById.has(ae));
+  assert.equal(scene.links.get(ae).visible, false);
+  state.excludedClusters.add("second");
+  const subset = visibleChartData(data, state);
+  assert.equal(subset.links, source);
+  const subsetIndex = createChartIndex(subset);
+  assert.equal(subsetIndex.linksByClusterPair.get(clusterPairKey("first", "second")), undefined);
+  assert.ok(subsetIndex.linksByClusterPair.get(clusterPairKey("first", "third")).includes(ae));
 });
