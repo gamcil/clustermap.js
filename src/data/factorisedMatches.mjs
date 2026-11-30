@@ -17,7 +17,7 @@ export function factorisedLinkId(query, target) {
 export class FactorisedMatches {
   #genes; #geneIndex; #geneSet; #ranks; #offsets; #members; #query; #target; #identity; #similarity;
   #setsByCluster; #matchOffsets; #matchPositions; #targetOffsets; #targetPositions; #ranges;
-  #updates; #deleted;
+  #updates; #deleted; #fingerprint;
 
   constructor(input, mode = null) {
     if (mode === sharedBase) {
@@ -28,6 +28,7 @@ export class FactorisedMatches {
       this.#matchPositions = input.#matchPositions; this.#targetOffsets = input.#targetOffsets;
       this.#targetPositions = input.#targetPositions; this.#ranges = input.#ranges;
       this.#updates = new Map(input.#updates); this.#deleted = new Set(input.#deleted);
+      this.#fingerprint = input.#fingerprint;
       return;
     }
     const { genes, geneClusterRanks, setOffsets, setGenes, querySet, targetSet, identity, similarity } = input;
@@ -108,6 +109,7 @@ export class FactorisedMatches {
     this.#setsByCluster = setsByCluster; this.#matchOffsets = matchOffsets; this.#matchPositions = positions;
     this.#targetOffsets = targetOffsets; this.#targetPositions = targetPositions; this.#ranges = ranges;
     this.#updates = new Map(); this.#deleted = new Set();
+    this.#fingerprint = null;
   }
 
   // Validation happens before ownership moves; all caller views are detached.
@@ -116,6 +118,27 @@ export class FactorisedMatches {
   // Provide independently owned chunks so an archive writer can save the
   // immutable base without allocating another full set of columns.
   get genes() { return this.#genes.slice(); }
+  get isUnedited() { return !this.#updates.size && !this.#deleted.size; }
+  sharesBase(other) {
+    return other instanceof FactorisedMatches && this.#members === other.#members && this.#ranks === other.#ranks &&
+      this.#offsets === other.#offsets && this.#query === other.#query && this.#target === other.#target &&
+      this.#identity === other.#identity && this.#similarity === other.#similarity;
+  }
+  // Like CompactLinkStore's fingerprint, this is a mismatch check, not an
+  // authentication or cryptographic integrity guarantee.
+  get fingerprint() {
+    if (this.#fingerprint) return this.#fingerprint;
+    let first = 0x811c9dc5, second = 0x9e3779b9;
+    const add = (bytes) => { for (const byte of bytes) {
+      first = Math.imul(first ^ byte, 0x01000193); second = Math.imul(second ^ byte, 0x85ebca6b);
+    } };
+    add(new TextEncoder().encode(JSON.stringify(this.#genes)));
+    for (const [name, length] of Object.entries(this.columnLengths)) {
+      add(new TextEncoder().encode(`${name}:${length};`));
+      for (const chunk of this.columnChunks(name)) add(chunk);
+    }
+    return this.#fingerprint = `fm1-${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
+  }
   get columnLengths() {
     return { geneClusterRanks: this.#ranks.length, setOffsets: this.#offsets.length,
       setGenes: this.#members.length, querySet: this.#query.length, targetSet: this.#target.length,
@@ -262,7 +285,7 @@ export class FactorisedMatches {
       if (this.#deleted.has(uid)) continue;
       updates.push([uid, Object.entries(changes).map(([key, value]) => value === undefined ? [key] : [key, value])]);
     }
-    return { version: 1, deleted, updates };
+    return { version: 1, base: this.fingerprint, deleted, updates };
   }
 
   applyEdits(snapshot) {
@@ -270,6 +293,7 @@ export class FactorisedMatches {
         !Array.isArray(snapshot.deleted) || !Array.isArray(snapshot.updates)) {
       throw new TypeError("Invalid factorised link edit snapshot or edited base.");
     }
+    if (snapshot.base !== this.fingerprint) throw new TypeError("Factorised link snapshot does not match its base table.");
     const seen = new Set(), updates = [];
     for (const uid of snapshot.deleted) {
       if (seen.has(uid) || !this.get(uid)) throw new TypeError("Invalid factorised link deletion snapshot.");

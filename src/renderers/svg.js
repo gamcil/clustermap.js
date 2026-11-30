@@ -8,6 +8,8 @@ import { resolveTrimIndicatorStyle } from "../loci/trimIndicators.mjs";
 import { renderSvgAnnotations } from "../annotations/render.mjs";
 import { figureConfig } from "../ui/theme.mjs";
 import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
+import { FactorisedMatches } from "../data/factorisedMatches.mjs";
+import { allIndexedIds } from "../scene/spatialIndex.mjs";
 
 import {
   clusterLabelOffsetForPreview, clusterLabelTextForPreview, clusterOffsetForPreview,
@@ -258,7 +260,9 @@ export function renderSvg({
 
   // Keep allowed links even when their clusters are not currently adjacent:
   // a drag preview can reveal them without rebuilding the DOM.
-  const allowedLinks = [...scene.links.values()].filter((link) => link.allowed).map((link) => link.source);
+  const candidates = data.links instanceof FactorisedMatches && scene.index?.links
+    ? allIndexedIds(scene.index.links).map((uid) => scene.links.get(uid)) : scene.links.values();
+  const allowedLinks = [...candidates].filter((link) => link.allowed).map((link) => link.source);
   linkGroup
     .selectAll("g.geneLinkG")
     .data(allowedLinks, ids.link)

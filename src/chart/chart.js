@@ -1,4 +1,5 @@
 import { CompactLinkStore, linkArrayView } from "../data/linkStore.mjs";
+import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { projectBlob } from "./projectBlob.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
@@ -1218,7 +1219,7 @@ export default function clusterMap() {
     if (!cached || cached.links !== data.links) {
       const links = data.links;
       const view = new Proxy(data, { get: (target, key, receiver) => key === "links"
-        ? linkArrayView(links) : Reflect.get(target, key, receiver) });
+        ? links instanceof FactorisedMatches ? links : linkArrayView(links) : Reflect.get(target, key, receiver) });
       cached = { links, view };
       dataViews.set(data, cached);
     }
@@ -1374,6 +1375,9 @@ export default function clusterMap() {
   /** A portable data, appearance, and layout snapshot for project persistence. */
   my.project = function (snapshot) {
     if (!arguments.length) {
+      if (model.data?.links instanceof FactorisedMatches) {
+        throw new TypeError("Use exportCompactProjectBlob with the factorised base to save this figure.");
+      }
       // The legacy object snapshot remains independently owned. A compact
       // table expands only for this explicit API; Blob export streams it.
       const data = model.data?.links instanceof CompactLinkStore
@@ -1421,6 +1425,9 @@ export default function clusterMap() {
   /** Serialize a project without cloning its complete biological data. */
   my.exportProjectBlob = function ({ extensions = {} } = {}) {
     if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
+    if (model.data.links instanceof FactorisedMatches) {
+      throw new TypeError("Use exportCompactProjectBlob with the factorised base to save this figure.");
+    }
     if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
     const fields = {};
     for (const key of Object.keys(extensions)) {
@@ -1434,7 +1441,8 @@ export default function clusterMap() {
   my.exportCompactProjectBlob = function ({ base } = {}) {
     if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
     const links = model.data.links;
-    if (!(base instanceof CompactLinkStore) || !base.isUnedited || !(links instanceof CompactLinkStore) || !links.sharesBase(base)) {
+    if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches) || !base.isUnedited ||
+        !(links instanceof CompactLinkStore || links instanceof FactorisedMatches) || !links.sharesBase(base)) {
       throw new TypeError("Compact figure export requires its original unedited link base.");
     }
     const { links: omitted, ...data } = model.data;
@@ -1445,7 +1453,7 @@ export default function clusterMap() {
   my.loadCompactProject = function (snapshot, { base } = {}) {
     if (!isPlainObject(snapshot) || snapshot.format !== compactFigureFormat || snapshot.version !== 1 ||
         !isPlainObject(snapshot.data) || Object.hasOwn(snapshot.data, "links") || !isPlainObject(snapshot.config) ||
-        !(base instanceof CompactLinkStore)) {
+        !(base instanceof CompactLinkStore || base instanceof FactorisedMatches)) {
       throw new TypeError("Invalid compact figure snapshot or link base.");
     }
     const links = base.applyEdits(snapshot.linkEdits);

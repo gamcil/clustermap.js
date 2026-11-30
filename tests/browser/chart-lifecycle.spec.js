@@ -6,8 +6,8 @@ for (const renderer of ["svg", "canvas"]) {
     await page.waitForFunction(() => Boolean(window.__demoChart));
     const result = await page.evaluate((renderer) => {
       const chart = window.__demoChart, links = chart.data().links;
-      const store = links[Symbol.for("clustermap.compactLinks")], queryAt = store.queryAt; let iterations = 0;
-      store.queryAt = function (position) { iterations++; return queryAt.call(this, position); };
+      const store = links[Symbol.for("clustermap.compactLinks")], identityAt = store.identityAt; let iterations = 0;
+      store.identityAt = function (position) { iterations++; return identityAt.call(this, position); };
       chart.clearHistory();
       chart.config({ cluster: { alignLabels: true, labelAlignment: "left" } });
       const anchor = renderer === "svg" ? document.querySelector("g.clusterInfo text.clusterText").getAttribute("text-anchor") : null;
@@ -22,7 +22,7 @@ for (const renderer of ["svg", "canvas"]) {
       const beforeFilterChange = iterations;
       chart.config({ link: { threshold: 0.95 } });
       const afterFilterChange = iterations;
-      delete store.queryAt;
+      delete store.identityAt;
       return { beforeFilterChange, afterFilterChange, anchor, shown, guides, undone, redone, canUndo };
     }, renderer);
     expect(result.beforeFilterChange).toBe(0);
@@ -232,6 +232,44 @@ test("compact span links preserve edits and the shared base through figure save 
   expect(result.loaded.baseSize).toBe(2);
   expect(result.excluded).toBe(0);
   expect(result.restored).toBe(1);
+});
+
+for (const renderer of ["svg", "canvas"]) test(`factorised links render, edit, and reopen against their base with ${renderer}`, async ({ page }) => {
+  await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
+  const result = await page.evaluate(async (renderer) => {
+    const { ClusterMap, FactorisedMatches } = await import("/dist/clustermap.mjs");
+    const host = document.createElement("div"); host.style.cssText = "width:800px;height:400px"; document.body.append(host);
+    const clusters = ["a", "b", "c"].map((uid) => ({ uid, name: uid, loci: [{ uid: `l-${uid}`, start: 0, end: 100,
+      genes: [{ uid, start: 10, end: 30, strand: 1 }] }] }));
+    const base = new FactorisedMatches({ genes: ["a", "b", "c"], geneClusterRanks: new Uint32Array([0, 1, 2]),
+      setOffsets: new Uint32Array([0, 3]), setGenes: new Uint32Array([0, 1, 2]),
+      querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+    const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
+    d3.select(host).datum({ clusters, links: base, groups: [{ uid: "group", genes: ["a", "b", "c"] }], config: { updateGroups: false } }).call(chart);
+    const readBase = chart.data().links === base;
+    let unsupportedProject = false;
+    try { chart.project(); } catch (error) { unsupportedProject = /exportCompactProjectBlob/.test(error.message); }
+    const count = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
+      .filter((path) => path.getAttribute("d")).length;
+    const initial = count();
+    const uid = [...base.linksForClusters(0, 1)][0].uid;
+    chart.patch([{ type: "links.update", ids: [uid], changes: { label: "edited" } }]);
+    chart.patch([{ type: "links.delete", ids: [uid] }]);
+    const deleted = count(); chart.undo(); const restored = count();
+    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
+    chart.loadCompactProject(snapshot, { base });
+    const reopened = count();
+    chart.destroy(); host.remove();
+    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, unsupportedProject };
+  }, renderer);
+  expect(result.initial).toBe(2);
+  expect(result.deleted).toBe(1);
+  expect(result.restored).toBe(2);
+  expect(result.reopened).toBe(2);
+  expect(result.edits.updates).toHaveLength(1);
+  expect(result.readBase).toBe(true);
+  expect(result.unsupportedProject).toBe(true);
 });
 
 test("project restoration preserves saved groups and later link edits refresh automatic groups", async ({ page }) => {
@@ -535,8 +573,8 @@ for (const renderer of ["svg", "canvas"]) {
       d3.select(host).datum(data).call(chart);
       chart.locusSelection(["l-a", "l-b"]);
       chart.clearHistory();
-      const sort = Uint32Array.prototype.sort; let sorts = 0;
-      Uint32Array.prototype.sort = function (...args) { sorts++; return sort.apply(this, args); };
+      const identityAt = CompactLinkStore.prototype.identityAt; let scans = 0;
+      CompactLinkStore.prototype.identityAt = function (...args) { scans++; return identityAt.apply(this, args); };
       try {
         chart.flipLoci();
         const flipped = new Map(chart.state().genes);
@@ -549,16 +587,16 @@ for (const renderer of ["svg", "canvas"]) {
         chart.undo();
         chart.redo();
         const historyRestored = chart.exportSvg() === restored;
-        const afterEdits = sorts;
+        const afterEdits = scans;
         chart.config({ link: { threshold: 0.1 } });
-        const afterFilterChange = sorts;
+        const afterFilterChange = scans;
         chart.remove({ clusters: ["c"] });
-        const afterRemoval = sorts;
+        const afterRemoval = scans;
         chart.undo();
-        return { patched, rebuilt, historyRestored, afterEdits, afterFilterChange, afterRemoval, afterRestore: sorts,
+        return { patched, rebuilt, historyRestored, afterEdits, afterFilterChange, afterRemoval, afterRestore: scans,
           strands: ids.map((uid) => flipped.get(uid)?.strand ?? 1) };
       } finally {
-        Uint32Array.prototype.sort = sort;
+        CompactLinkStore.prototype.identityAt = identityAt;
         chart.destroy(); host.remove();
       }
     }, renderer);

@@ -125,6 +125,11 @@ test("sparse edits affect only one pair and round trip across equivalent bases",
   assert.throws(() => removed.applyEdits(snapshot), /edited base/);
   const missing = fixture(); missing.genes[0] = "replaced";
   assert.throws(() => new FactorisedMatches(missing).applyEdits(snapshot), /snapshot/);
+  const changedScore = fixture(); changedScore.identity[0] = 0.6;
+  assert.throws(() => new FactorisedMatches(changedScore).applyEdits(snapshot), /base table/);
+  assert.equal(edited.sharesBase(base), true);
+  assert.equal(base.isUnedited, true);
+  assert.equal(edited.isUnedited, false);
   assert.throws(() => base.withUpdates([{ uid: links[0].uid, changes: { query: {} } }]), /unsupported/);
 });
 
