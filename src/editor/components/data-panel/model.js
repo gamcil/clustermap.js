@@ -71,7 +71,7 @@ export class DataPanelModel {
     const wanted = new Set(selected), found = [];
     if (!wanted.size) return found;
     const links = this.#data?.links || [], compact = links[Symbol.for("clustermap.compactLinks")];
-    if (compact) return [...wanted].filter((uid) => compact.has(uid));
+    if (compact || typeof links.linksForClusters === "function") return [...wanted].filter((uid) => (compact || links).has(uid));
     for (const link of links) if (wanted.delete(link.uid)) {
       found.push(link.uid);
       if (!wanted.size) break;
@@ -99,12 +99,31 @@ export class DataPanelModel {
     const key = JSON.stringify([options.kind, options.geneView, options.filter, options.memberGroupId, options.sort, options.page, [...options.expanded]]);
     if (this.#view?.key === key) return this.#view;
     const branches = [], memberGroup = this.#data?.groups.find((group) => group.uid === options.memberGroupId);
-    const paged = options.kind === "links" && this.#data?.links.length > LINK_PAGE_THRESHOLD
-      ? this.#linkPage(options) : null;
+    const source = this.#data?.links;
+    const paged = options.kind === "links" && typeof source?.linksForClusters === "function"
+      ? this.#factorisedPage(options) : options.kind === "links" && source?.length > LINK_PAGE_THRESHOLD
+        ? this.#linkPage(options) : null;
     const rows = paged ? paged.rows : this.#computeRows({ ...options, branches, memberGroup });
     const ids = [...new Set(rows.flatMap((row) => row.selectIds || (row.type === "gene" || !row.type ? [row.id] : [])))];
     return this.#view = { key, rows, ids, branches, memberGroup, hasCollapsed: branches.some((row) => !row.open), byKey: new Map(rows.map((row) => [row.key ?? row.id, row])),
       parentCount: rows.filter((row) => row.type && row.type !== "gene").length, ...(paged || {}) };
+  }
+
+  #factorisedPage({ filter, sort, page = 0 }) {
+    const { geneById: genes, locusById: loci, groups } = this.#records();
+    page = Math.max(0, Math.trunc(page) || 0);
+    const rows = [], start = page * LINK_PAGE_SIZE;
+    let position = 0, hasMore = false;
+    for (const link of this.#data.links.values()) {
+      if (position++ < start) continue;
+      if (position > start + LINK_PAGE_SIZE) { hasMore = true; break; }
+      const source = endpointLabel(link.query, genes, loci), target = endpointLabel(link.target, genes, loci);
+      if (filter && ![source, target, link.label || ""].join(" ").toLowerCase().includes(filter)) continue;
+      rows.push({ id: link.uid, source, target, identity: Math.round((link.identity || 0) * 1000) / 10,
+        groups: `${endpointGroup(link.query, groups)} / ${endpointGroup(link.target, groups)}`,
+        label: link.label || "", hidden: Boolean(link.hidden), colour: link.colour });
+    }
+    return { rows: sortRows(rows, sort), page, pageCount: page + (hasMore ? 2 : 1), paged: true, streaming: true, hasMore };
   }
 
   #linkPage({ filter, sort, page = 0 }) {

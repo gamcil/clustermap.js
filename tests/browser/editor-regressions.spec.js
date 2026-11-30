@@ -42,6 +42,32 @@ async function annotation(page, categorical = false) {
 }
 const panelData = (page, uid) => page.evaluate((uid) => chart.data().annotationPanels.find((panel) => panel.uid === uid), uid);
 
+test("factorised link editor pages and edits individual pairs", async ({ page }) => {
+  await page.evaluate(async () => {
+    const { ClusterMap, FactorisedMatches } = await import("/dist/clustermap.mjs");
+    chart.destroy();
+    const genes = Array.from({ length: 301 }, (_, i) => `g${i}`);
+    const links = new FactorisedMatches({ genes, geneClusterRanks: Uint32Array.from(genes, (_, i) => i ? 1 : 0),
+      setOffsets: new Uint32Array([0, 1, 301]), setGenes: Uint32Array.from(genes, (_, i) => i),
+      querySet: new Uint32Array([0]), targetSet: new Uint32Array([1]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+    const clusters = [["a", genes.slice(0, 1)], ["b", genes.slice(1)]].map(([uid, members]) => ({ uid,
+      loci: [{ uid: `l-${uid}`, start: 0, end: 1000,
+        genes: members.map((uid, i) => ({ uid, start: i * 3, end: i * 3 + 2, strand: 1 })) }] }));
+    window.chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
+    d3.select("#plot").datum({ clusters, links, groups: [{ uid: "g", genes }], config: { updateGroups: false } }).call(chart);
+    document.querySelector("clinker-editor").chart = chart;
+  });
+  await view(page, "links");
+  await expect(editor(page).locator("[data-link-page-label]")).toContainText("search and sorting apply to this page");
+  await expect(editor(page).locator('.cm-data-meta [part="summary"]')).toContainText("250 visible links");
+  await editor(page).locator('[data-command="next-link-page"]').click();
+  await expect(editor(page).locator('.cm-data-meta [part="summary"]')).toContainText("50 visible links");
+  await expect(editor(page).locator("[data-link-page-label]")).toContainText("last page");
+  const label = editor(page).locator('.cm-editor__row--links clinker-editable-field[data-field="label"]').first();
+  await editField(label); await label.getByRole("textbox").fill("Edited link"); await label.getByRole("textbox").press("Enter");
+  await expect.poll(() => page.evaluate(() => chart.data().links.get('factorised:["g0","g251"]').label)).toBe("Edited link");
+});
+
 const canvasPoint = (page, selector, fraction = 0.5) => page.evaluate(({ selector, fraction }) => {
   const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").documentElement;
   document.body.append(svg); svg.style.visibility = "hidden";

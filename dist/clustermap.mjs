@@ -5396,6 +5396,27 @@ class FactorisedMatches {
   }
   has(uid) { return this.order(uid) !== undefined; }
 
+  // Stream in analysis order for explicit browsing; never retain all links.
+  *values() {
+    for (let match = 0; match < this.#query.length; match++) {
+      const query = this.#query[match], target = this.#target[match];
+      for (let q = this.#offsets[query]; q < this.#offsets[query + 1]; q++) {
+        const queryGene = this.#members[q];
+        let low = this.#offsets[target], high = this.#offsets[target + 1];
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (this.#ranks[this.#members[middle]] <= this.#ranks[queryGene]) low = middle + 1;
+          else high = middle;
+        }
+        for (let t = low; t < this.#offsets[target + 1]; t++) {
+          const targetGene = this.#members[t];
+          const record = this.#record(match, queryGene, targetGene);
+          if (!this.#deleted.has(record.uid)) yield record;
+        }
+      }
+    }
+  }
+
   // The three coordinates preserve expansion order without assigning a
   // potentially unsafe integer position to every implied link.
   order(uid) { return this.#deleted.has(uid) ? undefined : this.#find(uid); }

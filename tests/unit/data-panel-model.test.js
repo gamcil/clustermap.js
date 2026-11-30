@@ -53,6 +53,24 @@ test("compact span rows remain paged and searchable", async () => {
   assert.equal(reads, 250, "only the visible page materializes complete records");
 });
 
+test("factorised links stream pages without materializing the complete result", async () => {
+  const { FactorisedMatches } = await import("../../src/data/factorisedMatches.mjs");
+  const genes = Array.from({ length: 301 }, (_, i) => `g${i}`);
+  const source = new FactorisedMatches({ genes, geneClusterRanks: Uint32Array.from(genes, (_, i) => i ? 1 : 0),
+    setOffsets: new Uint32Array([0, 1, 301]), setGenes: Uint32Array.from(genes, (_, i) => i),
+    querySet: new Uint32Array([0]), targetSet: new Uint32Array([1]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+  const model = new DataPanelModel();
+  model.data = { clusters: [{ uid: "a", loci: [{ uid: "a1", genes: [{ uid: "g0" }] }] },
+    { uid: "b", loci: [{ uid: "b1", genes: genes.slice(1).map((uid) => ({ uid })) }] }], groups: [], links: source };
+  const first = model.view(options({ kind: "links" }));
+  assert.equal(first.rows.length, 250); assert.equal(first.hasMore, true); assert.equal(first.streaming, true);
+  const second = model.view(options({ kind: "links", page: 1 }));
+  assert.equal(second.rows.length, 50); assert.equal(second.hasMore, false);
+  assert.deepEqual(model.existingIds("links", [first.rows[0].id, "missing"]), [first.rows[0].id]);
+  assert.equal(model.view(options({ kind: "links", filter: "g300" })).rows.length, 0);
+  assert.equal(model.view(options({ kind: "links", filter: "g300", page: 1 })).rows.length, 1);
+});
+
 test("collapsed views retain branches and parent keys without rendering their genes", () => {
   const model = fixture(), view = model.view(options());
   assert.deepEqual(view.rows.map(({ key }) => key), ["cluster:a", "cluster-locus:b:b1"]);

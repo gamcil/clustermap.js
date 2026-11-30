@@ -328,12 +328,14 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
     }
     const geneView = this.shadowRoot.querySelector("[data-gene-view]");
     const memberFilter = this.shadowRoot.querySelector("[data-member-filter]");
-    const { rows, ids, parentCount, memberGroup, hasCollapsed, paged, page, pageCount, total } = this.#view();
+    const { rows, ids, parentCount, memberGroup, hasCollapsed, paged, page, pageCount, total, streaming, hasMore } = this.#view();
     const pager = this.shadowRoot.querySelector("[data-link-pages]");
     pager.hidden = !paged;
     if (paged) {
       this.#linkPage = page;
-      pager.querySelector("[data-link-page-label]").textContent = `Page ${page + 1} of ${pageCount} · ${total.toLocaleString()} matching links`;
+      pager.querySelector("[data-link-page-label]").textContent = streaming
+        ? `Page ${page + 1}${hasMore ? " · more links available" : " · last page"} · search and sorting apply to this page`
+        : `Page ${page + 1} of ${pageCount} · ${total.toLocaleString()} matching links`;
       pager.querySelector('[data-command="previous-link-page"]').disabled = page === 0;
       pager.querySelector('[data-command="next-link-page"]').disabled = page + 1 >= pageCount;
     }
