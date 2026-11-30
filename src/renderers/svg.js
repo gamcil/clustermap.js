@@ -11,6 +11,7 @@ import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 import { allIndexedIds } from "../scene/spatialIndex.mjs";
+import { comparePainterOrder } from "../scene/painterOrder.mjs";
 
 import {
   clusterLabelOffsetForPreview, clusterLabelTextForPreview, clusterOffsetForPreview,
@@ -46,7 +47,7 @@ export function renderSvg({
   config = figureConfig(config);
   plot.attr("fill", config.figureStyle.foreground);
   if (preview) return renderPreview({ plot, data, scene, preview, config, scales, ids, interactions,
-    highlightGeneIds, highlightLocusIds, highlightClusterIds });
+    highlightGeneIds, highlightLinkIds, highlightLocusIds, highlightClusterIds });
   previewStates.delete(plot.node());
   const renderPresentation = () => {
     if (scene.changes?.clusterLabels) updateClusters(plot.selectAll("g.cluster"), scene, { highlightClusterIds });
@@ -269,22 +270,7 @@ export function renderSvg({
     .data(allowedLinks, ids.link)
     .join(
       (enter) => {
-        enter = enter
-          .append("g")
-          .attr("id", ids.link)
-          .attr("class", "geneLinkG");
-        enter.append("path").attr("class", "geneLink");
-        enter
-          .append("path")
-          .attr("class", "geneLinkHighlight")
-          .style("pointer-events", "none");
-        enter
-          .append("text")
-          .text((link) => link.label ?? link.identity.toFixed(2))
-          .attr("class", "geneLinkLabel")
-          .style("fill", "white")
-          .style("text-anchor", "middle")
-          .style("font-family", config.plot.fontFamily);
+        enter = appendLinkGroup(enter, ids, config);
         return updateLinks(enter, scene, previousScene, config, scales, ids, highlightLinkIds);
       },
       (update) =>
@@ -302,10 +288,19 @@ export function renderSvg({
   renderPresentation();
 }
 
+function appendLinkGroup(selection, ids, config) {
+  const group = selection.append("g").attr("id", ids.link).attr("class", "geneLinkG");
+  group.append("path").attr("class", "geneLink");
+  group.append("path").attr("class", "geneLinkHighlight").style("pointer-events", "none");
+  group.append("text").text((link) => link.label ?? link.identity.toFixed(2)).attr("class", "geneLinkLabel")
+    .style("fill", "white").style("text-anchor", "middle").style("font-family", config.plot.fontFamily);
+  return group;
+}
+
 // Apply renderer-neutral patches to retained SVG elements. Geometry, adjacency,
 // visibility, and label movement come from the same accessors as raster marks.
 function renderPreview({ plot, data, scene, preview, config, scales, ids, interactions,
-  highlightGeneIds, highlightLocusIds, highlightClusterIds }) {
+  highlightGeneIds, highlightLinkIds, highlightLocusIds, highlightClusterIds }) {
   const current = recordsForPreview(scene, preview, { includeClusters: true });
   // Select the node directly: selection.select() would replace its bound datum
   // with the plot datum, and UID strings need not be valid CSS identifiers.
@@ -354,13 +349,20 @@ function renderPreview({ plot, data, scene, preview, config, scales, ids, intera
   }
   // Include last frame's records so branches/links that leave the affected set
   // are restored to their retained positions rather than left behind.
+  let addedLink = false;
   for (const uid of affected("links")) {
     const link = scene.links.get(uid);
     if (!link) continue;
     const geometry = linkGeometryForPreview(scene, link, preview, config);
     const anchors = geometry.anchors;
     const visible = config.link.show && geometry.visible && anchors;
-    const group = element(ids.link(link.source)).interrupt().attr("opacity", visible ? link.opacity ?? 1 : 0);
+    let group = element(ids.link(link.source));
+    if (group.empty() && visible) {
+      group = appendLinkGroup(plot.select("g.links").selectAll(null).data([link.source]).enter(), ids, config);
+      updateLinks(group, scene, null, config, scales, ids, highlightLinkIds);
+      addedLink = true;
+    }
+    group.interrupt().attr("opacity", visible ? link.opacity ?? 1 : 0);
     if (!visible) continue;
     group.selectAll("path.geneLink,path.geneLinkHighlight").interrupt().attr("d", getLinkPath(anchors, config.link));
     if (config.link.label.show) {
@@ -369,6 +371,8 @@ function renderPreview({ plot, data, scene, preview, config, scales, ids, intera
         .attr("opacity", 1);
     }
   }
+  if (addedLink) plot.select("g.links").selectAll("g.geneLinkG")
+    .sort((a, b) => comparePainterOrder(scene.links.get(a.uid).order, scene.links.get(b.uid).order));
   renderChrome({ plot, chrome: preview.chrome || scene.chrome, ids, interactions });
   renderSvgAnnotations(plot, scene, { preview });
   renderTree(plot, data.tree, scene, config, interactions, null, false, { preview });

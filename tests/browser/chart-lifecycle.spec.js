@@ -304,6 +304,31 @@ test("factorised and coordinate-span links coexist through edits and compact res
   expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2 });
 });
 
+test("SVG drag previews reveal newly adjacent factorised links", async ({ page }) => {
+  await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
+  await page.evaluate(async () => {
+    const { ClusterMap, FactorisedMatches } = await import("/dist/clustermap.mjs");
+    const host = document.createElement("div"); host.id = "factor-preview"; host.style.cssText = "position:fixed;left:0;top:0;z-index:9999;width:800px;height:400px;background:white"; document.body.append(host);
+    const clusters = ["a", "b", "c"].map((uid) => ({ uid, name: uid, loci: [{ uid: `l-${uid}`, start: 0, end: 100,
+      genes: [{ uid, start: 10, end: 30, strand: 1 }] }] }));
+    const links = new FactorisedMatches({ genes: ["a", "b", "c"], geneClusterRanks: new Uint32Array([0, 1, 2]),
+      setOffsets: new Uint32Array([0, 2]), setGenes: new Uint32Array([0, 2]),
+      querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+    const chart = ClusterMap().config({ plot: { renderer: "svg", transitionDuration: 0 } });
+    d3.select(host).datum({ clusters, links, groups: [] }).call(chart);
+  });
+  const rows = page.locator("#factor-preview g.clusterInfo text.clusterText");
+  const middle = await rows.nth(1).boundingBox(), last = await rows.nth(2).boundingBox();
+  await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2 - 35, { steps: 8 });
+  await expect(page.locator('#factor-preview g.geneLinkG path.geneLink[d]:visible')).toHaveCount(1);
+  await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2, { steps: 8 });
+  await expect(page.locator("#factor-preview g.geneLinkG")).toHaveAttribute("opacity", "0");
+  await page.mouse.up();
+});
+
 test("project restoration preserves saved groups and later link edits refresh automatic groups", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
   await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
