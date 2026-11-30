@@ -1,6 +1,6 @@
 import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
-import { validateRecordFields } from "./validation.mjs";
+import { editableLinkFields as editableFields, validateRecordFields } from "./validation.mjs";
 
 // Immutable columnar link table for canonical, ordered Clinker link IDs.
 // Inputs are copied: callers can mutate their arrays without affecting a chart
@@ -8,7 +8,6 @@ import { validateRecordFields } from "./validation.mjs";
 const sharedColumns = Symbol("shared compact columns");
 const transferredColumns = Symbol("transferred compact columns");
 const recordColumns = Symbol("columns built from validated records");
-const editableFields = new Set(["label", "colour", "hidden", "identity"]);
 function sameValue(a, b) {
   if (Object.is(a, b) || a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;

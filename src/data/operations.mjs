@@ -4,7 +4,7 @@ import { isTreeOperation, isTreePresentationOperation, isTreeTopologyOperation, 
 import { isAnnotationOperation, normalizeAnnotationOperation, applyAnnotationOperation,
   inverseAnnotationOperation, validateAnnotationChanges } from "../annotations/operations.mjs";
 import { isPlainObject, isRecordId } from "../utils/values.mjs";
-import { validateRecordFields } from "./validation.mjs";
+import { editableLinkFields, validateRecordFields } from "./validation.mjs";
 
 // Public editing operations deliberately distinguish presentation updates from
 // structural group edits. Group membership is exclusive: assigning a gene to
@@ -14,7 +14,7 @@ const fieldsForType = {
   "groups.update": new Set(["label", "subtitle", "colour", "hidden"]),
   "loci.update": new Set(["label", "name"]),
   "clusters.update": new Set(["label", "name"]),
-  "links.update": new Set(["label", "colour", "hidden", "identity"]),
+  "links.update": editableLinkFields,
 };
 const structuralGroupTypes = new Set(["groups.create", "groups.delete", "groups.merge", "groups.restore"]);
 

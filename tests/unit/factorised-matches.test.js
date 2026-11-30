@@ -1,0 +1,179 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FactorisedMatches, factorisedLinkId } from "../../src/data/factorisedMatches.mjs";
+import { createLinkVisibility, filterLinks } from "../../src/links/groups.mjs";
+import { factorisedLinkIndex } from "../../src/data/factorisedIndex.mjs";
+
+function fixture() {
+  return {
+    genes: ["a", "b", "c", "d", "e", "f"],
+    geneClusterRanks: new Uint32Array([0, 0, 1, 1, 2, 2]),
+    setOffsets: new Uint32Array([0, 3, 6]),
+    setGenes: new Uint32Array([0, 2, 4, 1, 3, 5]),
+    querySet: new Uint32Array([1, 0, 0, 1]),
+    targetSet: new Uint32Array([0, 0, 1, 1]),
+    identity: new Float32Array([0.7, 0.8, 0.9, 1]),
+    similarity: new Float32Array([0.8, 0.9, 0.95, 1]),
+  };
+}
+
+function expanded(data, first, second) {
+  const result = [];
+  for (let i = 0; i < data.querySet.length; i++) {
+    for (let q = data.setOffsets[data.querySet[i]]; q < data.setOffsets[data.querySet[i] + 1]; q++) {
+      for (let t = data.setOffsets[data.targetSet[i]]; t < data.setOffsets[data.targetSet[i] + 1]; t++) {
+        const query = data.setGenes[q], target = data.setGenes[t];
+        const queryRank = data.geneClusterRanks[query], targetRank = data.geneClusterRanks[target];
+        if (queryRank < targetRank && queryRank === Math.min(first, second) && targetRank === Math.max(first, second)) {
+          const qid = data.genes[query], tid = data.genes[target];
+          result.push({ uid: factorisedLinkId(qid, tid), query: { uid: qid }, target: { uid: tid }, identity: data.identity[i], similarity: data.similarity[i] });
+        }
+      }
+    }
+  }
+  return result;
+}
+
+test("factorised lookup agrees with expansion for directed and self-set matches", () => {
+  const data = fixture(), source = new FactorisedMatches(data);
+  for (const [a, b] of [[0, 1], [1, 0], [0, 2], [1, 2], [1, 1], [0, 8]]) {
+    assert.deepEqual([...source.linksForClusters(a, b)], expanded(data, a, b));
+  }
+  data.identity[0] = 0;
+  data.setGenes[0] = 5;
+  assert.deepEqual([...source.linksForClusters(0, 1)], expanded(fixture(), 0, 1));
+});
+
+test("factorised lookup validates memberships and matches", () => {
+  const bad = fixture(); bad.setGenes[1] = bad.setGenes[0];
+  assert.throws(() => new FactorisedMatches(bad), /set members/);
+  const duplicate = fixture(); duplicate.querySet[1] = 1; duplicate.targetSet[1] = 0;
+  assert.throws(() => new FactorisedMatches(duplicate), /duplicate directed/);
+  const offsets = fixture(); offsets.setOffsets[1] = 7;
+  assert.throws(() => new FactorisedMatches(offsets), /offsets/);
+  const scores = fixture(); scores.similarity[0] = 0.1;
+  assert.throws(() => new FactorisedMatches(scores), /scores/);
+});
+
+test("factorised lookup creates only the requested links", () => {
+  const size = 10000;
+  const data = { genes: Array.from({ length: size }, (_, i) => `g${i}`),
+    geneClusterRanks: Uint32Array.from({ length: size }, (_, i) => i),
+    setOffsets: new Uint32Array([0, size]), setGenes: Uint32Array.from({ length: size }, (_, i) => i),
+    querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]),
+    identity: new Float32Array([1]), similarity: new Float32Array([1]) };
+  const source = new FactorisedMatches(data);
+  assert.deepEqual([...source.linksForClusters(1, 9999)].map(({ query, target }) => [query.uid, target.uid]), [["g1", "g9999"]]);
+});
+
+test("stable pair IDs distinguish types and support exact lookup", () => {
+  const data = fixture(); data.genes[0] = 'a,"'; data.genes[2] = 1;
+  const source = new FactorisedMatches(data), links = [...source.linksForClusters(0, 1)];
+  for (const link of links) assert.deepEqual(source.get(link.uid), link);
+  assert.notEqual(factorisedLinkId("1", "2"), factorisedLinkId(1, "2"));
+  assert.equal(source.get(factorisedLinkId(1, 'a,"')), undefined);
+  assert.equal(source.get('factorised:["missing",1]'), undefined);
+  assert.equal(source.get('factorised: [1,2]'), undefined);
+});
+
+test("transferred columns detach only after successful validation", () => {
+  const bad = fixture(); bad.identity[0] = 2;
+  assert.throws(() => FactorisedMatches.fromTransferred(bad), /scores/);
+  assert.ok(bad.identity.byteLength);
+  const data = fixture(), expected = expanded(data, 0, 1);
+  const source = FactorisedMatches.fromTransferred(data);
+  for (const column of Object.values(data).filter(ArrayBuffer.isView)) assert.equal(column.byteLength, 0);
+  assert.deepEqual([...source.linksForClusters(0, 1)], expected);
+});
+
+test("multiple members in one cluster retain the expanded order", () => {
+  const data = fixture();
+  data.setOffsets = new Uint32Array([0, 4, 6]);
+  data.setGenes = new Uint32Array([0, 1, 2, 4, 3, 5]);
+  const source = new FactorisedMatches(data);
+  for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+    const expected = expanded(data, a, b);
+    assert.deepEqual([...source.linksForClusters(a, b)], expected);
+    for (const link of expected) assert.deepEqual(source.get(link.uid), link);
+  }
+  data.geneClusterRanks[2] = 3;
+  assert.throws(() => new FactorisedMatches(data), /analysis order/);
+});
+
+test("sparse edits affect only one pair and round trip across equivalent bases", () => {
+  const base = new FactorisedMatches(fixture());
+  const links = [...base.linksForClusters(0, 1)];
+  const edited = base.withUpdates([{ uid: links[0].uid, changes: { identity: 0.4, hidden: true, label: "edited" } }]);
+  const removed = edited.withDeleted([links[1].uid]);
+  assert.equal(base.get(links[0].uid).identity, links[0].identity);
+  assert.equal(removed.get(links[0].uid).identity, 0.4);
+  assert.equal(removed.get(links[1].uid), undefined);
+  assert.deepEqual(removed.get(links[2].uid), links[2]);
+  assert.equal([...removed.linksForClusters(1, 0)].length, links.length - 1);
+  assert.deepEqual(removed.withRestored([links[1].uid]).get(links[1].uid), links[1]);
+  const snapshot = JSON.parse(JSON.stringify(removed.snapshotEdits()));
+  const restored = new FactorisedMatches(fixture()).applyEdits(snapshot);
+  assert.deepEqual([...restored.linksForClusters(0, 1)], [...removed.linksForClusters(0, 1)]);
+  assert.throws(() => removed.applyEdits(snapshot), /edited base/);
+  const missing = fixture(); missing.genes[0] = "replaced";
+  assert.throws(() => new FactorisedMatches(missing).applyEdits(snapshot), /snapshot/);
+  assert.throws(() => base.withUpdates([{ uid: links[0].uid, changes: { query: {} } }]), /unsupported/);
+});
+
+test("factorised visibility matches existing filtering for each cluster pair", () => {
+  const data = fixture();
+  data.setOffsets = new Uint32Array([0, 4, 6]);
+  data.setGenes = new Uint32Array([0, 1, 2, 4, 3, 5]);
+  const base = new FactorisedMatches(data);
+  const source = base.withUpdates([{ uid: factorisedLinkId("a", "c"), changes: { identity: 0.1 } }]);
+  const geneForUid = (uid) => ({ clusterUid: data.geneClusterRanks[data.genes.indexOf(uid)] });
+  for (const bestOnly of [false, true]) for (const threshold of [0, 0.75, 0.95]) {
+    const options = { groupForGene: () => 0, geneForUid, bestOnly, threshold };
+    const visibility = createLinkVisibility(source, options);
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2], [0, 1]]) {
+      const links = [...source.linksForClusters(a, b)];
+      const expected = new Set(filterLinks(links, options).map((link) => link.uid));
+      for (const link of links) assert.equal(visibility.has(link.uid), expected.has(link.uid));
+    }
+    assert.equal(visibility.has("invalid"), false);
+  }
+});
+
+test("chart hierarchy lookup follows analysis ranks and respects hidden genes", () => {
+  const data = fixture();
+  data.setOffsets = new Uint32Array([0, 4, 6]);
+  data.setGenes = new Uint32Array([0, 1, 2, 4, 3, 5]);
+  const source = new FactorisedMatches(data);
+  const clusters = [["third", ["e", "f"]], ["first", ["a", "b"]], ["second", ["c", "d"]]]
+    .map(([uid, genes]) => ({ uid, loci: [{ genes: genes.map((uid) => ({ uid })) }] }));
+  const index = factorisedLinkIndex(source, clusters);
+  assert.deepEqual([...index.linksForClusters("second", "first")], [...source.linksForClusters(0, 1)]);
+  for (const uid of data.genes) {
+    const expected = [[0, 1], [0, 2], [1, 2]].flatMap(([a, b]) => expanded(data, a, b))
+      .filter((link) => link.query.uid === uid || link.target.uid === uid);
+    assert.deepEqual(new Set([...index.linksForGene(uid)].map((link) => link.uid)), new Set(expected.map((link) => link.uid)));
+  }
+  const visible = factorisedLinkIndex(source, clusters.map((c) => ({ ...c, loci: c.loci.map((l) => ({ ...l, genes: l.genes.filter((g) => g.uid !== "c") })) })));
+  assert.ok([...visible.linksForClusters("first", "second")].every((link) => link.target.uid !== "c"));
+  assert.deepEqual([...visible.linksForGene("c")], []);
+  assert.throws(() => factorisedLinkIndex(source, [{ uid: "bad", loci: [{ genes: [{ uid: "a" }, { uid: "c" }] }] }]), /analysis order/);
+});
+
+test("gene lookup preserves expanded match and member order", () => {
+  const data = fixture();
+  data.setOffsets = new Uint32Array([0, 4, 6]); data.setGenes = new Uint32Array([0, 1, 2, 4, 3, 5]);
+  const source = new FactorisedMatches(data);
+  const all = [];
+  for (let m = 0; m < data.querySet.length; m++) {
+    for (let q = data.setOffsets[data.querySet[m]]; q < data.setOffsets[data.querySet[m] + 1]; q++) {
+      for (let t = data.setOffsets[data.targetSet[m]]; t < data.setOffsets[data.targetSet[m] + 1]; t++) {
+        const a = data.setGenes[q], b = data.setGenes[t];
+        if (data.geneClusterRanks[a] < data.geneClusterRanks[b]) all.push(factorisedLinkId(data.genes[a], data.genes[b]));
+      }
+    }
+  }
+  for (const uid of data.genes) {
+    const expected = all.filter((id) => { const link = source.get(id); return link.query.uid === uid || link.target.uid === uid; });
+    assert.deepEqual([...source.linksForGene(uid)].map((link) => link.uid), expected);
+  }
+});

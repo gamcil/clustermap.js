@@ -1,5 +1,7 @@
 import { color } from "d3";
 
+export const editableLinkFields = new Set(["label", "colour", "hidden", "identity"]);
+
 export function validateRecordFields(record, fail) {
   for (const field of ["name", "label", "subtitle"]) {
     if (record[field] != null && typeof record[field] !== "string") fail(`${field} must be text or null`);

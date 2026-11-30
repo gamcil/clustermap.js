@@ -1,4 +1,5 @@
 import { CompactLinkStore } from "../data/linkStore.mjs";
+import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { endpointGeneId } from "./layout.mjs";
 function connectedComponents(links, availableGenes) {
   const parent = new Map();
@@ -274,6 +275,21 @@ function compactLinkVisibility(store, { groupForGene, geneForUid, locusForUid, b
 // Retain one bit per source record, rather than a Set of millions of IDs.
 // The captured index makes old scenes independent of later data/index updates.
 export function createLinkVisibility(links, options, index, chartIndex = null) {
+  if (links instanceof FactorisedMatches) {
+    // Cache only the last pair: visiting many pairs must not build a global
+    // visibility set proportional to all implied links.
+    let lastQuery, lastTarget, allowed;
+    return { has(uid) {
+      const ranks = links.clusterRanksForLink(uid);
+      if (!ranks) return false;
+      const [query, target] = ranks;
+      if (!allowed || query !== lastQuery || target !== lastTarget) {
+        allowed = new Set(filterLinks(links.linksForClusters(query, target), options).map((link) => link.uid));
+        lastQuery = query; lastTarget = target;
+      }
+      return allowed.has(uid);
+    } };
+  }
   if (links instanceof CompactLinkStore && links === index) return compactLinkVisibility(links, options, chartIndex);
   if (links instanceof CompactLinkStore) links = links.values();
   if (!index?.order) {
