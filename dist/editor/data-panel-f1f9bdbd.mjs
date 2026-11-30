@@ -1323,9 +1323,10 @@ class DataPanelModel {
   #index = null;
   #view = null;
   #linkIndex = null;
+  #linkStream = null;
 
   get data() { return this.#data; }
-  set data(value) { this.#data = value; this.#index = this.#view = this.#linkIndex = null; }
+  set data(value) { this.#data = value; this.#index = this.#view = this.#linkIndex = this.#linkStream = null; }
   groupId(value) { return this.#records().groupById.get(String(value))?.uid; }
   recordIds(kind) {
     return kind === "genes" ? this.#records().genes.map(({ gene }) => gene.uid)
@@ -1378,17 +1379,25 @@ class DataPanelModel {
   #factorisedPage({ filter, sort, page = 0 }) {
     const { geneById: genes, locusById: loci, groups } = this.#records();
     page = Math.max(0, Math.trunc(page) || 0);
-    const rows = [], start = page * LINK_PAGE_SIZE;
-    let position = 0, hasMore = false;
-    for (const link of this.#data.links.values()) {
-      if (position++ < start) continue;
-      if (position > start + LINK_PAGE_SIZE) { hasMore = true; break; }
+    let stream = this.#linkStream;
+    if (!stream || stream.page !== page) {
+      stream = { iterator: this.#data.links.values(), page, buffered: null };
+      for (let i = 0; i < page * LINK_PAGE_SIZE; i++) if (stream.iterator.next().done) break;
+    }
+    const rows = [];
+    for (let i = 0; i < LINK_PAGE_SIZE; i++) {
+      const entry = stream.buffered || stream.iterator.next(); stream.buffered = null;
+      if (entry.done) break;
+      const link = entry.value;
       const source = endpointLabel(link.query, genes, loci), target = endpointLabel(link.target, genes, loci);
       if (filter && ![source, target, link.label || ""].join(" ").toLowerCase().includes(filter)) continue;
       rows.push({ id: link.uid, source, target, identity: Math.round((link.identity || 0) * 1000) / 10,
         groups: `${endpointGroup(link.query, groups)} / ${endpointGroup(link.target, groups)}`,
         label: link.label || "", hidden: Boolean(link.hidden), colour: link.colour });
     }
+    stream.buffered = stream.iterator.next();
+    const hasMore = !stream.buffered.done;
+    stream.page = page + 1; this.#linkStream = stream;
     return { rows: sortRows(rows, sort), page, pageCount: page + (hasMore ? 2 : 1), paged: true, streaming: true, hasMore };
   }
 

@@ -1,4 +1,4 @@
-import { d as defineDataPanel } from './editor/data-panel-d814e32d.mjs';
+import { d as defineDataPanel } from './editor/data-panel-f1f9bdbd.mjs';
 import './editor/annotation-editor-b9c2111d.mjs';
 import './editor/search-field-8b97b3e8.mjs';
 import './editor/theme-70e7f5bd.mjs';

@@ -59,6 +59,8 @@ test("factorised links stream pages without materializing the complete result", 
   const source = new FactorisedMatches({ genes, geneClusterRanks: Uint32Array.from(genes, (_, i) => i ? 1 : 0),
     setOffsets: new Uint32Array([0, 1, 301]), setGenes: Uint32Array.from(genes, (_, i) => i),
     querySet: new Uint32Array([0]), targetSet: new Uint32Array([1]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+  const values = source.values.bind(source); let visited = 0;
+  source.values = function* () { for (const link of values()) { visited++; yield link; } };
   const model = new DataPanelModel();
   model.data = { clusters: [{ uid: "a", loci: [{ uid: "a1", genes: [{ uid: "g0" }] }] },
     { uid: "b", loci: [{ uid: "b1", genes: genes.slice(1).map((uid) => ({ uid })) }] }], groups: [], links: source };
@@ -66,6 +68,7 @@ test("factorised links stream pages without materializing the complete result", 
   assert.equal(first.rows.length, 250); assert.equal(first.hasMore, true); assert.equal(first.streaming, true);
   const second = model.view(options({ kind: "links", page: 1 }));
   assert.equal(second.rows.length, 50); assert.equal(second.hasMore, false);
+  assert.equal(visited, 300, "moving forward continues the existing stream");
   assert.deepEqual(model.existingIds("links", [first.rows[0].id, "missing"]), [first.rows[0].id]);
   assert.equal(model.view(options({ kind: "links", filter: "g300" })).rows.length, 0);
   assert.equal(model.view(options({ kind: "links", filter: "g300", page: 1 })).rows.length, 1);

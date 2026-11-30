@@ -234,7 +234,7 @@ test("compact span links preserve edits and the shared base through figure save 
   expect(result.restored).toBe(1);
 });
 
-for (const renderer of ["svg", "canvas"]) test(`factorised links render, edit, and reopen against their base with ${renderer}`, async ({ page }) => {
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links render, edit, and reopen against their base with ${renderer}`, async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
   await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
   const result = await page.evaluate(async (renderer) => {
