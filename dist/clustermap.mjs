@@ -4807,6 +4807,8 @@ function createZoom() {
   return zoom;
 }
 
+const editableLinkFields = new Set(["label", "colour", "hidden", "identity"]);
+
 function validateRecordFields(record, fail) {
   for (const field of ["name", "label", "subtitle"]) {
     if (record[field] != null && typeof record[field] !== "string") fail(`${field} must be text or null`);
@@ -4824,7 +4826,6 @@ function validateRecordFields(record, fail) {
 const sharedColumns = Symbol("shared compact columns");
 const transferredColumns = Symbol("transferred compact columns");
 const recordColumns = Symbol("columns built from validated records");
-const editableFields = new Set(["label", "colour", "hidden", "identity"]);
 function sameValue(a, b) {
   if (Object.is(a, b) || a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
@@ -5080,7 +5081,7 @@ class CompactLinkStore {
       seen.add(entry[0]);
       const changes = {};
       for (const field of entry[1]) {
-        if (!Array.isArray(field) || field.length < 1 || field.length > 2 || !editableFields.has(field[0]) || Object.hasOwn(changes, field[0])) {
+        if (!Array.isArray(field) || field.length < 1 || field.length > 2 || !editableLinkFields.has(field[0]) || Object.hasOwn(changes, field[0])) {
           throw new TypeError("Invalid compact link update field.");
         }
         changes[field[0]] = field.length === 1 ? undefined : field[1];
@@ -5096,7 +5097,7 @@ class CompactLinkStore {
     for (const { uid, changes } of updates) {
       const position = this.order(uid);
       if (position === undefined) throw new TypeError(`Unknown compact link ID ${uid}.`);
-      if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !editableFields.has(key))) {
+      if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !editableLinkFields.has(key))) {
         throw new TypeError("Compact link update contains unsupported fields.");
       }
       validateRecordFields(changes, (message) => { throw new TypeError(`Invalid compact link update: ${message}.`); });
@@ -5133,14 +5134,14 @@ class CompactLinkStore {
     const next = new CompactLinkStore(this, sharedColumns);
     for (const { index, link } of records) {
       const physical = next.#physicalForUid(link?.uid), deletedIndex = physical === undefined ? -1 : next.#deleted.indexOf(physical);
-      const immutable = (record) => Object.fromEntries(Object.entries(record).filter(([key]) => !editableFields.has(key)));
+      const immutable = (record) => Object.fromEntries(Object.entries(record).filter(([key]) => !editableLinkFields.has(key)));
       if (deletedIndex < 0 || !sameValue(immutable(link), immutable(next.#recordAtPhysical(physical)))) {
         throw new TypeError("Compact links can only restore deleted canonical records.");
       }
       next.#deleted.splice(deletedIndex, 1);
       next.#activePositions = null;
       if (next.order(link.uid) !== Math.min(index, next.size - 1)) throw new TypeError("Compact link restoration would change canonical order.");
-      const changes = Object.fromEntries(Object.entries(link).filter(([key]) => editableFields.has(key)));
+      const changes = Object.fromEntries(Object.entries(link).filter(([key]) => editableLinkFields.has(key)));
       validateRecordFields(changes, (message) => { throw new TypeError(`Invalid compact link restoration: ${message}.`); });
       next.#overrides.set(physical, changes);
     }
@@ -5873,6 +5874,22 @@ function patchLinkRecords(records, changes) {
   return new PatchedLinkRecords(base, combined);
 }
 
+// Ordinary links have numeric positions; factorised links use [match, query,
+// target] so their order remains exact even when the implied count is huge.
+function comparePainterOrder(left, right) {
+  if (typeof left === "number" && typeof right === "number") return left - right;
+  const a = Array.isArray(left) ? left : [left], b = Array.isArray(right) ? right : [right];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const difference = (a[i] ?? 0) - (b[i] ?? 0);
+    if (difference) return difference;
+  }
+  return 0;
+}
+
+function validPainterOrder(order) {
+  return Number.isFinite(order) || Array.isArray(order) && order.length > 0 && order.every(Number.isSafeInteger);
+}
+
 function clusterUidForLocus(locus) {
   return locus.cluster?.uid ?? locus.cluster?.source?.uid ?? locus.source.clusterUid;
 }
@@ -6575,7 +6592,7 @@ function interpolateScene(previous, scene, amount) {
   }
   const links = overlayLinkRecords(scene.links, changedLinks);
   const animationLinkIds = previousBounds && nextBounds
-    ? [...changedLinks.keys()].sort((a, b) => scene.links.get(a).order - scene.links.get(b).order) : null;
+    ? [...changedLinks.keys()].sort((a, b) => comparePainterOrder(scene.links.get(a).order, scene.links.get(b).order)) : null;
 
   const priorPanels = new Map((previous.annotationPanels || []).map((panel) => [panel.uid, panel]));
   const annotationPanels = (scene.annotationPanels || []).map((panel) => ({ ...panel,
@@ -7062,7 +7079,7 @@ function patchSpatialIndex(index, entries) {
       continue;
     }
     if (index.sparseOrder) {
-      if (!Number.isFinite(order)) throw new TypeError("Sparse spatial index entries require painter order.");
+      if (!validPainterOrder(order)) throw new TypeError("Sparse spatial index entries require painter order.");
       orderById.set(id, order);
     }
     boundsById.set(id, bounds);
@@ -7104,7 +7121,7 @@ function queryViewport(index, viewport) {
  */
 function queryViewportOrdered(index, viewport) {
   return [...queryViewport(index, viewport)].sort(
-    (left, right) => index.orderById.get(left) - index.orderById.get(right)
+    (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
   );
 }
 
@@ -7115,7 +7132,7 @@ const orderedIdsCache = new WeakMap();
 function allIndexedIds(index) {
   let ids = orderedIdsCache.get(index);
   if (!ids) {
-    ids = [...index.boundsById.keys()].sort((a, b) => index.orderById.get(a) - index.orderById.get(b));
+    ids = [...index.boundsById.keys()].sort((a, b) => comparePainterOrder(index.orderById.get(a), index.orderById.get(b)));
     orderedIdsCache.set(index, ids);
   }
   return ids;
@@ -7141,7 +7158,7 @@ function pointCandidates(index, point) {
 /** Return point candidates in the order they were added to the index. */
 function queryPointOrdered(index, point) {
   return pointCandidates(index, point).sort(
-    (left, right) => index.orderById.get(left) - index.orderById.get(right)
+    (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
   );
 }
 
@@ -10456,7 +10473,7 @@ const fieldsForType = {
   "groups.update": new Set(["label", "subtitle", "colour", "hidden"]),
   "loci.update": new Set(["label", "name"]),
   "clusters.update": new Set(["label", "name"]),
-  "links.update": new Set(["label", "colour", "hidden", "identity"]),
+  "links.update": editableLinkFields,
 };
 const structuralGroupTypes = new Set(["groups.create", "groups.delete", "groups.merge", "groups.restore"]);
 
@@ -12206,7 +12223,7 @@ function recordsForClusterPreview(
   const links = [...linkUids]
     .map((uid) => scene.links.get(uid))
     .filter(Boolean)
-    .sort((left, right) => left.order - right.order);
+    .sort((left, right) => comparePainterOrder(left.order, right.order));
 
   return { clusters, loci, genes, links };
 }
@@ -12402,7 +12419,7 @@ function renderCanvas({
       if (affected?.size) {
         linkIds = [...new Set([...linkIds, ...affected])]
           .filter((uid) => displayScene.links.has(uid))
-          .sort((a, b) => displayScene.links.get(a).order - displayScene.links.get(b).order);
+          .sort((a, b) => comparePainterOrder(displayScene.links.get(a).order, displayScene.links.get(b).order));
       }
     }
   }
@@ -14607,6 +14624,21 @@ function compactLinkVisibility(store, { groupForGene, geneForUid, locusForUid, b
 // Retain one bit per source record, rather than a Set of millions of IDs.
 // The captured index makes old scenes independent of later data/index updates.
 function createLinkVisibility(links, options, index, chartIndex = null) {
+  if (typeof links?.linksForClusters === "function" && typeof links?.clusterRanksForLink === "function") {
+    // Cache only the last pair: visiting many pairs must not build a global
+    // visibility set proportional to all implied links.
+    let lastQuery, lastTarget, allowed;
+    return { has(uid) {
+      const ranks = links.clusterRanksForLink(uid);
+      if (!ranks) return false;
+      const [query, target] = ranks;
+      if (!allowed || query !== lastQuery || target !== lastTarget) {
+        allowed = new Set(filterLinks(links.linksForClusters(query, target), options).map((link) => link.uid));
+        lastQuery = query; lastTarget = target;
+      }
+      return allowed.has(uid);
+    } };
+  }
   if (links instanceof CompactLinkStore && links === index) return compactLinkVisibility(links, options, chartIndex);
   if (links instanceof CompactLinkStore) links = links.values();
   if (!index?.order) {
@@ -15773,7 +15805,7 @@ function sceneLinkCandidates(scene) {
   for (let i = 1; i < scene.clusterOrder.length; i++) {
     for (const uid of scene.linksByClusterPair.get(clusterPairKey(scene.clusterOrder[i - 1], scene.clusterOrder[i])) || []) ids.add(uid);
   }
-  return [...ids].map((uid) => scene.links.get(uid)).filter(Boolean).sort((a, b) => a.order - b.order);
+  return [...ids].map((uid) => scene.links.get(uid)).filter(Boolean).sort((a, b) => comparePainterOrder(a.order, b.order));
 }
 
 // A row translation can reuse gene and track vertices with the same cluster
@@ -16294,7 +16326,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       const link = scene.links.get(uid);
       if (link && linkVisibleForPreview(scene, link, nextPreview, config)) links.push(link);
     }
-    links.sort((a, b) => a.order - b.order);
+    links.sort((a, b) => comparePainterOrder(a.order, b.order));
     const offset = (uid, axis) => {
       const slot = geometry.clusterSlots.get(uid);
       return slot === undefined ? 0 : clusterBaseOffsets[slot * 2 + axis];

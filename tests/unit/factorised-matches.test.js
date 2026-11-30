@@ -180,3 +180,25 @@ test("gene lookup preserves expanded match and member order", () => {
   const sorted = [...all].reverse().sort((a, b) => comparePainterOrder(source.order(a), source.order(b)));
   assert.deepEqual(sorted, all);
 });
+
+test("binary column chunks are bounded, little endian and independently owned", () => {
+  const data = fixture(), source = new FactorisedMatches(data);
+  const genes = source.genes; genes[0] = "changed";
+  assert.equal(source.genes[0], "a");
+  for (const [name, length] of Object.entries(source.columnLengths)) {
+    const chunks = [...source.columnChunks(name, 9)];
+    assert.ok(chunks.every((chunk) => chunk.byteLength <= 8));
+    const bytes = new Uint8Array(length * 4);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < length; i++) {
+      const value = name === "identity" || name === "similarity" ? view.getFloat32(i * 4, true) : view.getUint32(i * 4, true);
+      assert.equal(value, data[name][i]);
+    }
+    if (chunks[0]) chunks[0].fill(0);
+    assert.deepEqual([...source.columnChunks(name, 9)].flatMap((chunk) => [...chunk]), [...bytes]);
+  }
+  assert.throws(() => [...source.columnChunks("unknown")], /Unknown/);
+  assert.throws(() => [...source.columnChunks("identity", 3)], /at least four/);
+});

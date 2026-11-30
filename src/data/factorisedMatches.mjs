@@ -4,6 +4,7 @@ import { editableLinkFields as editableFields, validateRecordFields } from "./va
 const transferColumns = Symbol("transfer columns");
 const sharedBase = Symbol("shared base");
 const linkPrefix = "factorised:";
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 // JSON encodes types and escaping as well as the two separate IDs.
 export function factorisedLinkId(query, target) {
@@ -111,6 +112,32 @@ export class FactorisedMatches {
 
   // Validation happens before ownership moves; all caller views are detached.
   static fromTransferred(input) { return new FactorisedMatches(input, transferColumns); }
+
+  // Provide independently owned chunks so an archive writer can save the
+  // immutable base without allocating another full set of columns.
+  get genes() { return this.#genes.slice(); }
+  get columnLengths() {
+    return { geneClusterRanks: this.#ranks.length, setOffsets: this.#offsets.length,
+      setGenes: this.#members.length, querySet: this.#query.length, targetSet: this.#target.length,
+      identity: this.#identity.length, similarity: this.#similarity.length };
+  }
+  *columnChunks(name, chunkSize = 1024 * 1024) {
+    const columns = { geneClusterRanks: this.#ranks, setOffsets: this.#offsets, setGenes: this.#members,
+      querySet: this.#query, targetSet: this.#target, identity: this.#identity, similarity: this.#similarity };
+    const column = Object.hasOwn(columns, name) && columns[name];
+    if (!column) throw new TypeError("Unknown factorised match column.");
+    if (!Number.isSafeInteger(chunkSize) || chunkSize < 4) throw new TypeError("Column chunk size must be at least four bytes.");
+    const chunkBytes = Math.floor(chunkSize / 4) * 4;
+    const bytes = new Uint8Array(column.buffer, column.byteOffset, column.byteLength);
+    for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
+      const chunk = bytes.slice(offset, offset + chunkBytes);
+      if (!littleEndian) for (let i = 0; i < chunk.length; i += 4) {
+        [chunk[i], chunk[i + 3]] = [chunk[i + 3], chunk[i]];
+        [chunk[i + 1], chunk[i + 2]] = [chunk[i + 2], chunk[i + 1]];
+      }
+      yield chunk;
+    }
+  }
 
   get(uid) {
     if (this.#deleted.has(uid)) return;
