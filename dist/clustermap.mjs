@@ -9641,6 +9641,366 @@ function flipLocus(chartState, locus) {
   return true;
 }
 
+const transferColumns = Symbol("transfer columns");
+const sharedBase = Symbol("shared base");
+const linkPrefix = "factorised:";
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+// JSON encodes types and escaping as well as the two separate IDs.
+function factorisedLinkId(query, target) {
+  if (!isRecordId(query) || !isRecordId(target)) throw new TypeError("Factorised links require valid gene IDs.");
+  return linkPrefix + JSON.stringify([query, target]);
+}
+
+// Internal building block for sequence-derived links. Cluster ranks refer to
+// the original analysis order, never to the current display order.
+class FactorisedMatches {
+  #genes; #geneIndex; #geneSet; #ranks; #offsets; #members; #query; #target; #identity; #similarity;
+  #setsByCluster; #matchOffsets; #matchPositions; #targetOffsets; #targetPositions; #ranges;
+  #updates; #deleted;
+
+  constructor(input, mode = null) {
+    if (mode === sharedBase) {
+      this.#genes = input.#genes; this.#geneIndex = input.#geneIndex; this.#geneSet = input.#geneSet;
+      this.#ranks = input.#ranks; this.#offsets = input.#offsets; this.#members = input.#members;
+      this.#query = input.#query; this.#target = input.#target; this.#identity = input.#identity; this.#similarity = input.#similarity;
+      this.#setsByCluster = input.#setsByCluster; this.#matchOffsets = input.#matchOffsets;
+      this.#matchPositions = input.#matchPositions; this.#targetOffsets = input.#targetOffsets;
+      this.#targetPositions = input.#targetPositions; this.#ranges = input.#ranges;
+      this.#updates = new Map(input.#updates); this.#deleted = new Set(input.#deleted);
+      return;
+    }
+    const { genes, geneClusterRanks, setOffsets, setGenes, querySet, targetSet, identity, similarity } = input;
+    const invalid = (message) => { throw new TypeError(`Invalid factorised matches: ${message}.`); };
+    if (!Array.isArray(genes) || !genes.every(isRecordId) || new Set(genes).size !== genes.length) invalid("gene IDs must be unique");
+    if (!(geneClusterRanks instanceof Uint32Array) || geneClusterRanks.length !== genes.length) invalid("gene cluster ranks must match genes");
+    for (let i = 1; i < geneClusterRanks.length; i++) {
+      if (geneClusterRanks[i] < geneClusterRanks[i - 1]) invalid("gene cluster ranks must follow original analysis order");
+    }
+    if (!(setOffsets instanceof Uint32Array) || !setOffsets.length || !(setGenes instanceof Uint32Array) ||
+        setOffsets[0] !== 0 || setOffsets[setOffsets.length - 1] !== setGenes.length) invalid("invalid set offsets");
+    const count = setOffsets.length - 1;
+    if (!(querySet instanceof Uint32Array) || !(targetSet instanceof Uint32Array) ||
+        !(identity instanceof Float32Array) || !(similarity instanceof Float32Array) ||
+        [targetSet, identity, similarity].some((column) => column.length !== querySet.length)) invalid("match columns must have equal lengths and expected types");
+
+    const geneSet = new Uint32Array(genes.length); geneSet.fill(0xffffffff);
+    const ranges = [], setsByCluster = new Map();
+    for (let set = 0; set < count; set++) {
+      const start = setOffsets[set], end = setOffsets[set + 1];
+      if (start > end || end > setGenes.length) invalid("set offsets must be nondecreasing");
+      const byCluster = new Map();
+      let previous = -1;
+      for (let i = start; i < end; i++) {
+        const gene = setGenes[i];
+        if (gene >= genes.length || geneSet[gene] !== 0xffffffff || gene <= previous) invalid("set members must be unique and in original gene order");
+        geneSet[gene] = set; previous = gene;
+        const rank = geneClusterRanks[gene];
+        let range = byCluster.get(rank);
+        if (!range) {
+          range = { start: i, end: i + 1 }; byCluster.set(rank, range);
+          let sets = setsByCluster.get(rank);
+          if (!sets) setsByCluster.set(rank, sets = []);
+          sets.push(set);
+        } else range.end = i + 1;
+      }
+      ranges.push(byCluster);
+    }
+    const matchOffsets = new Uint32Array(count + 1), targetOffsets = new Uint32Array(count + 1);
+    for (let i = 0; i < querySet.length; i++) {
+      const query = querySet[i], target = targetSet[i];
+      if (query >= count || target >= count) invalid("match set index out of bounds");
+      if (!Number.isFinite(identity[i]) || !Number.isFinite(similarity[i]) || identity[i] < 0 || identity[i] > similarity[i] || similarity[i] > 1) invalid("invalid match scores");
+      if (matchOffsets[query + 1] === 0xffffffff) invalid("too many matches");
+      matchOffsets[query + 1]++;
+      if (targetOffsets[target + 1] === 0xffffffff) invalid("too many matches");
+      targetOffsets[target + 1]++;
+    }
+    const indexMatches = (sets, offsets) => {
+      for (let set = 0; set < count; set++) {
+        const next = offsets[set] + offsets[set + 1];
+        if (next > 0xffffffff) invalid("too many matches");
+        offsets[set + 1] = next;
+      }
+      const positions = new Uint32Array(sets.length), nextPosition = offsets.slice();
+      for (let i = 0; i < sets.length; i++) positions[nextPosition[sets[i]]++] = i;
+      return positions;
+    };
+    const positions = indexMatches(querySet, matchOffsets), targetPositions = indexMatches(targetSet, targetOffsets);
+    for (let set = 0; set < count; set++) {
+      const targets = new Set();
+      for (let i = matchOffsets[set]; i < matchOffsets[set + 1]; i++) {
+        const target = targetSet[positions[i]];
+        if (targets.has(target)) invalid("duplicate directed set pair");
+        targets.add(target);
+      }
+    }
+    let columns = { geneClusterRanks, setOffsets, setGenes, querySet, targetSet, identity, similarity };
+    if (mode === transferColumns) {
+      const arrays = Object.values(columns);
+      if (arrays.some((column) => !(column.buffer instanceof ArrayBuffer))) invalid("transfer requires ArrayBuffers");
+      columns = structuredClone(columns, { transfer: [...new Set(arrays.map((column) => column.buffer))] });
+    } else columns = Object.fromEntries(Object.entries(columns).map(([key, value]) => [key, value.slice()]));
+    this.#genes = [...genes]; this.#geneIndex = new Map(genes.map((id, i) => [id, i])); this.#geneSet = geneSet;
+    this.#ranks = columns.geneClusterRanks; this.#offsets = columns.setOffsets; this.#members = columns.setGenes;
+    this.#query = columns.querySet; this.#target = columns.targetSet;
+    this.#identity = columns.identity; this.#similarity = columns.similarity;
+    this.#setsByCluster = setsByCluster; this.#matchOffsets = matchOffsets; this.#matchPositions = positions;
+    this.#targetOffsets = targetOffsets; this.#targetPositions = targetPositions; this.#ranges = ranges;
+    this.#updates = new Map(); this.#deleted = new Set();
+  }
+
+  // Validation happens before ownership moves; all caller views are detached.
+  static fromTransferred(input) { return new FactorisedMatches(input, transferColumns); }
+
+  // Provide independently owned chunks so an archive writer can save the
+  // immutable base without allocating another full set of columns.
+  get genes() { return this.#genes.slice(); }
+  get columnLengths() {
+    return { geneClusterRanks: this.#ranks.length, setOffsets: this.#offsets.length,
+      setGenes: this.#members.length, querySet: this.#query.length, targetSet: this.#target.length,
+      identity: this.#identity.length, similarity: this.#similarity.length };
+  }
+  *columnChunks(name, chunkSize = 1024 * 1024) {
+    const columns = { geneClusterRanks: this.#ranks, setOffsets: this.#offsets, setGenes: this.#members,
+      querySet: this.#query, targetSet: this.#target, identity: this.#identity, similarity: this.#similarity };
+    const column = Object.hasOwn(columns, name) && columns[name];
+    if (!column) throw new TypeError("Unknown factorised match column.");
+    if (!Number.isSafeInteger(chunkSize) || chunkSize < 4) throw new TypeError("Column chunk size must be at least four bytes.");
+    const chunkBytes = Math.floor(chunkSize / 4) * 4;
+    const bytes = new Uint8Array(column.buffer, column.byteOffset, column.byteLength);
+    for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
+      const chunk = bytes.slice(offset, offset + chunkBytes);
+      if (!littleEndian) for (let i = 0; i < chunk.length; i += 4) {
+        [chunk[i], chunk[i + 3]] = [chunk[i + 3], chunk[i]];
+        [chunk[i + 1], chunk[i + 2]] = [chunk[i + 2], chunk[i + 1]];
+      }
+      yield chunk;
+    }
+  }
+
+  get(uid) {
+    if (this.#deleted.has(uid)) return;
+    const position = this.#find(uid);
+    return position && this.#record(...position);
+  }
+  has(uid) { return this.order(uid) !== undefined; }
+
+  // The three coordinates preserve expansion order without assigning a
+  // potentially unsafe integer position to every implied link.
+  order(uid) { return this.#deleted.has(uid) ? undefined : this.#find(uid); }
+
+  clusterRanksForLink(uid) {
+    const record = this.get(uid);
+    if (!record) return;
+    return [this.#ranks[this.#geneIndex.get(record.query.uid)], this.#ranks[this.#geneIndex.get(record.target.uid)]];
+  }
+
+  clusterRankForGene(uid) {
+    const gene = this.#geneIndex.get(uid);
+    return gene === undefined ? undefined : this.#ranks[gene];
+  }
+
+  *linksForGene(uid) {
+    const gene = this.#geneIndex.get(uid);
+    if (gene === undefined) return;
+    const set = this.#geneSet[gene];
+    if (set === 0xffffffff) return;
+    let q = this.#matchOffsets[set], t = this.#targetOffsets[set];
+    const qEnd = this.#matchOffsets[set + 1], tEnd = this.#targetOffsets[set + 1];
+    while (q < qEnd || t < tEnd) {
+      const queryMatch = q < qEnd ? this.#matchPositions[q] : Infinity;
+      const targetMatch = t < tEnd ? this.#targetPositions[t] : Infinity;
+      const match = Math.min(queryMatch, targetMatch);
+      if (queryMatch === match) q++;
+      if (targetMatch === match) t++;
+      const queryRange = this.#ranges[this.#query[match]], targetRange = this.#ranges[this.#target[match]];
+      // A self-set match can involve this gene on either side, but never both.
+      for (const [rank, range] of queryRange) if (targetMatch === match && rank < this.#ranks[gene]) {
+        for (let i = range.start; i < range.end; i++) {
+          const record = this.#record(match, this.#members[i], gene);
+          if (!this.#deleted.has(record.uid)) yield record;
+        }
+      }
+      for (const [rank, range] of targetRange) if (queryMatch === match && rank > this.#ranks[gene]) {
+        for (let i = range.start; i < range.end; i++) {
+          const record = this.#record(match, gene, this.#members[i]);
+          if (!this.#deleted.has(record.uid)) yield record;
+        }
+      }
+    }
+  }
+
+  #find(uid) {
+    if (typeof uid !== "string" || !uid.startsWith(linkPrefix)) return;
+    let pair;
+    try { pair = JSON.parse(uid.slice(linkPrefix.length)); } catch { return; }
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(isRecordId) || factorisedLinkId(...pair) !== uid) return;
+    const query = this.#geneIndex.get(pair[0]), target = this.#geneIndex.get(pair[1]);
+    if (query === undefined || target === undefined || this.#ranks[query] >= this.#ranks[target]) return;
+    const querySet = this.#geneSet[query], targetSet = this.#geneSet[target];
+    if (querySet === 0xffffffff || targetSet === 0xffffffff) return;
+    for (let i = this.#matchOffsets[querySet]; i < this.#matchOffsets[querySet + 1]; i++) {
+      const match = this.#matchPositions[i];
+      if (this.#target[match] === targetSet) return [match, query, target];
+    }
+  }
+
+  #record(match, query, target) {
+    const queryId = this.#genes[query], targetId = this.#genes[target];
+    const uid = factorisedLinkId(queryId, targetId);
+    return { uid, query: { uid: queryId }, target: { uid: targetId },
+      identity: this.#identity[match], similarity: this.#similarity[match], ...clonePlainValue(this.#updates.get(uid)) };
+  }
+
+  withUpdates(updates) {
+    if (!Array.isArray(updates)) throw new TypeError("Factorised link updates must be an array.");
+    const next = new FactorisedMatches(this, sharedBase);
+    for (const { uid, changes } of updates) {
+      if (!this.get(uid)) throw new TypeError(`Unknown factorised link ID ${uid}.`);
+      if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !editableLinkFields.has(key))) {
+        throw new TypeError("Factorised link update contains unsupported fields.");
+      }
+      validateRecordFields(changes, (message) => { throw new TypeError(`Invalid factorised link update: ${message}.`); });
+      next.#updates.set(uid, { ...next.#updates.get(uid), ...clonePlainValue(changes) });
+    }
+    return next;
+  }
+
+  withDeleted(ids) {
+    if (!Array.isArray(ids)) throw new TypeError("Factorised link deletion requires IDs.");
+    const next = new FactorisedMatches(this, sharedBase);
+    for (const uid of ids) {
+      if (!this.get(uid)) throw new TypeError(`Unknown factorised link ID ${uid}.`);
+      next.#deleted.add(uid);
+    }
+    return next;
+  }
+
+  withRestored(ids) {
+    if (!Array.isArray(ids)) throw new TypeError("Factorised link restoration requires IDs.");
+    const next = new FactorisedMatches(this, sharedBase);
+    for (const uid of ids) {
+      if (!next.#deleted.has(uid)) throw new TypeError(`Unknown deleted factorised link ID ${uid}.`);
+      next.#deleted.delete(uid);
+    }
+    return next;
+  }
+
+  // Snapshot only changed links; IDs identify pairs across reordered inputs.
+  snapshotEdits() {
+    const deleted = [...this.#deleted];
+    const updates = [];
+    for (const [uid, changes] of this.#updates) {
+      if (this.#deleted.has(uid)) continue;
+      updates.push([uid, Object.entries(changes).map(([key, value]) => value === undefined ? [key] : [key, value])]);
+    }
+    return { version: 1, deleted, updates };
+  }
+
+  applyEdits(snapshot) {
+    if (this.#updates.size || this.#deleted.size || !isPlainObject(snapshot) || snapshot.version !== 1 ||
+        !Array.isArray(snapshot.deleted) || !Array.isArray(snapshot.updates)) {
+      throw new TypeError("Invalid factorised link edit snapshot or edited base.");
+    }
+    const seen = new Set(), updates = [];
+    for (const uid of snapshot.deleted) {
+      if (seen.has(uid) || !this.get(uid)) throw new TypeError("Invalid factorised link deletion snapshot.");
+      seen.add(uid);
+    }
+    for (const entry of snapshot.updates) {
+      if (!Array.isArray(entry) || entry.length !== 2 || seen.has(entry[0]) || !this.get(entry[0]) ||
+          !Array.isArray(entry[1]) || !entry[1].length) throw new TypeError("Invalid factorised link update snapshot.");
+      const changes = {};
+      for (const field of entry[1]) {
+        if (!Array.isArray(field) || field.length < 1 || field.length > 2 || !editableLinkFields.has(field[0]) || Object.hasOwn(changes, field[0])) {
+          throw new TypeError("Invalid factorised link update field.");
+        }
+        changes[field[0]] = field[1];
+      }
+      seen.add(entry[0]); updates.push({ uid: entry[0], changes });
+    }
+    return this.withUpdates(updates).withDeleted(snapshot.deleted);
+  }
+
+  // Match order, then query member order, then target member order, matching
+  // Clinker's expansion. Reversing display rows does not reverse the link.
+  *linksForClusters(first, second) {
+    if (first === second) return;
+    const queryRank = Math.min(first, second), targetRank = Math.max(first, second);
+    const candidates = [];
+    for (const set of this.#setsByCluster.get(queryRank) || []) {
+      for (let i = this.#matchOffsets[set]; i < this.#matchOffsets[set + 1]; i++) {
+        const match = this.#matchPositions[i];
+        if (this.#ranges[this.#target[match]].has(targetRank)) candidates.push(match);
+      }
+    }
+    candidates.sort((a, b) => a - b);
+    for (const match of candidates) {
+      const query = this.#ranges[this.#query[match]].get(queryRank);
+      const target = this.#ranges[this.#target[match]].get(targetRank);
+      for (let q = query.start; q < query.end; q++) for (let t = target.start; t < target.end; t++) {
+        const uid = factorisedLinkId(this.#genes[this.#members[q]], this.#genes[this.#members[t]]);
+        if (!this.#deleted.has(uid)) yield this.#record(match, this.#members[q], this.#members[t]);
+      }
+    }
+  }
+}
+
+// Map the current hierarchy to immutable analysis ranks. The displayed row
+// order can change without changing which directed links exist.
+function factorisedLinkIndex(source, clusters) {
+  const rankByCluster = new Map(), clusterByRank = new Map(), clusterByText = new Map(), visibleGenes = new Set();
+  for (const cluster of clusters) {
+    const text = String(cluster.uid);
+    if (clusterByText.has(text) && clusterByText.get(text) !== cluster.uid) {
+      throw new TypeError("Factorised cluster IDs must have distinct text representations.");
+    }
+    clusterByText.set(text, cluster.uid);
+  }
+  for (const cluster of clusters) for (const locus of cluster.loci) for (const gene of locus.genes) {
+    const rank = source.clusterRankForGene(gene.uid);
+    if (rank === undefined) continue;
+    if ((rankByCluster.has(cluster.uid) && rankByCluster.get(cluster.uid) !== rank) ||
+        (clusterByRank.has(rank) && clusterByRank.get(rank) !== cluster.uid)) {
+      throw new TypeError("Factorised gene cluster does not match the analysis order.");
+    }
+    rankByCluster.set(cluster.uid, rank); clusterByRank.set(rank, cluster.uid); visibleGenes.add(gene.uid);
+  }
+  const visible = (link) => visibleGenes.has(link.query.uid) && visibleGenes.has(link.target.uid);
+  const adapter = {
+    *linksForClusters(left, right) {
+      const a = rankByCluster.get(left), b = rankByCluster.get(right);
+      if (a === undefined || b === undefined) return;
+      for (const link of source.linksForClusters(a, b)) if (visible(link)) yield link;
+    },
+    *linksForGene(uid) {
+      if (!visibleGenes.has(uid)) return;
+      for (const link of source.linksForGene(uid)) if (visible(link)) yield link;
+    },
+  };
+  const byGene = {
+    get: (uid) => {
+      const links = [...adapter.linksForGene(uid)];
+      return links.length ? links : undefined;
+    },
+    withStore: (next) => factorisedLinkIndex(next, clusters).linksByGeneId,
+  };
+  const byPair = {
+    get: (key) => {
+      if (typeof key !== "string") return;
+      const separator = key.indexOf("\0");
+      if (separator < 0) return;
+      const left = clusterByText.get(key.slice(0, separator)), right = clusterByText.get(key.slice(separator + 1));
+      if (left === undefined || right === undefined) return;
+      const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
+      return links.length ? links : undefined;
+    },
+  };
+  const byLocus = { get: () => undefined, withStore: () => byLocus };
+  return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
+}
+
 function linkIndexView(map, current, records) {
   return {
     get size() { return map.size; },
@@ -9717,7 +10077,7 @@ function createChartIndex(data) {
   const locusById = new Map();
   const geneById = new Map();
   const groupById = new Map();
-  const linkById = data.links instanceof CompactLinkStore ? data.links : linkStoreFromRecords(data.links);
+  const linkById = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
   const clusterForGene = new Map();
   const clusterForLocus = new Map();
 
@@ -9734,7 +10094,8 @@ function createChartIndex(data) {
     }
   }
 
-  const { linksByGeneId, linksByLocusId, linksByClusterPair } = linkIndexes(linkById, clusterForGene, clusterForLocus);
+  const { linksByGeneId, linksByLocusId, linksByClusterPair } = linkById instanceof FactorisedMatches
+    ? factorisedLinkIndex(linkById, data.clusters) : linkIndexes(linkById, clusterForGene, clusterForLocus);
 
   for (const group of data.groups || []) groupById.set(group.uid, group);
 

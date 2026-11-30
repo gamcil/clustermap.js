@@ -4,6 +4,8 @@ import { FactorisedMatches, factorisedLinkId } from "../../src/data/factorisedMa
 import { createLinkVisibility, filterLinks } from "../../src/links/groups.mjs";
 import { factorisedLinkIndex } from "../../src/data/factorisedIndex.mjs";
 import { comparePainterOrder } from "../../src/scene/painterOrder.mjs";
+import { createChartIndex } from "../../src/data/index.mjs";
+import { clusterPairKey } from "../../src/links/layout.mjs";
 
 function fixture() {
   return {
@@ -148,7 +150,11 @@ test("chart hierarchy lookup follows analysis ranks and respects hidden genes", 
   const clusters = [["third", ["e", "f"]], ["first", ["a", "b"]], ["second", ["c", "d"]]]
     .map(([uid, genes]) => ({ uid, loci: [{ genes: genes.map((uid) => ({ uid })) }] }));
   const index = factorisedLinkIndex(source, clusters);
+  const chartIndex = createChartIndex({ links: source, clusters });
   assert.deepEqual([...index.linksForClusters("second", "first")], [...source.linksForClusters(0, 1)]);
+  assert.deepEqual(chartIndex.linksByClusterPair.get(clusterPairKey("second", "first")),
+    [...source.linksForClusters(0, 1)].map((link) => link.uid));
+  assert.deepEqual(chartIndex.linksByGeneId.get("a"), [...source.linksForGene("a")]);
   for (const uid of data.genes) {
     const expected = [[0, 1], [0, 2], [1, 2]].flatMap(([a, b]) => expanded(data, a, b))
       .filter((link) => link.query.uid === uid || link.target.uid === uid);

@@ -1,5 +1,7 @@
 import { clusterPairKey } from "../links/layout.mjs";
 import { CompactLinkStore, linkStoreFromRecords } from "./linkStore.mjs";
+import { FactorisedMatches } from "./factorisedMatches.mjs";
+import { factorisedLinkIndex } from "./factorisedIndex.mjs";
 
 function linkIndexView(map, current, records) {
   return {
@@ -77,7 +79,7 @@ export function createChartIndex(data) {
   const locusById = new Map();
   const geneById = new Map();
   const groupById = new Map();
-  const linkById = data.links instanceof CompactLinkStore ? data.links : linkStoreFromRecords(data.links);
+  const linkById = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
   const clusterForGene = new Map();
   const clusterForLocus = new Map();
 
@@ -94,7 +96,8 @@ export function createChartIndex(data) {
     }
   }
 
-  const { linksByGeneId, linksByLocusId, linksByClusterPair } = linkIndexes(linkById, clusterForGene, clusterForLocus);
+  const { linksByGeneId, linksByLocusId, linksByClusterPair } = linkById instanceof FactorisedMatches
+    ? factorisedLinkIndex(linkById, data.clusters) : linkIndexes(linkById, clusterForGene, clusterForLocus);
 
   for (const group of data.groups || []) groupById.set(group.uid, group);
 

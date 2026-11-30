@@ -144,6 +144,7 @@ export class FactorisedMatches {
     const position = this.#find(uid);
     return position && this.#record(...position);
   }
+  has(uid) { return this.order(uid) !== undefined; }
 
   // The three coordinates preserve expansion order without assigning a
   // potentially unsafe integer position to every implied link.
