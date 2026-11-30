@@ -272,6 +272,38 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
   expect(result.unsupportedProject).toBe(true);
 });
 
+test("factorised and coordinate-span links coexist through edits and compact restore", async ({ page }) => {
+  await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
+  const result = await page.evaluate(async () => {
+    const { ClusterMap, FactorisedMatches, CompactLinkStore, MixedLinkStore } = await import("/dist/clustermap.mjs");
+    const host = document.createElement("div"); host.style.cssText = "width:800px;height:400px"; document.body.append(host);
+    const clusters = ["a", "b", "c"].map((uid) => ({ uid, name: uid, loci: [{ uid: `l-${uid}`, start: 0, end: 100,
+      genes: [{ uid, start: 10, end: 30, strand: 1 }] }] }));
+    const matches = new FactorisedMatches({ genes: ["a", "b", "c"], geneClusterRanks: new Uint32Array([0, 1, 2]),
+      setOffsets: new Uint32Array([0, 3]), setGenes: new Uint32Array([0, 1, 2]),
+      querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+    const links = new CompactLinkStore({ genes: [], query: new Uint32Array([0]), target: new Uint32Array([1]),
+      identity: new Float32Array([0.8]), similarity: new Float32Array([0.9]), spans: {
+        loci: ["l-a", "l-b"], kinds: new Uint8Array([3]), orientation: new Int8Array([-1]),
+        queryStart: new Float64Array([5]), queryEnd: new Float64Array([15]),
+        targetStart: new Float64Array([20]), targetEnd: new Float64Array([30]) } });
+    const base = new MixedLinkStore({ matches, links });
+    const chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
+    d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
+    const count = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
+      .filter((path) => path.getAttribute("d")).length;
+    const initial = count();
+    chart.patch([{ type: "links.delete", ids: ["link-0"] }]);
+    const deleted = count();
+    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
+    chart.loadCompactProject(snapshot, { base }); const reopened = count();
+    chart.destroy(); host.remove();
+    return { initial, deleted, reopened };
+  });
+  expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2 });
+});
+
 test("project restoration preserves saved groups and later link edits refresh automatic groups", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
   await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });

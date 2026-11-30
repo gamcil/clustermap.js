@@ -5245,6 +5245,7 @@ class FactorisedMatches {
   #genes; #geneIndex; #geneSet; #ranks; #offsets; #members; #query; #target; #identity; #similarity;
   #setsByCluster; #matchOffsets; #matchPositions; #targetOffsets; #targetPositions; #ranges;
   #updates; #deleted; #fingerprint;
+  get [Symbol.for("clustermap.streamingLinks")]() { return true; }
 
   constructor(input, mode = null) {
     if (mode === sharedBase) {
@@ -5737,6 +5738,66 @@ class FactorisedMatches {
         if (!this.#deleted.has(uid)) yield this.#record(match, this.#members[q], this.#members[t]);
       }
     }
+  }
+}
+
+const factorId = (uid) => typeof uid === "string" && uid.startsWith("factorised:");
+const validated = Symbol("validated mixed links");
+
+// One chart can contain a factorised base and ordinary gene/span links. The
+// factorised links come first in painter order, followed by explicit links.
+class MixedLinkStore {
+  get [Symbol.for("clustermap.streamingLinks")]() { return true; }
+  constructor({ matches, links }, mode = null) {
+    if (!(matches instanceof FactorisedMatches) || !(links instanceof CompactLinkStore)) {
+      throw new TypeError("Mixed links require factorised matches and a compact explicit link store.");
+    }
+    if (mode !== validated) for (const uid of links.keys()) if (factorId(uid)) throw new TypeError("Explicit link IDs cannot use the factorised: prefix.");
+    this.matches = matches; this.links = links;
+    Object.freeze(this);
+  }
+  get isUnedited() { return this.matches.isUnedited && this.links.isUnedited; }
+  sharesBase(other) { return other instanceof MixedLinkStore && this.matches.sharesBase(other.matches) && this.links.sharesBase(other.links); }
+  get(uid) { return factorId(uid) ? this.matches.get(uid) : this.links.get(uid); }
+  has(uid) { return Boolean(this.get(uid)); }
+  order(uid) {
+    const order = factorId(uid) ? this.matches.order(uid) : this.links.order(uid);
+    return order === undefined ? undefined : factorId(uid) ? [0, ...order] : [1, order];
+  }
+  *values() { yield* this.matches.values(); yield* this.links.values(); }
+  withUpdates(updates) {
+    return new MixedLinkStore({ matches: this.matches.withUpdates(updates.filter(({ uid }) => factorId(uid))),
+      links: this.links.withUpdates(updates.filter(({ uid }) => !factorId(uid))) }, validated);
+  }
+  withDeleted(ids) {
+    return new MixedLinkStore({ matches: this.matches.withDeleted(ids.filter(factorId)), links: this.links.withDeleted(ids.filter((uid) => !factorId(uid))) }, validated);
+  }
+  withRestored(records) {
+    return new MixedLinkStore({ matches: this.matches.withRestored(records.filter(({ link }) => factorId(link.uid))),
+      links: this.links.withRestored(records.filter(({ link }) => !factorId(link.uid))) }, validated);
+  }
+  snapshotEdits() { return { version: 1, matches: this.matches.snapshotEdits(), links: this.links.snapshotEdits() }; }
+  applyEdits(snapshot) {
+    if (!snapshot || snapshot.version !== 1) throw new TypeError("Invalid mixed link edit snapshot.");
+    return new MixedLinkStore({ matches: this.matches.applyEdits(snapshot.matches), links: this.links.applyEdits(snapshot.links) }, validated);
+  }
+  forEachGroupConnection(visit, join, availableGenes = null) {
+    this.matches.forEachGroupConnection(visit, join, availableGenes);
+    for (const link of this.links.values()) {
+      const query = endpointGeneId(link.query), target = endpointGeneId(link.target);
+      if (query === undefined || target === undefined || availableGenes && (!availableGenes.has(query) || !availableGenes.has(target))) continue;
+      visit(query); visit(target); join(query, target);
+    }
+  }
+  identityExtent(availableGenes, availableLoci) {
+    const extent = this.matches.identityExtent(availableGenes);
+    let min = extent?.[0] ?? Infinity, max = extent?.[1] ?? -Infinity;
+    const present = (endpoint) => endpoint.kind === "span" ? availableLoci.has(endpoint.locusId) : availableGenes.has(endpointGeneId(endpoint));
+    for (const link of this.links.values()) {
+      const value = Number(link.identity);
+      if (present(link.query) && present(link.target) && Number.isFinite(value)) { min = Math.min(min, value); max = Math.max(max, value); }
+    }
+    return min === Infinity ? null : [min, max];
   }
 }
 
@@ -9653,7 +9714,7 @@ function visibleChartData(data, state) {
   const nodeIds = new Set(tree?.nodes.map((node) => node.uid));
   const hasEndpoint = (endpoint) => endpoint.kind === "span"
     ? locusIds.has(endpoint.locusId) : geneIds.has(endpointGeneId(endpoint));
-  const links = data.links instanceof FactorisedMatches ? data.links : data.links instanceof CompactLinkStore
+  const links = data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore ? data.links : data.links instanceof CompactLinkStore
     ? data.links.filterEndpoints(geneIds, locusIds)
     : data.links.filter((link) => hasEndpoint(link.query) && hasEndpoint(link.target));
   return { ...data, clusters, tree,
@@ -10284,7 +10345,8 @@ function createChartIndex(data) {
   const locusById = new Map();
   const geneById = new Map();
   const groupById = new Map();
-  const linkById = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
+  const linkById = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore
+    ? data.links : linkStoreFromRecords(data.links);
   const clusterForGene = new Map();
   const clusterForLocus = new Map();
 
@@ -10301,8 +10363,21 @@ function createChartIndex(data) {
     }
   }
 
-  const { linksByGeneId, linksByLocusId, linksByClusterPair } = linkById instanceof FactorisedMatches
-    ? factorisedLinkIndex(linkById, data.clusters) : linkIndexes(linkById, clusterForGene, clusterForLocus);
+  const indexesFor = (store) => {
+    if (store instanceof FactorisedMatches) return factorisedLinkIndex(store, data.clusters);
+    if (!(store instanceof MixedLinkStore)) return linkIndexes(store, clusterForGene, clusterForLocus);
+    const factor = factorisedLinkIndex(store.matches, data.clusters);
+    const explicit = linkIndexes(store.links, clusterForGene, clusterForLocus);
+    const merge = (name, left = factor[name], right = explicit[name]) => ({
+      get(key) {
+        const a = left.get(key), b = right.get(key);
+        return a && b ? [...a, ...b] : a || b;
+      },
+      withStore: (next) => merge(name, left.withStore(next.matches), right.withStore(next.links)),
+    });
+    return { linksByGeneId: merge("linksByGeneId"), linksByLocusId: merge("linksByLocusId"), linksByClusterPair: merge("linksByClusterPair") };
+  };
+  const { linksByGeneId, linksByLocusId, linksByClusterPair } = indexesFor(linkById);
 
   for (const group of data.groups || []) groupById.set(group.uid, group);
 
@@ -10528,6 +10603,8 @@ function rerootTree(tree, nodeId) {
   return result;
 }
 
+const linkStore = (value) => value instanceof CompactLinkStore || value instanceof FactorisedMatches || value instanceof MixedLinkStore;
+
 // Chart data is JSON-like: it is also the format used for data/project export.
 // Clone plain values at the boundary so chart edits never mutate caller-owned
 // records, including nested link endpoints and user metadata.
@@ -10577,7 +10654,7 @@ function validateRecordIds(data) {
     records("loci", cluster.loci);
     for (const locus of cluster.loci) records("genes", locus.genes);
   }
-  if (!(data.links instanceof CompactLinkStore) && !(data.links instanceof FactorisedMatches)) records("links", data.links);
+  if (!linkStore(data.links)) records("links", data.links);
   records("groups", data.groups ?? []);
 }
 
@@ -10598,7 +10675,7 @@ function validateRecords(data) {
       if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
     }
   }
-  for (const link of data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? [] : data.links) {
+  for (const link of linkStore(data.links) ? [] : data.links) {
     for (const side of ["query", "target"]) {
       const endpoint = link[side];
       if (!isPlainObject(endpoint)) fail(`link '${link.uid}' ${side} requires an endpoint`);
@@ -10634,7 +10711,7 @@ function normalizeChartData(data, treeConfig = {}) {
   validateRecordIds(data);
   validateRecords(data);
   const source = clonePlainValue({ ...data, links: [] });
-  const links = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
+  const links = linkStore(data.links) ? data.links : linkStoreFromRecords(data.links);
   if (source.tree != null) {
     validateTree(source.tree, source.clusters);
     validateTreePresentation(source.tree, treeConfig);
@@ -11377,7 +11454,11 @@ function inverseOperation(data, index, operation) {
     return [{ type: "genes.delete", ids: operation.records.map(({ gene }) => gene.uid) }];
   }
   if (operation.type === "links.delete") {
-    const records = operation.ids.map((uid) => ({ index: data.links instanceof FactorisedMatches ? 0 : index.linkById.order(uid), link: index.linkById.get(uid) }))
+    const records = operation.ids.map((uid) => {
+      const order = index.linkById.order(uid);
+      return { index: data.links instanceof FactorisedMatches ? 0 : data.links instanceof MixedLinkStore ? (order[0] === 1 ? order[1] : 0) : order,
+        link: index.linkById.get(uid) };
+    })
       .sort((a, b) => a.index - b.index);
     return [{ type: "links.restore", records }];
   }
@@ -13475,7 +13556,7 @@ function renderSvg({
 
   // Keep allowed links even when their clusters are not currently adjacent:
   // a drag preview can reveal them without rebuilding the DOM.
-  const candidates = data.links instanceof FactorisedMatches && scene.index?.links
+  const candidates = (data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore) && scene.index?.links
     ? allIndexedIds(scene.index.links).map((uid) => scene.links.get(uid)) : scene.links.values();
   const allowedLinks = [...candidates].filter((link) => link.allowed).map((link) => link.source);
   linkGroup
@@ -15197,6 +15278,24 @@ function compactLinkVisibility(store, { groupForGene, geneForUid, locusForUid, b
 // Retain one bit per source record, rather than a Set of millions of IDs.
 // The captured index makes old scenes independent of later data/index updates.
 function createLinkVisibility(links, options, index, chartIndex = null) {
+  if (links instanceof MixedLinkStore) {
+    let lastPair, allowed;
+    return { has(uid) {
+      const link = links.get(uid);
+      if (!link) return false;
+      const cluster = (endpoint) => endpoint.kind === "span" ? options.locusForUid?.(endpoint.locusId)?.clusterUid
+        : options.geneForUid(endpointGeneId(endpoint))?.clusterUid;
+      const query = cluster(link.query), target = cluster(link.target);
+      if (query === undefined || target === undefined) return false;
+      const pair = clusterPairKey(query, target);
+      if (!allowed || pair !== lastPair) {
+        const candidates = (chartIndex?.linksByClusterPair.get(pair) || []).map((id) => links.get(id)).filter(Boolean);
+        allowed = new Set(filterLinks(candidates, options).map((record) => record.uid));
+        lastPair = pair;
+      }
+      return allowed.has(uid);
+    } };
+  }
   if (typeof links?.linksForClusters === "function" && typeof links?.clusterRanksForLink === "function") {
     // Cache only the last pair: visiting many pairs must not build a global
     // visibility set proportional to all implied links.
@@ -15393,9 +15492,10 @@ function updateIdentityScale(data) {
   const domain = config.colourBar.domain;
   let dataMin = Infinity, dataMax = -Infinity;
   if (domain.minMode === "data" || domain.maxMode === "data") {
-    if (data.links instanceof FactorisedMatches) {
+    if (data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore) {
       const genes = new Set(data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.map((gene) => gene.uid))));
-      const extent = data.links.identityExtent(genes);
+      const loci = new Set(data.clusters.flatMap((cluster) => cluster.loci.map((locus) => locus.uid)));
+      const extent = data.links.identityExtent(genes, loci);
       if (extent) [dataMin, dataMax] = extent;
     } else for (const link of data.links instanceof CompactLinkStore ? data.links.values() : data.links) {
       const identity = Number(link.identity);
@@ -19190,7 +19290,7 @@ function clusterMap() {
     if (!cached || cached.links !== data.links) {
       const links = data.links;
       const view = new Proxy(data, { get: (target, key, receiver) => key === "links"
-        ? links instanceof FactorisedMatches ? links : linkArrayView(links) : Reflect.get(target, key, receiver) });
+        ? links instanceof FactorisedMatches || links instanceof MixedLinkStore ? links : linkArrayView(links) : Reflect.get(target, key, receiver) });
       cached = { links, view };
       dataViews.set(data, cached);
     }
@@ -19346,7 +19446,7 @@ function clusterMap() {
   /** A portable data, appearance, and layout snapshot for project persistence. */
   my.project = function (snapshot) {
     if (!arguments.length) {
-      if (model.data?.links instanceof FactorisedMatches) {
+      if (model.data?.links instanceof FactorisedMatches || model.data?.links instanceof MixedLinkStore) {
         throw new TypeError("Use exportCompactProjectBlob with the factorised base to save this figure.");
       }
       // The legacy object snapshot remains independently owned. A compact
@@ -19396,7 +19496,7 @@ function clusterMap() {
   /** Serialize a project without cloning its complete biological data. */
   my.exportProjectBlob = function ({ extensions = {} } = {}) {
     if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
-    if (model.data.links instanceof FactorisedMatches) {
+    if (model.data.links instanceof FactorisedMatches || model.data.links instanceof MixedLinkStore) {
       throw new TypeError("Use exportCompactProjectBlob with the factorised base to save this figure.");
     }
     if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
@@ -19412,8 +19512,8 @@ function clusterMap() {
   my.exportCompactProjectBlob = function ({ base } = {}) {
     if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
     const links = model.data.links;
-    if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches) || !base.isUnedited ||
-        !(links instanceof CompactLinkStore || links instanceof FactorisedMatches) || !links.sharesBase(base)) {
+    if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore) || !base.isUnedited ||
+        !(links instanceof CompactLinkStore || links instanceof FactorisedMatches || links instanceof MixedLinkStore) || !links.sharesBase(base)) {
       throw new TypeError("Compact figure export requires its original unedited link base.");
     }
     const { links: omitted, ...data } = model.data;
@@ -19424,7 +19524,7 @@ function clusterMap() {
   my.loadCompactProject = function (snapshot, { base } = {}) {
     if (!isPlainObject(snapshot) || snapshot.format !== compactFigureFormat || snapshot.version !== 1 ||
         !isPlainObject(snapshot.data) || Object.hasOwn(snapshot.data, "links") || !isPlainObject(snapshot.config) ||
-        !(base instanceof CompactLinkStore || base instanceof FactorisedMatches)) {
+        !(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore)) {
       throw new TypeError("Invalid compact figure snapshot or link base.");
     }
     const links = base.applyEdits(snapshot.linkEdits);
@@ -19663,4 +19763,4 @@ function clusterMap() {
   return my;
 }
 
-export { clusterMap as ClusterMap, CompactLinkStore, FactorisedMatches };
+export { clusterMap as ClusterMap, CompactLinkStore, FactorisedMatches, MixedLinkStore };

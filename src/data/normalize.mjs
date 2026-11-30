@@ -1,11 +1,14 @@
 import { CompactLinkStore, linkStoreFromRecords } from "./linkStore.mjs";
 import { FactorisedMatches } from "./factorisedMatches.mjs";
+import { MixedLinkStore } from "./mixedLinkStore.mjs";
 import { validateTreePresentation } from "../tree/model.mjs";
 import { validateAnnotationPanels } from "../annotations/model.mjs";
 import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
 import { validateRecordFields } from "./validation.mjs";
 import { resetTreeRoot } from "../tree/rooting.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
+
+const linkStore = (value) => value instanceof CompactLinkStore || value instanceof FactorisedMatches || value instanceof MixedLinkStore;
 
 // Chart data is JSON-like: it is also the format used for data/project export.
 // Clone plain values at the boundary so chart edits never mutate caller-owned
@@ -56,7 +59,7 @@ function validateRecordIds(data) {
     records("loci", cluster.loci);
     for (const locus of cluster.loci) records("genes", locus.genes);
   }
-  if (!(data.links instanceof CompactLinkStore) && !(data.links instanceof FactorisedMatches)) records("links", data.links);
+  if (!linkStore(data.links)) records("links", data.links);
   records("groups", data.groups ?? []);
 }
 
@@ -77,7 +80,7 @@ function validateRecords(data) {
       if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
     }
   }
-  for (const link of data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? [] : data.links) {
+  for (const link of linkStore(data.links) ? [] : data.links) {
     for (const side of ["query", "target"]) {
       const endpoint = link[side];
       if (!isPlainObject(endpoint)) fail(`link '${link.uid}' ${side} requires an endpoint`);
@@ -113,7 +116,7 @@ export function normalizeChartData(data, treeConfig = {}) {
   validateRecordIds(data);
   validateRecords(data);
   const source = clonePlainValue({ ...data, links: [] });
-  const links = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
+  const links = linkStore(data.links) ? data.links : linkStoreFromRecords(data.links);
   if (source.tree != null) {
     validateTree(source.tree, source.clusters);
     validateTreePresentation(source.tree, treeConfig);

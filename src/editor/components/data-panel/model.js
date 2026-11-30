@@ -72,7 +72,7 @@ export class DataPanelModel {
     const wanted = new Set(selected), found = [];
     if (!wanted.size) return found;
     const links = this.#data?.links || [], compact = links[Symbol.for("clustermap.compactLinks")];
-    if (compact || typeof links.linksForClusters === "function") return [...wanted].filter((uid) => (compact || links).has(uid));
+    if (compact || links[Symbol.for("clustermap.streamingLinks")]) return [...wanted].filter((uid) => (compact || links).has(uid));
     for (const link of links) if (wanted.delete(link.uid)) {
       found.push(link.uid);
       if (!wanted.size) break;
@@ -101,7 +101,7 @@ export class DataPanelModel {
     if (this.#view?.key === key) return this.#view;
     const branches = [], memberGroup = this.#data?.groups.find((group) => group.uid === options.memberGroupId);
     const source = this.#data?.links;
-    const paged = options.kind === "links" && typeof source?.linksForClusters === "function"
+    const paged = options.kind === "links" && source?.[Symbol.for("clustermap.streamingLinks")]
       ? this.#factorisedPage(options) : options.kind === "links" && source?.length > LINK_PAGE_THRESHOLD
         ? this.#linkPage(options) : null;
     const rows = paged ? paged.rows : this.#computeRows({ ...options, branches, memberGroup });

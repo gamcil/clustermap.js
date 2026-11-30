@@ -18,6 +18,7 @@ export class FactorisedMatches {
   #genes; #geneIndex; #geneSet; #ranks; #offsets; #members; #query; #target; #identity; #similarity;
   #setsByCluster; #matchOffsets; #matchPositions; #targetOffsets; #targetPositions; #ranges;
   #updates; #deleted; #fingerprint;
+  get [Symbol.for("clustermap.streamingLinks")]() { return true; }
 
   constructor(input, mode = null) {
     if (mode === sharedBase) {

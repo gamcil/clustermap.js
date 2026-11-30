@@ -2,6 +2,7 @@ import { clusterPairKey } from "../links/layout.mjs";
 import { CompactLinkStore, linkStoreFromRecords } from "./linkStore.mjs";
 import { FactorisedMatches } from "./factorisedMatches.mjs";
 import { factorisedLinkIndex } from "./factorisedIndex.mjs";
+import { MixedLinkStore } from "./mixedLinkStore.mjs";
 
 function linkIndexView(map, current, records) {
   return {
@@ -79,7 +80,8 @@ export function createChartIndex(data) {
   const locusById = new Map();
   const geneById = new Map();
   const groupById = new Map();
-  const linkById = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches ? data.links : linkStoreFromRecords(data.links);
+  const linkById = data.links instanceof CompactLinkStore || data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore
+    ? data.links : linkStoreFromRecords(data.links);
   const clusterForGene = new Map();
   const clusterForLocus = new Map();
 
@@ -96,8 +98,21 @@ export function createChartIndex(data) {
     }
   }
 
-  const { linksByGeneId, linksByLocusId, linksByClusterPair } = linkById instanceof FactorisedMatches
-    ? factorisedLinkIndex(linkById, data.clusters) : linkIndexes(linkById, clusterForGene, clusterForLocus);
+  const indexesFor = (store) => {
+    if (store instanceof FactorisedMatches) return factorisedLinkIndex(store, data.clusters);
+    if (!(store instanceof MixedLinkStore)) return linkIndexes(store, clusterForGene, clusterForLocus);
+    const factor = factorisedLinkIndex(store.matches, data.clusters);
+    const explicit = linkIndexes(store.links, clusterForGene, clusterForLocus);
+    const merge = (name, left = factor[name], right = explicit[name]) => ({
+      get(key) {
+        const a = left.get(key), b = right.get(key);
+        return a && b ? [...a, ...b] : a || b;
+      },
+      withStore: (next) => merge(name, left.withStore(next.matches), right.withStore(next.links)),
+    });
+    return { linksByGeneId: merge("linksByGeneId"), linksByLocusId: merge("linksByLocusId"), linksByClusterPair: merge("linksByClusterPair") };
+  };
+  const { linksByGeneId, linksByLocusId, linksByClusterPair } = indexesFor(linkById);
 
   for (const group of data.groups || []) groupById.set(group.uid, group);
 

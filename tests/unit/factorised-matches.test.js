@@ -11,6 +11,8 @@ import { normalizeChartData } from "../../src/data/normalize.mjs";
 import { createChartState } from "../../src/chart/state.mjs";
 import { createChartRuntime } from "../../src/chart/runtime.js";
 import { visibleChartData } from "../../src/data/visibility.mjs";
+import { CompactLinkStore } from "../../src/data/linkStore.mjs";
+import { MixedLinkStore } from "../../src/data/mixedLinkStore.mjs";
 
 function fixture() {
   return {
@@ -297,4 +299,33 @@ test("append transfers edits only when their directed pairs and scores survive",
   data.identity[0] = 0.6;
   assert.throws(() => new FactorisedMatches(data).withEditsFrom(previous), /changed or missing/);
   assert.throws(() => previous.withEditsFrom(base), /unedited base/);
+});
+
+test("mixed links share chart indexes, filtering, grouping, edits and snapshots", () => {
+  const matches = new FactorisedMatches(fixture());
+  const links = new CompactLinkStore({ genes: ["a", "c"], query: new Uint32Array([0, 0]), target: new Uint32Array([1, 1]),
+    identity: new Float32Array([0.99, 0.8]), similarity: new Float32Array([1, 1]),
+    spans: { loci: ["l0", "l1"], kinds: new Uint8Array([0, 3]), orientation: new Int8Array([0, -1]),
+      queryStart: new Float64Array([0, 1]), queryEnd: new Float64Array([0, 5]),
+      targetStart: new Float64Array([0, 2]), targetEnd: new Float64Array([0, 6]) } });
+  const mixed = new MixedLinkStore({ matches, links });
+  const clusters = [["c0", ["a", "b"]], ["c1", ["c", "d"]], ["c2", ["e", "f"]]]
+    .map(([uid, genes], i) => ({ uid, loci: [{ uid: `l${i}`, genes: genes.map((uid) => ({ uid, clusterUid: `c${i}` })) }] }));
+  const data = { clusters, links: mixed, groups: [] }, index = createChartIndex(data);
+  const ids = index.linksByClusterPair.get(clusterPairKey("c0", "c1"));
+  assert.ok(ids.includes("link-0")); assert.ok(ids.includes("link-1"));
+  assert.deepEqual(createLinkGroups(mixed), createLinkGroups([...mixed.values()]));
+  const opts = { geneForUid: (uid) => index.geneById.get(uid), locusForUid: (uid) => {
+    const locus = index.locusById.get(uid); return locus && { ...locus, clusterUid: clusters.find((c) => c.loci.includes(locus)).uid };
+  }, groupForGene: () => 0, bestOnly: true, threshold: 0 };
+  const expected = new Set(filterLinks(ids.map((uid) => mixed.get(uid)), opts).map(({ uid }) => uid));
+  const visible = createLinkVisibility(mixed, opts, mixed, index);
+  for (const uid of ids) assert.equal(visible.has(uid), expected.has(uid));
+  const factor = ids.find((uid) => uid.startsWith("factorised:"));
+  const result = applyChartOperations(data, index, [{ type: "links.delete", ids: [factor, "link-1"] }]);
+  assert.equal(index.linkById.has(factor), false); assert.equal(index.linkById.has("link-1"), false);
+  const snapshot = data.links.snapshotEdits();
+  assert.equal(mixed.applyEdits(snapshot).has("link-1"), false);
+  applyChartOperations(data, index, result.inverse);
+  assert.ok(index.linkById.has(factor)); assert.ok(index.linkById.has("link-1"));
 });

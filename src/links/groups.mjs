@@ -1,5 +1,6 @@
 import { CompactLinkStore } from "../data/linkStore.mjs";
-import { endpointGeneId } from "./layout.mjs";
+import { clusterPairKey, endpointGeneId } from "./layout.mjs";
+import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 function connectedComponents(links, availableGenes) {
   const parent = new Map();
   const rank = new Map();
@@ -276,6 +277,24 @@ function compactLinkVisibility(store, { groupForGene, geneForUid, locusForUid, b
 // Retain one bit per source record, rather than a Set of millions of IDs.
 // The captured index makes old scenes independent of later data/index updates.
 export function createLinkVisibility(links, options, index, chartIndex = null) {
+  if (links instanceof MixedLinkStore) {
+    let lastPair, allowed;
+    return { has(uid) {
+      const link = links.get(uid);
+      if (!link) return false;
+      const cluster = (endpoint) => endpoint.kind === "span" ? options.locusForUid?.(endpoint.locusId)?.clusterUid
+        : options.geneForUid(endpointGeneId(endpoint))?.clusterUid;
+      const query = cluster(link.query), target = cluster(link.target);
+      if (query === undefined || target === undefined) return false;
+      const pair = clusterPairKey(query, target);
+      if (!allowed || pair !== lastPair) {
+        const candidates = (chartIndex?.linksByClusterPair.get(pair) || []).map((id) => links.get(id)).filter(Boolean);
+        allowed = new Set(filterLinks(candidates, options).map((record) => record.uid));
+        lastPair = pair;
+      }
+      return allowed.has(uid);
+    } };
+  }
   if (typeof links?.linksForClusters === "function" && typeof links?.clusterRanksForLink === "function") {
     // Cache only the last pair: visiting many pairs must not build a global
     // visibility set proportional to all implied links.
