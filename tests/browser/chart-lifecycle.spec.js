@@ -246,7 +246,7 @@ for (const renderer of ["svg", "canvas"]) test(`factorised links render, edit, a
       setOffsets: new Uint32Array([0, 3]), setGenes: new Uint32Array([0, 1, 2]),
       querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
     const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
-    d3.select(host).datum({ clusters, links: base, groups: [{ uid: "group", genes: ["a", "b", "c"] }], config: { updateGroups: false } }).call(chart);
+    d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
     const readBase = chart.data().links === base;
     let unsupportedProject = false;
     try { chart.project(); } catch (error) { unsupportedProject = /exportCompactProjectBlob/.test(error.message); }

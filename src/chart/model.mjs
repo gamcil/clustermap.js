@@ -1,7 +1,6 @@
 import { createChartIndex } from "../data/index.mjs";
 import { applyChartOperations, operationEffects } from "../data/operations.mjs";
 import { createLinkGroups } from "../links/groups.mjs";
-import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { createChartState } from "./state.mjs";
 import { chartStateFromSnapshot, createChartStateSerializer } from "./snapshot.mjs";
 
@@ -9,9 +8,6 @@ function automaticGroups(data) { return data?.config?.updateGroups !== false; }
 
 function refreshGroups(data, index, derive = automaticGroups(data)) {
   if (derive) {
-    if (data.links instanceof FactorisedMatches) {
-      throw new TypeError("Factorised links currently require supplied groups and config.updateGroups: false.");
-    }
     // Deleted genes retain their links, but dangling endpoints cannot group.
     data.groups = createLinkGroups(data.links, data.groups, index.geneById);
   } else data.groups ??= [];

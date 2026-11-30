@@ -36,7 +36,9 @@ function connectedComponents(links, availableGenes) {
     add(target);
     join(query, target);
   };
-  if (links instanceof CompactLinkStore) {
+  if (typeof links?.forEachGroupConnection === "function") {
+    links.forEachGroupConnection(add, join, availableGenes);
+  } else if (links instanceof CompactLinkStore) {
     for (let i = 0; i < links.size; i++) connect(links.queryAt(i), links.targetAt(i));
   } else for (const link of links) {
     connect(endpointGeneId(link.query), endpointGeneId(link.target));

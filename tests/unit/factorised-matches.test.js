@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FactorisedMatches, factorisedLinkId } from "../../src/data/factorisedMatches.mjs";
-import { createLinkVisibility, filterLinks } from "../../src/links/groups.mjs";
+import { createLinkGroups, createLinkVisibility, filterLinks } from "../../src/links/groups.mjs";
 import { factorisedLinkIndex } from "../../src/data/factorisedIndex.mjs";
 import { comparePainterOrder } from "../../src/scene/painterOrder.mjs";
 import { createChartIndex } from "../../src/data/index.mjs";
@@ -274,4 +274,27 @@ test("data-derived score extents include sparse edits and exclude absent or dele
       .map((link) => link.identity).filter(Number.isFinite);
     assert.deepEqual(changed.identityExtent(genes), scores.length ? [Math.min(...scores), Math.max(...scores)] : null);
   }
+});
+
+test("factorised homology groups agree with expansion after sparse deletions", () => {
+  const data = fixture(); data.setOffsets = new Uint32Array([0, 4, 6]); data.setGenes = new Uint32Array([0, 1, 2, 4, 3, 5]);
+  const base = new FactorisedMatches(data), all = [...base.values()];
+  for (let mask = 0; mask < 256; mask++) {
+    const deleted = all.filter((_, i) => mask & (1 << (i % 8))).map((link) => link.uid);
+    const source = deleted.length ? base.withDeleted(deleted) : base;
+    for (const available of [null, new Set(["a", "b", "c", "e"])]) {
+      assert.deepEqual(createLinkGroups(source, [], available), createLinkGroups([...source.values()], [], available));
+    }
+  }
+});
+
+test("append transfers edits only when their directed pairs and scores survive", () => {
+  const base = new FactorisedMatches(fixture()), ids = [...base.values()].map((link) => link.uid);
+  const previous = base.withUpdates([{ uid: ids[0], changes: { label: "kept" } }]).withDeleted([ids[1]]);
+  const data = fixture(); data.genes.push("new"); data.geneClusterRanks = new Uint32Array([0, 0, 1, 1, 2, 2, 3]);
+  const appended = new FactorisedMatches(data).withEditsFrom(previous);
+  assert.equal(appended.get(ids[0]).label, "kept"); assert.equal(appended.get(ids[1]), undefined);
+  data.identity[0] = 0.6;
+  assert.throws(() => new FactorisedMatches(data).withEditsFrom(previous), /changed or missing/);
+  assert.throws(() => previous.withEditsFrom(base), /unedited base/);
 });

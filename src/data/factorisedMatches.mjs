@@ -239,6 +239,93 @@ export class FactorisedMatches {
     }
   }
 
+  // Supply enough edges for connected components without expanding the join.
+  // visit() preserves the first-appearance order of the expanded links.
+  forEachGroupConnection(visit, join, availableGenes = null) {
+    const deletedByMatch = new Map();
+    for (const uid of this.#deleted) {
+      const position = this.#find(uid);
+      if (!position) continue;
+      let deleted = deletedByMatch.get(position[0]);
+      if (!deleted) deletedByMatch.set(position[0], deleted = new Set());
+      deleted.add(uid);
+    }
+    const members = Array.from({ length: this.#offsets.length - 1 }, (_, set) => {
+      const result = [];
+      for (let i = this.#offsets[set]; i < this.#offsets[set + 1]; i++) {
+        const gene = this.#members[i];
+        if (!availableGenes || availableGenes.has(this.#genes[gene])) result.push(gene);
+      }
+      return result;
+    });
+    const blocked = (deleted, q, t) => deleted?.has(factorisedLinkId(this.#genes[q], this.#genes[t]));
+    const connect = (q, t) => { visit(this.#genes[q]); visit(this.#genes[t]); join(this.#genes[q], this.#genes[t]); };
+    for (let match = 0; match < this.#query.length; match++) {
+      const queries = members[this.#query[match]], targets = members[this.#target[match]];
+      if (!queries.length || !targets.length || this.#ranks[queries[0]] >= this.#ranks[targets.at(-1)]) continue;
+      const deleted = deletedByMatch.get(match);
+      if (!deleted) {
+        // The earliest query reaches every eligible target; every later query
+        // can join through the last target. This is a spanning tree.
+        const first = queries[0];
+        for (const target of targets) if (this.#ranks[first] < this.#ranks[target]) connect(first, target);
+        const last = targets.at(-1);
+        for (let i = 1; i < queries.length; i++) {
+          if (this.#ranks[queries[i]] >= this.#ranks[last]) break;
+          connect(queries[i], last);
+        }
+        continue;
+      }
+      // Establish the same endpoint order as the expanded traversal. A target
+      // is removed once visited or once later queries can no longer reach it.
+      const pending = new Set(targets);
+      for (const query of queries) {
+        let first;
+        for (const target of targets) {
+          if (this.#ranks[query] < this.#ranks[target] && !blocked(deleted, query, target)) { first = target; break; }
+        }
+        if (first === undefined) continue;
+        visit(this.#genes[query]);
+        for (const target of pending) {
+          if (this.#ranks[query] >= this.#ranks[target]) { pending.delete(target); continue; }
+          if (!blocked(deleted, query, target)) { visit(this.#genes[target]); pending.delete(target); }
+        }
+      }
+      // Traverse the remaining bipartite graph. Successor indexes remove each
+      // discovered endpoint once; only deleted edges are skipped repeatedly.
+      const successor = (length) => {
+        const next = Uint32Array.from({ length: length + 1 }, (_, i) => i);
+        const find = (i) => { let root = i; while (next[root] !== root) root = next[root];
+          while (next[i] !== i) { const old = next[i]; next[i] = root; i = old; } return root; };
+        return { find, remove: (i) => { next[i] = find(i + 1); } };
+      };
+      const qNext = successor(queries.length), tNext = successor(targets.length), queue = [];
+      while (qNext.find(0) < queries.length) {
+        const start = qNext.find(0); qNext.remove(start); queue.push([0, start]);
+        for (let cursor = 0; cursor < queue.length; cursor++) {
+          const [side, index] = queue[cursor];
+          if (side === 0) {
+            const query = queries[index];
+            let low = 0, high = targets.length;
+            while (low < high) { const mid = Math.floor((low + high) / 2);
+              if (this.#ranks[targets[mid]] <= this.#ranks[query]) low = mid + 1; else high = mid; }
+            for (let i = tNext.find(low); i < targets.length;) {
+              if (blocked(deleted, query, targets[i])) { i = tNext.find(i + 1); continue; }
+              join(this.#genes[query], this.#genes[targets[i]]); tNext.remove(i); queue.push([1, i]); i = tNext.find(i);
+            }
+          } else {
+            const target = targets[index];
+            for (let i = qNext.find(0); i < queries.length && this.#ranks[queries[i]] < this.#ranks[target];) {
+              if (blocked(deleted, queries[i], target)) { i = qNext.find(i + 1); continue; }
+              join(this.#genes[queries[i]], this.#genes[target]); qNext.remove(i); queue.push([0, i]); i = qNext.find(i);
+            }
+          }
+        }
+        queue.length = 0;
+      }
+    }
+  }
+
   // The three coordinates preserve expansion order without assigning a
   // potentially unsafe integer position to every implied link.
   order(uid) { return this.#deleted.has(uid) ? undefined : this.#find(uid); }
@@ -382,6 +469,24 @@ export class FactorisedMatches {
       seen.add(entry[0]); updates.push({ uid: entry[0], changes });
     }
     return this.withUpdates(updates).withDeleted(snapshot.deleted);
+  }
+
+  // Reanalysis may append genes and therefore change the base fingerprint.
+  // Carry an edit only if its same directed pair and original scores survive.
+  withEditsFrom(previous) {
+    if (!this.isUnedited || !(previous instanceof FactorisedMatches)) {
+      throw new TypeError("Factorised edit transfer requires an unedited base and a previous source.");
+    }
+    const ids = new Set([...previous.#updates.keys(), ...previous.#deleted]);
+    for (const uid of ids) {
+      const oldPosition = previous.#find(uid), newPosition = this.#find(uid);
+      if (!oldPosition || !newPosition || previous.#identity[oldPosition[0]] !== this.#identity[newPosition[0]] ||
+          previous.#similarity[oldPosition[0]] !== this.#similarity[newPosition[0]]) {
+        throw new TypeError(`Cannot transfer factorised edits for changed or missing link ${uid}.`);
+      }
+    }
+    const updates = [...previous.#updates].map(([uid, changes]) => ({ uid, changes }));
+    return this.withUpdates(updates).withDeleted([...previous.#deleted]);
   }
 
   // Match order, then query member order, then target member order, matching
