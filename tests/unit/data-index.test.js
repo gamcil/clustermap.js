@@ -13,6 +13,13 @@ test("record lookups preserve typed IDs before falling back to their text form",
   assert.equal(recordForId(null, 0), undefined);
 });
 
+test("cluster pair keys preserve ID types and embedded separators", async () => {
+  const { clusterPairKey } = await import("../../src/links/layout.mjs");
+  assert.notEqual(clusterPairKey(1, 2), clusterPairKey("1", 2));
+  assert.notEqual(clusterPairKey("a\0b", "c"), clusterPairKey("a", "b\0c"));
+  assert.equal(clusterPairKey("a|b", "c"), clusterPairKey("c", "a|b"));
+});
+
 test("chart index maps hierarchy and links by stable identifiers", async () => {
   const { createChartIndex } = await import("../../src/data/index.mjs");
   const geneA = { uid: "gene-a", start: 0, end: 10, strand: 1 };

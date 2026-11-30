@@ -178,6 +178,15 @@ test("chart hierarchy lookup follows analysis ranks and respects hidden genes", 
   assert.throws(() => factorisedLinkIndex(source, [{ uid: "bad", loci: [{ genes: [{ uid: "a" }, { uid: "c" }] }] }]), /analysis order/);
 });
 
+test("factorised cluster lookup preserves numeric IDs and separator characters", () => {
+  const source = new FactorisedMatches(fixture());
+  const clusters = [[1, ["a", "b"]], ["1", ["c", "d"]], ["x\0y", ["e", "f"]]]
+    .map(([uid, genes], i) => ({ uid, loci: [{ uid: `l${i}`, genes: genes.map((uid) => ({ uid })) }] }));
+  const index = createChartIndex({ clusters, links: source });
+  assert.deepEqual(index.linksByClusterPair.get(clusterPairKey(1, "1")), [...source.linksForClusters(0, 1)].map((link) => link.uid));
+  assert.deepEqual(index.linksByClusterPair.get(clusterPairKey("1", "x\0y")), [...source.linksForClusters(1, 2)].map((link) => link.uid));
+});
+
 test("gene lookup preserves expanded match and member order", () => {
   const data = fixture();
   data.setOffsets = new Uint32Array([0, 4, 6]); data.setGenes = new Uint32Array([0, 1, 2, 4, 3, 5]);

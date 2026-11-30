@@ -164,8 +164,7 @@ function bestLinkSelector(geneForUid) {
     const left = geneForUid(query).clusterUid, right = geneForUid(target).clusterUid;
     let targets = cachedPairs.get(left), entry = targets?.get(right);
     if (!entry) {
-      const first = `${typeof left}:${String(left)}`, second = `${typeof right}:${String(right)}`;
-      const pair = first < second ? `${first}|${second}` : `${second}|${first}`;
+      const pair = clusterPairKey(left, right);
       let best = pairs.get(pair);
       if (!best) { best = new Map(); pairs.set(pair, best); }
       entry = { pair, best };

@@ -1,5 +1,6 @@
 export function clusterPairKey(left, right) {
-  return left < right ? `${left}\u0000${right}` : `${right}\u0000${left}`;
+  const a = JSON.stringify(left), b = JSON.stringify(right);
+  return a < b ? `[${a},${b}]` : `[${b},${a}]`;
 }
 
 export function endpointGeneId(endpoint) {

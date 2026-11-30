@@ -243,7 +243,7 @@ test("scene derives world-space geometry without DOM state", async () => {
     minY: -10,
     maxY: 32,
   });
-  assert.deepEqual(scene.linksByClusterPair.get("bottom\u0000top"), ["link"]);
+  assert.deepEqual(scene.linksByClusterPair.get('["bottom","top"]'), ["link"]);
   assert.deepEqual(topLocus.hover, {
     x: 0,
     y: -10,
