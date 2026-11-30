@@ -6,6 +6,7 @@ import { factorisedLinkIndex } from "../../src/data/factorisedIndex.mjs";
 import { comparePainterOrder } from "../../src/scene/painterOrder.mjs";
 import { createChartIndex } from "../../src/data/index.mjs";
 import { clusterPairKey } from "../../src/links/layout.mjs";
+import { applyChartOperations } from "../../src/data/operations.mjs";
 
 function fixture() {
   return {
@@ -207,4 +208,23 @@ test("binary column chunks are bounded, little endian and independently owned", 
   }
   assert.throws(() => [...source.columnChunks("unknown")], /Unknown/);
   assert.throws(() => [...source.columnChunks("identity", 3)], /at least four/);
+});
+
+test("chart link operations and their inverses retain sparse factorised edits", () => {
+  const source = new FactorisedMatches(fixture());
+  const clusters = [["first", ["a", "b"]], ["second", ["c", "d"]], ["third", ["e", "f"]]]
+    .map(([uid, genes]) => ({ uid, loci: [{ uid: `${uid}-locus`, genes: genes.map((uid) => ({ uid })) }] }));
+  const data = { links: source, clusters, groups: [] }, index = createChartIndex(data);
+  const uid = factorisedLinkId("a", "c"), pair = clusterPairKey("first", "second");
+  const updated = applyChartOperations(data, index, [{ type: "links.update", ids: [uid], changes: { label: "marked" } }]);
+  assert.equal(index.linkById.get(uid).label, "marked");
+  assert.equal(index.linksByGeneId.get("a").find((link) => link.uid === uid).label, "marked");
+  assert.ok(index.linksByClusterPair.get(pair).includes(uid));
+  const deleted = applyChartOperations(data, index, [{ type: "links.delete", ids: [uid] }]);
+  assert.equal(index.linkById.get(uid), undefined);
+  assert.ok(!index.linksByClusterPair.get(pair).includes(uid));
+  applyChartOperations(data, index, deleted.inverse);
+  assert.equal(index.linkById.get(uid).label, "marked");
+  applyChartOperations(data, index, updated.inverse);
+  assert.equal(index.linkById.get(uid).label, undefined);
 });

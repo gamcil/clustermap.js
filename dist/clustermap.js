@@ -9886,8 +9886,15 @@
     withRestored(ids) {
       if (!Array.isArray(ids)) throw new TypeError("Factorised link restoration requires IDs.");
       const next = new FactorisedMatches(this, sharedBase);
-      for (const uid of ids) {
+      for (const entry of ids) {
+        const uid = typeof entry === "object" && entry !== null ? entry.link?.uid : entry;
         if (!next.#deleted.has(uid)) throw new TypeError(`Unknown deleted factorised link ID ${uid}.`);
+        if (typeof entry === "object" && entry !== null) {
+          const position = next.#find(uid), original = position && next.#record(...position);
+          if (!original || JSON.stringify(original) !== JSON.stringify(entry.link)) {
+            throw new TypeError("Factorised links can only restore deleted canonical records.");
+          }
+        }
         next.#deleted.delete(uid);
       }
       return next;
@@ -10002,6 +10009,7 @@
         const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
         return links.length ? links : undefined;
       },
+      withStore: (next) => factorisedLinkIndex(next, clusters).linksByClusterPair,
     };
     const byLocus = { get: () => undefined, withStore: () => byLocus };
     return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
@@ -11066,6 +11074,7 @@
         index.linkById = data.links;
         index.linksByGeneId = index.linksByGeneId.withStore(data.links);
         index.linksByLocusId = index.linksByLocusId.withStore(data.links);
+        if (index.linksByClusterPair.withStore) index.linksByClusterPair = index.linksByClusterPair.withStore(data.links);
         return;
       }
       operation.ids.forEach((uid) => Object.assign(updateRecords.get(uid), operation.changes));
@@ -11175,7 +11184,7 @@
       return [{ type: "genes.delete", ids: operation.records.map(({ gene }) => gene.uid) }];
     }
     if (operation.type === "links.delete") {
-      const records = operation.ids.map((uid) => ({ index: index.linkById.order(uid), link: index.linkById.get(uid) }))
+      const records = operation.ids.map((uid) => ({ index: data.links instanceof FactorisedMatches ? 0 : index.linkById.order(uid), link: index.linkById.get(uid) }))
         .sort((a, b) => a.index - b.index);
       return [{ type: "links.restore", records }];
     }

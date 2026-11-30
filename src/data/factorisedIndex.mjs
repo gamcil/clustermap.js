@@ -47,6 +47,7 @@ export function factorisedLinkIndex(source, clusters) {
       const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
       return links.length ? links : undefined;
     },
+    withStore: (next) => factorisedLinkIndex(next, clusters).linksByClusterPair,
   };
   const byLocus = { get: () => undefined, withStore: () => byLocus };
   return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
