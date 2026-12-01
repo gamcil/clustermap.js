@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { projectBlob } from "../../src/chart/projectBlob.mjs";
+import { projectBlob, projectObject } from "../../src/chart/projectBlob.mjs";
 
 test("chunked project serialization matches JSON and owns its output", async () => {
   const data = { links: Array.from({ length: 1000 }, (_, i) => ({ uid: i, text: `gene ${i}`, identity: i / 1000 })),
@@ -18,6 +18,16 @@ test("project serialization rejects cycles, accessors and non-JSON objects", () 
   assert.throws(() => projectBlob({ get value() { throw new Error("must not execute"); } }), /accessors/);
   assert.throws(() => projectBlob({ value: new Date() }), /plain objects/);
   assert.throws(() => projectBlob({ value: 1n }), /BigInt/);
+  assert.throws(() => projectObject({ value: new Date() }), /plain objects/);
+  assert.throws(() => projectObject(cycle), /circular/);
+});
+
+test("object and Blob exports share JSON normalization", async () => {
+  const data = { nested: [undefined, NaN, null], missing: undefined, nestedObject: { text: "x" } };
+  const snapshot = projectObject(data), blob = projectBlob(data);
+  assert.deepEqual(snapshot, JSON.parse(await blob.text()));
+  data.nestedObject.text = "changed";
+  assert.equal(snapshot.nestedObject.text, "x");
 });
 
 test("project serialization streams compact links in ordinary project format", async () => {

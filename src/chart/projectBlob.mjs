@@ -3,7 +3,7 @@ import { CompactLinkStore } from "../data/linkStore.mjs";
 
 // Serialize synchronously so the chart cannot change between chunks. The Blob
 // owns its bytes; no chart-owned objects escape after this function returns.
-export function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
+function projectChunks(project, chunkSize = 1024 * 1024) {
   const chunks = [], ancestors = new Set();
   let fragments = [], length = 0;
   const flush = () => { if (length) chunks.push(fragments.join("")); fragments = []; length = 0; };
@@ -63,5 +63,13 @@ export function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
   };
   write(project);
   flush();
-  return new Blob(chunks, { type: "application/json;charset=utf-8" });
+  return chunks;
+}
+
+export function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
+  return new Blob(projectChunks(project, chunkSize), { type: "application/json;charset=utf-8" });
+}
+
+export function projectObject(project) {
+  return JSON.parse(projectChunks(project).join(""));
 }

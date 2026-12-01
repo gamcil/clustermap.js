@@ -1,7 +1,7 @@
 import { CompactLinkStore, linkArrayView } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
-import { projectBlob } from "./projectBlob.mjs";
+import { projectBlob, projectObject } from "./projectBlob.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
 import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation } from "../tree/model.mjs";
@@ -1362,17 +1362,17 @@ export default function clusterMap() {
   };
   // All export forms use committed tree presentation, even during a preview.
   // Blob exports share source records; object snapshots own their data.
-  function projectContent(data, owned = false) {
+  function projectContent(data) {
     if (treePresentationPreview && data?.tree) {
-      const tree = owned ? data.tree : structuredClone(data.tree);
+      const tree = structuredClone(data.tree);
       applyTreeOperation(tree, treePresentationPreview.undo);
-      if (!owned) data = { ...data, tree };
+      data = { ...data, tree };
     }
     return { data, config: serializableConfig(runtime.config),
       state: chartState ? stateSnapshots.serialize(chartState, model.data) : null };
   }
 
-  function projectForExport({ base, extensions = {} } = {}, owned = false) {
+  function projectForExport({ base, extensions = {} } = {}) {
     if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
     if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
     const fields = {};
@@ -1380,7 +1380,7 @@ export default function clusterMap() {
       const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
       if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
       if (key === "linkEdits") continue;
-      Object.defineProperty(fields, key, { value: owned ? structuredClone(descriptor.value) : descriptor.value, enumerable: true });
+      Object.defineProperty(fields, key, { value: descriptor.value, enumerable: true });
     }
     const links = model.data.links;
     let data = model.data, linkEdits;
@@ -1392,18 +1392,15 @@ export default function clusterMap() {
       const { links: omitted, ...rest } = model.data;
       data = rest;
       linkEdits = links.snapshotEdits();
-      if (owned) data = structuredClone(data);
     } else {
       if (links instanceof FactorisedMatches || links instanceof MixedLinkStore) throw new TypeError("Project export requires the original link base.");
-      if (owned) data = links instanceof CompactLinkStore
-        ? { ...structuredClone({ ...model.data, links: [] }), links: [...links.values()] } : structuredClone(model.data);
     }
-    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data, owned),
+    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data),
       ...(linkEdits ? { linkEdits } : {}) };
   }
 
   /** Export one project format, optionally referencing a host-owned link base. */
-  my.exportProject = (options) => projectForExport(options, true);
+  my.exportProject = (options) => projectObject(projectForExport(options));
   my.exportProjectBlob = (options) => projectBlob(projectForExport(options));
 
   /** Restore a project into the mounted chart or mount it directly. */
