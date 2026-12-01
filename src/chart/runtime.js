@@ -341,6 +341,7 @@ function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
     .map(lookup.geneData);
 
   const flippedLoci = new Set();
+  let synchronizedLoci = false;
   const changes = anchorGeneGroup(chartState, {
     anchor,
     genes,
@@ -349,17 +350,20 @@ function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
       const display = displayGene(gene);
       return (
         scales.x(display.start + (display.end - display.start) / 2) +
-        scales.locus(gene.locusUid) +
+        getLocusOffset(chartState, gene.locusUid) +
         scales.offset(gene.clusterUid)
       );
     },
     flipMismatchedLoci,
     onLocusFlipped: (locus) => {
-      synchronizeLocusLayoutState(locus);
-      flippedLoci.add(locus.uid);
+      synchronizeLocusLayoutState(locus, { refresh: false });
+      synchronizedLoci = true;
+      if (flippedLoci.has(locus.uid)) flippedLoci.delete(locus.uid);
+      else flippedLoci.add(locus.uid);
     },
   });
 
+  if (synchronizedLoci) refreshLocusOffsetScale();
   refreshClusterOffsetScale();
   return { changes, flippedLoci };
 }

@@ -302,12 +302,12 @@ export function createLocusFlipTransition(source, target, locusIds, { clusterLab
     // visible world-space span remains unchanged.
     const dx = after.worldStart - before.worldStart, dy = clusterDeltas.get(before.cluster.uid) || 0;
     if (!Number.isFinite(dx) || !sameCoordinate(after.y, before.y + dy) ||
-        !sameCoordinate(after.worldEnd, before.worldEnd + dx) ||
+        !sameCoordinate(after.worldEnd, before.worldEnd + dx, before.worldEnd, before.worldStart, dx) ||
         (selected.has(uid) ? before.state.flipped === after.state.flipped : before.state.flipped !== after.state.flipped)) return null;
     if (selected.has(uid)) {
       if (before.state.trimLeft?.uid !== after.state.trimRight?.uid ||
           before.state.trimRight?.uid !== after.state.trimLeft?.uid) return null;
-    } else if (!sameCoordinate(after.x, before.x + dx) ||
+    } else if (!sameCoordinate(after.x, before.x + dx, before.x, dx) ||
         before.state.start !== after.state.start || before.state.end !== after.state.end) return null;
     if (!sameCoordinate(before.worldStart, after.worldStart)) locusDeltas.set(uid, dx);
   }
@@ -320,8 +320,8 @@ export function createLocusFlipTransition(source, target, locusIds, { clusterLab
     const axis = (locus.worldStart + locus.worldEnd) / 2;
     const minX = selected.has(locus.source.uid) ? 2 * axis - before.bounds.maxX + dx : before.bounds.minX + dx;
     const maxX = selected.has(locus.source.uid) ? 2 * axis - before.bounds.minX + dx : before.bounds.maxX + dx;
-    if (!sameCoordinate(after.bounds.minX, minX, axis, before.bounds.maxX, dx) ||
-        !sameCoordinate(after.bounds.maxX, maxX, axis, before.bounds.minX, dx) ||
+    if (!sameCoordinate(after.bounds.minX, minX, axis, locus.worldStart, locus.worldEnd, dx) ||
+        !sameCoordinate(after.bounds.maxX, maxX, axis, locus.worldStart, locus.worldEnd, dx) ||
         !sameCoordinate(after.bounds.minY, before.bounds.minY + dy) ||
         !sameCoordinate(after.bounds.maxY, before.bounds.maxY + dy)) return null;
   }

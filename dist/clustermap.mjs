@@ -6777,12 +6777,12 @@ function createLocusFlipTransition(source, target, locusIds, { clusterLabelTexts
     // visible world-space span remains unchanged.
     const dx = after.worldStart - before.worldStart, dy = clusterDeltas.get(before.cluster.uid) || 0;
     if (!Number.isFinite(dx) || !sameCoordinate(after.y, before.y + dy) ||
-        !sameCoordinate(after.worldEnd, before.worldEnd + dx) ||
+        !sameCoordinate(after.worldEnd, before.worldEnd + dx, before.worldEnd, before.worldStart, dx) ||
         (selected.has(uid) ? before.state.flipped === after.state.flipped : before.state.flipped !== after.state.flipped)) return null;
     if (selected.has(uid)) {
       if (before.state.trimLeft?.uid !== after.state.trimRight?.uid ||
           before.state.trimRight?.uid !== after.state.trimLeft?.uid) return null;
-    } else if (!sameCoordinate(after.x, before.x + dx) ||
+    } else if (!sameCoordinate(after.x, before.x + dx, before.x, dx) ||
         before.state.start !== after.state.start || before.state.end !== after.state.end) return null;
     if (!sameCoordinate(before.worldStart, after.worldStart)) locusDeltas.set(uid, dx);
   }
@@ -6795,8 +6795,8 @@ function createLocusFlipTransition(source, target, locusIds, { clusterLabelTexts
     const axis = (locus.worldStart + locus.worldEnd) / 2;
     const minX = selected.has(locus.source.uid) ? 2 * axis - before.bounds.maxX + dx : before.bounds.minX + dx;
     const maxX = selected.has(locus.source.uid) ? 2 * axis - before.bounds.minX + dx : before.bounds.maxX + dx;
-    if (!sameCoordinate(after.bounds.minX, minX, axis, before.bounds.maxX, dx) ||
-        !sameCoordinate(after.bounds.maxX, maxX, axis, before.bounds.minX, dx) ||
+    if (!sameCoordinate(after.bounds.minX, minX, axis, locus.worldStart, locus.worldEnd) ||
+        !sameCoordinate(after.bounds.maxX, maxX, axis, locus.worldStart, locus.worldEnd) ||
         !sameCoordinate(after.bounds.minY, before.bounds.minY + dy) ||
         !sameCoordinate(after.bounds.maxY, before.bounds.maxY + dy)) return null;
   }
@@ -15692,6 +15692,7 @@ function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
     .map(lookup.geneData);
 
   const flippedLoci = new Set();
+  let synchronizedLoci = false;
   const changes = anchorGeneGroup(chartState, {
     anchor,
     genes,
@@ -15700,17 +15701,20 @@ function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
       const display = displayGene(gene);
       return (
         scales.x(display.start + (display.end - display.start) / 2) +
-        scales.locus(gene.locusUid) +
+        getLocusOffset(chartState, gene.locusUid) +
         scales.offset(gene.clusterUid)
       );
     },
     flipMismatchedLoci,
     onLocusFlipped: (locus) => {
-      synchronizeLocusLayoutState(locus);
-      flippedLoci.add(locus.uid);
+      synchronizeLocusLayoutState(locus, { refresh: false });
+      synchronizedLoci = true;
+      if (flippedLoci.has(locus.uid)) flippedLoci.delete(locus.uid);
+      else flippedLoci.add(locus.uid);
     },
   });
 
+  if (synchronizedLoci) refreshLocusOffsetScale();
   refreshClusterOffsetScale();
   return { changes, flippedLoci };
 }

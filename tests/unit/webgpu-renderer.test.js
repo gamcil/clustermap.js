@@ -405,6 +405,38 @@ test("WebGPU animates multiple flipped loci using retained geometry", async (t) 
   assert.deepEqual(buffers.filter((buffer) => buffer.usage & GPUBufferUsage.VERTEX), geometry);
 });
 
+test("flip transitions accept roundoff from large translated coordinates", () => {
+  const makeScene = (before, after, beforeGene = null, afterGene = null) => {
+    const cluster = { uid: "c", x: 0, y: 0 }, sourceLocus = { source: { uid: "l" }, cluster, y: 0,
+      state: { flipped: false, start: 0, end: 1 }, ...before };
+    const targetLocus = { ...sourceLocus, state: { ...sourceLocus.state, flipped: true }, ...after };
+    const source = { clusterOrder: ["c"], clusters: new Map([["c", cluster]]), loci: new Map([["l", sourceLocus]]),
+      genes: new Map(), links: new Map() };
+    const target = { ...source, loci: new Map([["l", targetLocus]]), genes: new Map(),
+      changes: { clusters: new Set(["c"]), loci: new Set(["l"]), genes: new Set(), links: new Set() } };
+    if (beforeGene) {
+      source.genes.set("g", { locus: sourceLocus, visible: true, bounds: beforeGene });
+      target.genes.set("g", { locus: targetLocus, visible: true, bounds: afterGene });
+      target.changes.genes.add("g");
+    }
+    return [source, target];
+  };
+  const [source, target] = makeScene(
+    { x: 1124.6250000000002, worldStart: 1124.6100000000001, worldEnd: 1497.0300000000002 },
+    { x: -376.9575000000002, worldStart: -376.9725000000002, worldEnd: -4.55250000000018 });
+  assert.ok(createLocusFlipTransition(source, target, ["l"]));
+  target.loci.get("l").worldEnd += 0.01;
+  assert.equal(createLocusFlipTransition(source, target, ["l"]), null);
+  const [geneSource, geneTarget] = makeScene(
+    { x: -996.8475, worldStart: -996.8625, worldEnd: 1006.9425000000002 },
+    { x: -991.635, worldStart: -991.65, worldEnd: 1012.155 },
+    { minX: -56.7974999999999, maxX: -37.71749999999997, minY: 0, maxY: 22 },
+    { minX: 53.00999999999999, maxX: 72.09000000000015, minY: 0, maxY: 22 });
+  assert.ok(createLocusFlipTransition(geneSource, geneTarget, ["l"]));
+  geneTarget.genes.get("g").bounds.minX += 0.01;
+  assert.equal(createLocusFlipTransition(geneSource, geneTarget, ["l"]), null);
+});
+
 test("WebGPU retains geometry when flipping trimmed loci with changed coordinate origins", async (t) => {
   const { renderer, writes } = await gpuHarness(t);
   const raw = createLargeTestingData({ clusterCount: 3, genesPerCluster: 3 });

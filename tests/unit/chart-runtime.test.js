@@ -22,6 +22,34 @@ test("runtime keeps default interaction callbacks declarative", async () => {
   assert.equal(runtime.config.plot.renderer, "canvas");
 });
 
+test("anchoring batches locus scale updates and reports only net flips", async () => {
+  const [{ createChartRuntime }, { normalizeChartData }, { createChartIndex },
+    { createChartState, getGeneState, getLocusOffset, getClusterOffset }] = await Promise.all([
+    import("../../src/chart/runtime.js"), import("../../src/data/normalize.mjs"),
+    import("../../src/data/index.mjs"), import("../../src/chart/state.mjs"),
+  ]);
+  const locus = (uid, genes) => ({ uid, start: 0, end: 200, genes });
+  const gene = (uid, start, strand) => ({ uid, start, end: start + 20, strand });
+  const data = normalizeChartData({ clusters: [
+    { uid: "a", loci: [locus("la", [gene("a0", 10, 1)])] },
+    { uid: "b", loci: [locus("lb", [gene("b0", 20, -1), gene("b1", 60, 1)])] },
+    { uid: "c", loci: [locus("lc", [gene("c0", 40, -1)])] },
+  ], links: [], groups: [{ uid: "g", genes: ["a0", "b0", "b1", "c0"] }], config: { updateGroups: false } });
+  const runtime = createChartRuntime(), state = createChartState(data);
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state); runtime.updateScene(data);
+  const scale = runtime.scales.locus, range = scale.range; let refreshes = 0;
+  scale.range = function (...args) { if (args.length) refreshes++; return range.apply(this, args); };
+  const anchor = data.clusters[0].loci[0].genes[0];
+  const result = runtime.anchorGene(anchor, { flipMismatchedLoci: true });
+  assert.deepEqual([...result.flippedLoci], ["lc"], "a locus flipped twice ends in its original orientation");
+  assert.equal(refreshes, 1, "the locus scale is refreshed once for the batch");
+  const midpoint = (record) => {
+    const display = getGeneState(state, record);
+    return runtime.scales.x((display.start + display.end) / 2) + getLocusOffset(state, record.locusUid) + getClusterOffset(state, record.clusterUid);
+  };
+  for (const { gene: record } of result.changes) assert.ok(Math.abs(midpoint(record) - midpoint(anchor)) < 1e-9);
+});
+
 test("colour scale resolves data domains without scanning links for fixed domains", async () => {
   const [{ createChartRuntime }, { createChartState }] = await Promise.all([
     import("../../src/chart/runtime.js"), import("../../src/chart/state.mjs"),
