@@ -11,6 +11,13 @@ function clonePlainValue(value) {
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clonePlainValue(child)]));
 }
 
+function sameValue(a, b) {
+  if (Object.is(a, b) || a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
 const sameArray = (one, two) => one === two || Array.isArray(one) && Array.isArray(two) &&
   one.length === two.length && one.every((value, index) => value === two[index]);
 
@@ -4827,12 +4834,6 @@ function validateRecordFields(record, fail) {
 const sharedColumns = Symbol("shared compact columns");
 const transferredColumns = Symbol("transferred compact columns");
 const recordColumns = Symbol("columns built from validated records");
-function sameValue(a, b) {
-  if (Object.is(a, b) || a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
-}
 function validateCompactColumns({ genes, query, target, identity, similarity, spans = null, ids = null } = {}) {
   if (!Array.isArray(genes) || !genes.every(isRecordId)) {
     throw new TypeError("Compact links require a gene ID dictionary.");
@@ -5654,7 +5655,7 @@ class FactorisedMatches {
       if (!next.#deleted.has(uid)) throw new TypeError(`Unknown deleted factorised link ID ${uid}.`);
       if (typeof entry === "object" && entry !== null) {
         const position = next.#find(uid), original = position && next.#record(...position);
-        if (!original || JSON.stringify(original) !== JSON.stringify(entry.link)) {
+        if (!original || !sameValue(original, entry.link)) {
           throw new TypeError("Factorised links can only restore deleted canonical records.");
         }
       }
@@ -5804,7 +5805,7 @@ class MixedLinkStore {
 
 // Serialize synchronously so the chart cannot change between chunks. The Blob
 // owns its bytes; no chart-owned objects escape after this function returns.
-function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
+function projectChunks(project, chunkSize = 1024 * 1024) {
   const chunks = [], ancestors = new Set();
   let fragments = [], length = 0;
   const flush = () => { if (length) chunks.push(fragments.join("")); fragments = []; length = 0; };
@@ -5864,7 +5865,15 @@ function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
   };
   write(project);
   flush();
-  return new Blob(chunks, { type: "application/json;charset=utf-8" });
+  return chunks;
+}
+
+function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
+  return new Blob(projectChunks(project, chunkSize), { type: "application/json;charset=utf-8" });
+}
+
+function projectObject(project) {
+  return JSON.parse(projectChunks(project).join(""));
 }
 
 function textFont({ fontSize, fontFamily, fontWeight = 400, fontStyle = "normal" }) {
@@ -10229,38 +10238,42 @@ function factorisedLinkIndex(source, clusters) {
     rankByCluster.set(cluster.uid, rank); clusterByRank.set(rank, cluster.uid); visibleGenes.add(gene.uid);
   }
   const visible = (link) => visibleGenes.has(link.query.uid) && visibleGenes.has(link.target.uid);
-  const adapter = {
-    *linksForClusters(left, right) {
-      const a = rankByCluster.get(left), b = rankByCluster.get(right);
-      if (a === undefined || b === undefined) return;
-      for (const link of source.linksForClusters(a, b)) if (visible(link)) yield link;
-    },
-    *linksForGene(uid) {
-      if (!visibleGenes.has(uid)) return;
-      for (const link of source.linksForGene(uid)) if (visible(link)) yield link;
-    },
-  };
-  const byGene = {
-    get: (uid) => {
-      const links = [...adapter.linksForGene(uid)];
-      return links.length ? links : undefined;
-    },
-    withStore: (next) => factorisedLinkIndex(next, clusters).linksByGeneId,
-  };
-  const byPair = {
-    get: (key) => {
-      if (typeof key !== "string") return;
-      let pair;
-      try { pair = JSON.parse(key); } catch { return; }
-      if (!Array.isArray(pair) || pair.length !== 2) return;
-      const [left, right] = pair;
-      const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
-      return links.length ? links : undefined;
-    },
-    withStore: (next) => factorisedLinkIndex(next, clusters).linksByClusterPair,
-  };
-  const byLocus = { get: () => undefined, withStore: () => byLocus };
-  return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
+  function views(source) {
+    const rebind = (next) => source.sharesBase(next) ? views(next) : factorisedLinkIndex(next, clusters);
+    const adapter = {
+      *linksForClusters(left, right) {
+        const a = rankByCluster.get(left), b = rankByCluster.get(right);
+        if (a === undefined || b === undefined) return;
+        for (const link of source.linksForClusters(a, b)) if (visible(link)) yield link;
+      },
+      *linksForGene(uid) {
+        if (!visibleGenes.has(uid)) return;
+        for (const link of source.linksForGene(uid)) if (visible(link)) yield link;
+      },
+    };
+    const byGene = {
+      get: (uid) => {
+        const links = [...adapter.linksForGene(uid)];
+        return links.length ? links : undefined;
+      },
+      withStore: (next) => rebind(next).linksByGeneId,
+    };
+    const byPair = {
+      get: (key) => {
+        if (typeof key !== "string") return;
+        let pair;
+        try { pair = JSON.parse(key); } catch { return; }
+        if (!Array.isArray(pair) || pair.length !== 2) return;
+        const [left, right] = pair;
+        const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
+        return links.length ? links : undefined;
+      },
+      withStore: (next) => rebind(next).linksByClusterPair,
+    };
+    const byLocus = { get: () => undefined, withStore: () => byLocus };
+    return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
+  }
+  return views(source);
 }
 
 function linkIndexView(map, current, records) {
@@ -11330,11 +11343,11 @@ function assignGenes(groups, groupId, geneIds) {
   group.genes = [...new Set([...(group.genes || []), ...geneIds])];
 }
 
-function applyOperation(data, index, operation) {
+function applyOperation(data, index, operation, preparedLinks = null) {
   const updateRecords = fieldsForType[operation.type] && recordsForOperation(index, operation.type);
   if (updateRecords) {
     if (operation.type === "links.update") {
-      data.links = data.links.withUpdates(operation.ids.map((uid) => ({ uid, changes: operation.changes })));
+      data.links = preparedLinks;
       index.linkById = data.links;
       index.linksByGeneId = index.linksByGeneId.withStore(data.links);
       index.linksByLocusId = index.linksByLocusId.withStore(data.links);
@@ -11361,11 +11374,11 @@ function applyOperation(data, index, operation) {
       return;
     }
     case "links.delete": {
-      data.links = data.links.withDeleted(operation.ids);
+      data.links = preparedLinks;
       return;
     }
     case "links.restore":
-      data.links = data.links.withRestored(operation.records);
+      data.links = preparedLinks;
       return;
     case "groups.assignGenes":
       assignGenes(data.groups, operation.groupId, operation.geneIds);
@@ -11512,10 +11525,13 @@ function applyChartOperations(data, index, operations, treeConfig = {}) {
   validateAnnotationChanges(data, annotationDraft.annotationPanels);
   // Preflight the entire link batch before any chart data is mutated.
   let links = index.linkById;
+  const preparedLinks = new Map();
   for (const operation of applied) {
     if (operation.type === "links.update") links = links.withUpdates(operation.ids.map((uid) => ({ uid, changes: operation.changes })));
     else if (operation.type === "links.delete") links = links.withDeleted(operation.ids);
     else if (operation.type === "links.restore") links = links.withRestored(operation.records);
+    else continue;
+    preparedLinks.set(operation, links);
   }
   // Internal callers may supply raw records; the index already normalized them.
   if (!(data.links instanceof CompactLinkStore) && applied.some(({ type }) => type.startsWith("links."))) data.links = index.linkById;
@@ -11534,7 +11550,7 @@ function applyChartOperations(data, index, operations, treeConfig = {}) {
       continue;
     }
     inverse.unshift(...inverseOperation(data, index, operation));
-    applyOperation(data, index, operation);
+    applyOperation(data, index, operation, preparedLinks.get(operation));
     if (operation.type === "genes.delete" || operation.type === "genes.restore") {
       // Subsequent edits need the new records; the link indexes are unchanged.
       index = { ...index, geneById: new Map(data.clusters.flatMap((cluster) => cluster.loci
@@ -15271,41 +15287,37 @@ function compactLinkVisibility(store, { groupForGene, geneForUid, locusForUid, b
   return bitsetVisibility(store, bits);
 }
 
+// Keep only one pair's results, even when the source implies millions of links.
+function pairVisibility(pairForLink, linksForPair, options) {
+  let lastFirst, lastSecond, allowed;
+  return { has(uid) {
+    const pair = pairForLink(uid);
+    if (!pair) return false;
+    if (!allowed || pair[0] !== lastFirst || pair[1] !== lastSecond) {
+      allowed = new Set(filterLinks(linksForPair(pair), options).map((link) => link.uid));
+      [lastFirst, lastSecond] = pair;
+    }
+    return allowed.has(uid);
+  } };
+}
+
 // Retain one bit per source record, rather than a Set of millions of IDs.
 // The captured index makes old scenes independent of later data/index updates.
 function createLinkVisibility(links, options, index, chartIndex = null) {
   if (links instanceof MixedLinkStore) {
-    let lastPair, allowed;
-    return { has(uid) {
+    return pairVisibility((uid) => {
       const link = links.get(uid);
-      if (!link) return false;
+      if (!link) return undefined;
       const cluster = (endpoint) => endpoint.kind === "span" ? options.locusForUid?.(endpoint.locusId)?.clusterUid
         : options.geneForUid(endpointGeneId(endpoint))?.clusterUid;
       const query = cluster(link.query), target = cluster(link.target);
-      if (query === undefined || target === undefined) return false;
-      const pair = clusterPairKey(query, target);
-      if (!allowed || pair !== lastPair) {
-        const candidates = (chartIndex?.linksByClusterPair.get(pair) || []).map((id) => links.get(id)).filter(Boolean);
-        allowed = new Set(filterLinks(candidates, options).map((record) => record.uid));
-        lastPair = pair;
-      }
-      return allowed.has(uid);
-    } };
+      if (query === undefined || target === undefined) return undefined;
+      return [clusterPairKey(query, target)];
+    }, ([pair]) => (chartIndex?.linksByClusterPair.get(pair) || []).map((id) => links.get(id)).filter(Boolean), options);
   }
   if (typeof links?.linksForClusters === "function" && typeof links?.clusterRanksForLink === "function") {
-    // Cache only the last pair: visiting many pairs must not build a global
-    // visibility set proportional to all implied links.
-    let lastQuery, lastTarget, allowed;
-    return { has(uid) {
-      const ranks = links.clusterRanksForLink(uid);
-      if (!ranks) return false;
-      const [query, target] = ranks;
-      if (!allowed || query !== lastQuery || target !== lastTarget) {
-        allowed = new Set(filterLinks(links.linksForClusters(query, target), options).map((link) => link.uid));
-        lastQuery = query; lastTarget = target;
-      }
-      return allowed.has(uid);
-    } };
+    return pairVisibility((uid) => links.clusterRanksForLink(uid),
+      (pair) => links.linksForClusters(...pair), options);
   }
   if (links instanceof CompactLinkStore && links === index) return compactLinkVisibility(links, options, chartIndex);
   if (links instanceof CompactLinkStore) links = links.values();
@@ -19428,17 +19440,17 @@ function clusterMap() {
   };
   // All export forms use committed tree presentation, even during a preview.
   // Blob exports share source records; object snapshots own their data.
-  function projectContent(data, owned = false) {
+  function projectContent(data) {
     if (treePresentationPreview && data?.tree) {
-      const tree = owned ? data.tree : structuredClone(data.tree);
+      const tree = structuredClone(data.tree);
       applyTreeOperation(tree, treePresentationPreview.undo);
-      if (!owned) data = { ...data, tree };
+      data = { ...data, tree };
     }
     return { data, config: serializableConfig(runtime.config),
       state: chartState ? stateSnapshots.serialize(chartState, model.data) : null };
   }
 
-  function projectForExport({ base, extensions = {} } = {}, owned = false) {
+  function projectForExport({ base, extensions = {} } = {}) {
     if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
     if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
     const fields = {};
@@ -19446,7 +19458,7 @@ function clusterMap() {
       const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
       if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
       if (key === "linkEdits") continue;
-      Object.defineProperty(fields, key, { value: owned ? structuredClone(descriptor.value) : descriptor.value, enumerable: true });
+      Object.defineProperty(fields, key, { value: descriptor.value, enumerable: true });
     }
     const links = model.data.links;
     let data = model.data, linkEdits;
@@ -19458,18 +19470,15 @@ function clusterMap() {
       const { links: omitted, ...rest } = model.data;
       data = rest;
       linkEdits = links.snapshotEdits();
-      if (owned) data = structuredClone(data);
     } else {
       if (links instanceof FactorisedMatches || links instanceof MixedLinkStore) throw new TypeError("Project export requires the original link base.");
-      if (owned) data = links instanceof CompactLinkStore
-        ? { ...structuredClone({ ...model.data, links: [] }), links: [...links.values()] } : structuredClone(model.data);
     }
-    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data, owned),
+    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data),
       ...(linkEdits ? { linkEdits } : {}) };
   }
 
   /** Export one project format, optionally referencing a host-owned link base. */
-  my.exportProject = (options) => projectForExport(options, true);
+  my.exportProject = (options) => projectObject(projectForExport(options));
   my.exportProjectBlob = (options) => projectBlob(projectForExport(options));
 
   /** Restore a project into the mounted chart or mount it directly. */
