@@ -108,7 +108,6 @@ const ids = {
 };
 
 function setChartIndex(index) {
-  if (chartIndex !== index) invalidateLinkFilter();
   chartIndex = index;
 }
 

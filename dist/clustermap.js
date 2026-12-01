@@ -15456,7 +15456,6 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
   };
 
   function setChartIndex(index) {
-    if (chartIndex !== index) invalidateLinkFilter();
     chartIndex = index;
   }
 
@@ -18144,12 +18143,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         if (restoringAutomatic) data.config = { ...(data.config || {}), updateGroups: restoreAutomatic };
         const groupsAutomaticAfter = automaticGroups(data);
         const refreshAutomatic = groupsAutomaticAfter && (restoringAutomatic || !groupsAutomaticBefore);
-        let indexChanged = false, stateChanged = false, nextState = currentState;
+        let stateChanged = false, nextState = currentState;
         if (!result.effects.presentationOnly || restoringAutomatic) {
           if (result.effects.reindex === "data" && !result.indexPrepared) index = createChartIndex(data);
           if (result.effects.reindex || refreshAutomatic) {
             refreshGroups(data, index, groupsAutomaticAfter && (result.effects.reindex === "data" || refreshAutomatic));
-            indexChanged = true;
           }
           if (result.effects.rebuildState) {
             nextState = createChartState(data, currentState);
@@ -18158,7 +18156,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           snapshots.reset(data);
         }
         if (state) { nextState = chartStateFromSnapshot(data, state); stateChanged = true; }
-        return { ...result, state: nextState, indexChanged, stateChanged, restoringAutomatic,
+        return { ...result, state: nextState, stateChanged, restoringAutomatic,
           refilterLinks: result.effects.refilterLinks || restoreAutomatic !== undefined,
           history: record ? { kind: "patch", undo: result.inverse, redo: result.operations,
             groupsAutomaticBefore, groupsAutomaticAfter, ...(undoState ? { undoState } : {}) } : null };
@@ -18651,7 +18649,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state });
       if (result.refilterLinks) runtime.invalidateLinkFilter();
       plotDataDirty = true;
-      if (result.indexChanged) runtime.setChartIndex(model.index);
       if (result.stateChanged) {
         chartState = result.state;
         runtime.setChartState(chartState);

@@ -567,7 +567,6 @@ export default function clusterMap() {
     const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state });
     if (result.refilterLinks) runtime.invalidateLinkFilter();
     plotDataDirty = true;
-    if (result.indexChanged) runtime.setChartIndex(model.index);
     if (result.stateChanged) {
       chartState = result.state;
       runtime.setChartState(chartState);
