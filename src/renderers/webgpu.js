@@ -562,10 +562,21 @@ function trackVertices(locus, config, preview = null, clusterSlot = 0) {
   return new Float32Array(vertices);
 }
 
-function append(target, values) {
-  const range = { offset: target.length, length: values.length };
-  target.push(...values);
-  return range;
+function geometryBuffer() {
+  let data = new Float32Array(0), length = 0;
+  return {
+    append(values) {
+      const offset = length;
+      length += values.length;
+      if (length > data.length) {
+        const next = new Float32Array(Math.max(length, 4096, Math.ceil(data.length * 1.5)));
+        next.set(data.subarray(0, offset)); data = next;
+      }
+      data.set(values, offset);
+      return { offset, length: values.length };
+    },
+    finish: () => data.subarray(0, length),
+  };
 }
 
 function translateVertices(values, offsetX, offsetY, stride) {
@@ -583,11 +594,8 @@ function translateVertices(values, offsetX, offsetY, stride) {
 }
 
 function buildGeometry(scene, scales, config) {
-  const links = [];
-  const genes = [];
-  const linkEdges = [];
-  const geneEdges = [];
-  const tracks = [];
+  const links = geometryBuffer(), genes = geometryBuffer(), linkEdges = geometryBuffer();
+  const geneEdges = geometryBuffer(), tracks = geometryBuffer();
   const ranges = { links: new Map(), genes: new Map(), loci: new Map() };
   const slots = new Map(
     [...scene.clusters.keys()].map((uid, index) => [uid, index + 1])
@@ -607,8 +615,8 @@ function buildGeometry(scene, scales, config) {
     if (!link.visible && !linkCanChangeTrimVisibility(scene, link)) continue;
     const vertices = linkVertices(scene, link, scales, config);
     ranges.links.set(link.source.uid, {
-      links: append(links, vertices.links),
-      linkEdges: append(linkEdges, vertices.linkEdges),
+      links: links.append(vertices.links),
+      linkEdges: linkEdges.append(vertices.linkEdges),
     });
   }
   for (const gene of scene.genes.values()) {
@@ -624,22 +632,22 @@ function buildGeometry(scene, scales, config) {
       config.gene.shape.strokeWidth, config.gene.shape.stroke
     );
     ranges.genes.set(gene.source.uid, {
-      genes: append(genes, vertices.genes),
-      geneEdges: append(geneEdges, vertices.geneEdges),
+      genes: genes.append(vertices.genes),
+      geneEdges: geneEdges.append(vertices.geneEdges),
     });
   }
   for (const locus of scene.loci.values()) {
     ranges.loci.set(locus.source.uid, {
-      tracks: append(tracks, trackVertices(locus, config, null, locusSlots.get(locus.source.uid))),
+      tracks: tracks.append(trackVertices(locus, config, null, locusSlots.get(locus.source.uid))),
     });
   }
   return {
     data: {
-      links: new Float32Array(links),
-      linkEdges: new Float32Array(linkEdges),
-      tracks: new Float32Array(tracks),
-      genes: new Float32Array(genes),
-      geneEdges: new Float32Array(geneEdges),
+      links: links.finish(),
+      linkEdges: linkEdges.finish(),
+      tracks: tracks.finish(),
+      genes: genes.finish(),
+      geneEdges: geneEdges.finish(),
     },
     ranges,
     clusterSlots: slots,
