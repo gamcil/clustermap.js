@@ -217,6 +217,7 @@ export class FactorisedMatches {
     return position && this.#record(...position);
   }
   has(uid) { return this.order(uid) !== undefined; }
+  restoreRecord(uid) { return { index: 0, link: this.get(uid) }; }
 
   // Stream in analysis order for explicit browsing; never retain all links.
   *values() {

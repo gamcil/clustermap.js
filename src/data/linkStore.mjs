@@ -181,6 +181,7 @@ export class CompactLinkStore {
       ...clonePlainValue(this.#extras?.get(physical)?.fields), ...this.#overrides.get(physical) };
   }
   get(uid) { const position = this.order(uid); return position === undefined ? undefined : this.getAt(position); }
+  restoreRecord(uid) { return { index: this.order(uid), link: this.get(uid) }; }
   forEachGroupConnection(visit, join, availableGenes = null) {
     for (let i = 0; i < this.size; i++) {
       const query = this.queryAt(i), target = this.targetAt(i);

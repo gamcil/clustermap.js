@@ -19,6 +19,7 @@ export class MixedLinkStore {
   sharesBase(other) { return other instanceof MixedLinkStore && this.matches.sharesBase(other.matches) && this.links.sharesBase(other.links); }
   get(uid) { return factorId(uid) ? this.matches.get(uid) : this.links.get(uid); }
   has(uid) { return (factorId(uid) ? this.matches : this.links).has(uid); }
+  restoreRecord(uid) { return (factorId(uid) ? this.matches : this.links).restoreRecord(uid); }
   order(uid) {
     const order = factorId(uid) ? this.matches.order(uid) : this.links.order(uid);
     return order === undefined ? undefined : factorId(uid) ? [0, ...order] : [1, order];

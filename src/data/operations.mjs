@@ -1,6 +1,4 @@
 import { CompactLinkStore } from "./linkStore.mjs";
-import { FactorisedMatches } from "./factorisedMatches.mjs";
-import { MixedLinkStore } from "./mixedLinkStore.mjs";
 import { createChartIndex } from "./index.mjs";
 import { isTreeOperation, isTreePresentationOperation, isTreeTopologyOperation, normalizeTreeOperation, applyTreeOperation, inverseTreeOperation, validateTreeOperationBatch } from "../tree/operations.mjs";
 import { isAnnotationOperation, normalizeAnnotationOperation, applyAnnotationOperation,
@@ -352,12 +350,7 @@ function inverseOperation(data, index, operation) {
     return [{ type: "genes.delete", ids: operation.records.map(({ gene }) => gene.uid) }];
   }
   if (operation.type === "links.delete") {
-    const records = operation.ids.map((uid) => {
-      const order = index.linkById.order(uid);
-      return { index: data.links instanceof FactorisedMatches ? 0 : data.links instanceof MixedLinkStore ? (order[0] === 1 ? order[1] : 0) : order,
-        link: index.linkById.get(uid) };
-    })
-      .sort((a, b) => a.index - b.index);
+    const records = operation.ids.map((uid) => index.linkById.restoreRecord(uid)).sort((a, b) => a.index - b.index);
     return [{ type: "links.restore", records }];
   }
   if (operation.type === "links.restore") {

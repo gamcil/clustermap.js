@@ -5007,6 +5007,7 @@ class CompactLinkStore {
       ...clonePlainValue(this.#extras?.get(physical)?.fields), ...this.#overrides.get(physical) };
   }
   get(uid) { const position = this.order(uid); return position === undefined ? undefined : this.getAt(position); }
+  restoreRecord(uid) { return { index: this.order(uid), link: this.get(uid) }; }
   forEachGroupConnection(visit, join, availableGenes = null) {
     for (let i = 0; i < this.size; i++) {
       const query = this.queryAt(i), target = this.targetAt(i);
@@ -5430,6 +5431,7 @@ class FactorisedMatches {
     return position && this.#record(...position);
   }
   has(uid) { return this.order(uid) !== undefined; }
+  restoreRecord(uid) { return { index: 0, link: this.get(uid) }; }
 
   // Stream in analysis order for explicit browsing; never retain all links.
   *values() {
@@ -5744,6 +5746,7 @@ class MixedLinkStore {
   sharesBase(other) { return other instanceof MixedLinkStore && this.matches.sharesBase(other.matches) && this.links.sharesBase(other.links); }
   get(uid) { return factorId(uid) ? this.matches.get(uid) : this.links.get(uid); }
   has(uid) { return (factorId(uid) ? this.matches : this.links).has(uid); }
+  restoreRecord(uid) { return (factorId(uid) ? this.matches : this.links).restoreRecord(uid); }
   order(uid) {
     const order = factorId(uid) ? this.matches.order(uid) : this.links.order(uid);
     return order === undefined ? undefined : factorId(uid) ? [0, ...order] : [1, order];
@@ -11474,12 +11477,7 @@ function inverseOperation(data, index, operation) {
     return [{ type: "genes.delete", ids: operation.records.map(({ gene }) => gene.uid) }];
   }
   if (operation.type === "links.delete") {
-    const records = operation.ids.map((uid) => {
-      const order = index.linkById.order(uid);
-      return { index: data.links instanceof FactorisedMatches ? 0 : data.links instanceof MixedLinkStore ? (order[0] === 1 ? order[1] : 0) : order,
-        link: index.linkById.get(uid) };
-    })
-      .sort((a, b) => a.index - b.index);
+    const records = operation.ids.map((uid) => index.linkById.restoreRecord(uid)).sort((a, b) => a.index - b.index);
     return [{ type: "links.restore", records }];
   }
   if (operation.type === "links.restore") {
