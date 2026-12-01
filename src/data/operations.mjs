@@ -234,11 +234,11 @@ function assignGenes(groups, groupId, geneIds) {
   group.genes = [...new Set([...(group.genes || []), ...geneIds])];
 }
 
-function applyOperation(data, index, operation) {
+function applyOperation(data, index, operation, preparedLinks = null) {
   const updateRecords = fieldsForType[operation.type] && recordsForOperation(index, operation.type);
   if (updateRecords) {
     if (operation.type === "links.update") {
-      data.links = data.links.withUpdates(operation.ids.map((uid) => ({ uid, changes: operation.changes })));
+      data.links = preparedLinks;
       index.linkById = data.links;
       index.linksByGeneId = index.linksByGeneId.withStore(data.links);
       index.linksByLocusId = index.linksByLocusId.withStore(data.links);
@@ -265,11 +265,11 @@ function applyOperation(data, index, operation) {
       return;
     }
     case "links.delete": {
-      data.links = data.links.withDeleted(operation.ids);
+      data.links = preparedLinks;
       return;
     }
     case "links.restore":
-      data.links = data.links.withRestored(operation.records);
+      data.links = preparedLinks;
       return;
     case "groups.assignGenes":
       assignGenes(data.groups, operation.groupId, operation.geneIds);
@@ -416,10 +416,13 @@ export function applyChartOperations(data, index, operations, treeConfig = {}) {
   validateAnnotationChanges(data, annotationDraft.annotationPanels);
   // Preflight the entire link batch before any chart data is mutated.
   let links = index.linkById;
+  const preparedLinks = new Map();
   for (const operation of applied) {
     if (operation.type === "links.update") links = links.withUpdates(operation.ids.map((uid) => ({ uid, changes: operation.changes })));
     else if (operation.type === "links.delete") links = links.withDeleted(operation.ids);
     else if (operation.type === "links.restore") links = links.withRestored(operation.records);
+    else continue;
+    preparedLinks.set(operation, links);
   }
   // Internal callers may supply raw records; the index already normalized them.
   if (!(data.links instanceof CompactLinkStore) && applied.some(({ type }) => type.startsWith("links."))) data.links = index.linkById;
@@ -438,7 +441,7 @@ export function applyChartOperations(data, index, operations, treeConfig = {}) {
       continue;
     }
     inverse.unshift(...inverseOperation(data, index, operation));
-    applyOperation(data, index, operation);
+    applyOperation(data, index, operation, preparedLinks.get(operation));
     if (operation.type === "genes.delete" || operation.type === "genes.restore") {
       // Subsequent edits need the new records; the link indexes are unchanged.
       index = { ...index, geneById: new Map(data.clusters.flatMap((cluster) => cluster.loci

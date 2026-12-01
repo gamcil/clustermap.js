@@ -273,41 +273,37 @@ function compactLinkVisibility(store, { groupForGene, geneForUid, locusForUid, b
   return bitsetVisibility(store, bits);
 }
 
+// Keep only one pair's results, even when the source implies millions of links.
+function pairVisibility(pairForLink, linksForPair, options) {
+  let lastFirst, lastSecond, allowed;
+  return { has(uid) {
+    const pair = pairForLink(uid);
+    if (!pair) return false;
+    if (!allowed || pair[0] !== lastFirst || pair[1] !== lastSecond) {
+      allowed = new Set(filterLinks(linksForPair(pair), options).map((link) => link.uid));
+      [lastFirst, lastSecond] = pair;
+    }
+    return allowed.has(uid);
+  } };
+}
+
 // Retain one bit per source record, rather than a Set of millions of IDs.
 // The captured index makes old scenes independent of later data/index updates.
 export function createLinkVisibility(links, options, index, chartIndex = null) {
   if (links instanceof MixedLinkStore) {
-    let lastPair, allowed;
-    return { has(uid) {
+    return pairVisibility((uid) => {
       const link = links.get(uid);
-      if (!link) return false;
+      if (!link) return undefined;
       const cluster = (endpoint) => endpoint.kind === "span" ? options.locusForUid?.(endpoint.locusId)?.clusterUid
         : options.geneForUid(endpointGeneId(endpoint))?.clusterUid;
       const query = cluster(link.query), target = cluster(link.target);
-      if (query === undefined || target === undefined) return false;
-      const pair = clusterPairKey(query, target);
-      if (!allowed || pair !== lastPair) {
-        const candidates = (chartIndex?.linksByClusterPair.get(pair) || []).map((id) => links.get(id)).filter(Boolean);
-        allowed = new Set(filterLinks(candidates, options).map((record) => record.uid));
-        lastPair = pair;
-      }
-      return allowed.has(uid);
-    } };
+      if (query === undefined || target === undefined) return undefined;
+      return [clusterPairKey(query, target)];
+    }, ([pair]) => (chartIndex?.linksByClusterPair.get(pair) || []).map((id) => links.get(id)).filter(Boolean), options);
   }
   if (typeof links?.linksForClusters === "function" && typeof links?.clusterRanksForLink === "function") {
-    // Cache only the last pair: visiting many pairs must not build a global
-    // visibility set proportional to all implied links.
-    let lastQuery, lastTarget, allowed;
-    return { has(uid) {
-      const ranks = links.clusterRanksForLink(uid);
-      if (!ranks) return false;
-      const [query, target] = ranks;
-      if (!allowed || query !== lastQuery || target !== lastTarget) {
-        allowed = new Set(filterLinks(links.linksForClusters(query, target), options).map((link) => link.uid));
-        lastQuery = query; lastTarget = target;
-      }
-      return allowed.has(uid);
-    } };
+    return pairVisibility((uid) => links.clusterRanksForLink(uid),
+      (pair) => links.linksForClusters(...pair), options);
   }
   if (links instanceof CompactLinkStore && links === index) return compactLinkVisibility(links, options, chartIndex);
   if (links instanceof CompactLinkStore) links = links.values();
