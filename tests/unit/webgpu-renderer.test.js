@@ -511,6 +511,40 @@ test("WebGPU adopts shared scene changes without reallocating geometry", async (
   render();
 });
 
+test("WebGPU batches changed geometry across buffers and matches a full rebuild", async (t) => {
+  const limits = { maxBufferSize: 4096, maxStorageBufferBindingSize: 4096 };
+  const retained = await gpuHarness(t, undefined, limits), rebuilt = await gpuHarness(t, undefined, limits);
+  const raw = createLargeTestingData({ clusterCount: 4, genesPerCluster: 4 });
+  for (const cluster of raw.clusters) for (const locus of cluster.loci) for (const gene of locus.genes) gene.strand = 1;
+  const data = normalizeChartData(raw), state = createChartState(data), runtime = createChartRuntime();
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state);
+  const before = runtime.updateScene(data);
+  const options = { scales: runtime.scales, config: runtime.renderConfig,
+    camera: { x: 0, y: 0, k: 1 }, width: 1500, height: 1000, pixelRatio: 1 };
+  retained.renderer.render({ ...options, nextScene: before });
+  const loci = data.clusters.filter((_, index) => index % 2 === 0).flatMap((cluster) => cluster.loci);
+  for (const locus of loci) flipLocus(state, locus);
+  const after = runtime.updateScene(data, { sourceScene: before, changes: { loci: loci.map(({ uid }) => uid) } });
+  retained.writes.length = 0;
+  assert.equal(retained.renderer.adoptScene(after, before, options), true);
+  const vertexWrites = retained.writes.filter((buffer) => buffer.usage & GPUBufferUsage.VERTEX);
+  assert.ok(vertexWrites.length < after.changes.genes.size * 2, "adjacent updates are uploaded in batches");
+  retained.renderer.render({ ...options, nextScene: after });
+  rebuilt.renderer.render({ ...options, nextScene: after });
+  const vertices = (harness) => harness.buffers.filter((buffer) => (buffer.usage & GPUBufferUsage.VERTEX) && !buffer.destroyed);
+  assert.ok(vertices(retained).length > 5, "the test crosses device buffer boundaries");
+  assert.deepEqual(vertices(retained).map(({ data }) => data), vertices(rebuilt).map(({ data }) => data));
+  const records = (harness) => harness.getBindings().find((entry) => entry.binding === 2).resource.buffer.data;
+  assert.deepEqual(records(retained), records(rebuilt), "batched link records match a full rebuild");
+  for (const locus of loci) flipLocus(state, locus);
+  const undone = runtime.updateScene(data, { sourceScene: after, changes: { loci: loci.map(({ uid }) => uid) } });
+  assert.equal(retained.renderer.adoptScene(undone, after, options), true);
+  retained.renderer.render({ ...options, nextScene: undone });
+  rebuilt.renderer.render({ ...options, nextScene: undone });
+  assert.deepEqual(vertices(retained).map(({ data }) => data), vertices(rebuilt).map(({ data }) => data));
+  assert.deepEqual(records(retained), records(rebuilt), "a later reversal uses the updated link records");
+});
+
 test("WebGPU culls retained geometry after moves and reorders and restores links for previews", async (t) => {
   const { renderer, buffers, writes, draws, getBindings } = await gpuHarness(t);
   const data = normalizeChartData(createLargeTestingData({ clusterCount: 4, genesPerCluster: 4 }));

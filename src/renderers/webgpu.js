@@ -838,6 +838,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   let linkIndicesCulled = false;
   let retainedClusterGeometry = false;
   let linkRecordIndexByUid = new Map();
+  let linkRecordValues = new Float32Array(0);
   let clusterPreviewIndexCache = new Map();
   let uploadedPreviewRecords = null;
   let scene = null;
@@ -1002,6 +1003,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     linkRecordCapacity = resized.capacity;
     if (records.values.byteLength) device.queue.writeBuffer(linkRecordBuffer, 0, records.values);
     linkRecordIndexByUid = records.indexByUid;
+    linkRecordValues = records.values;
     clusterPreviewIndexCache = new Map();
     uploadedPreviewRecords = null;
     bindGroup = createBindGroup();
@@ -1135,6 +1137,19 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       const start = Math.max(range.offset, chunk.offset), end = Math.min(range.offset + range.length, chunk.offset + chunk.length);
       if (start < end) device.queue.writeBuffer(chunk.buffer, (start - chunk.offset) * 4, values.subarray(start - range.offset, end - range.offset));
     }
+  };
+  const flushRanges = (ranges, upload) => {
+    ranges.sort((a, b) => a.offset - b.offset);
+    let start = -1, end = -1;
+    for (const { offset, length } of ranges) {
+      if (!length) continue;
+      // Resend at most 1 KiB of unchanged data to avoid another GPU call.
+      if (start < 0 || offset > end + 256) {
+        if (start >= 0) upload(start, end);
+        start = offset; end = offset + length;
+      } else end = Math.max(end, offset + length);
+    }
+    if (start >= 0) upload(start, end);
   };
   const uploadGeometry = (nextGeometry) => {
     for (const [name, data] of Object.entries(nextGeometry.data)) {
@@ -1345,10 +1360,12 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       const slot = geometry.clusterSlots.get(uid);
       return slot === undefined ? 0 : clusterBaseOffsets[slot * 2 + axis];
     };
+    const dirty = { links: [], linkEdges: [], genes: [], geneEdges: [], tracks: [] };
+    const dirtyLinkRecords = [];
     const commit = (name, range, values) => {
       if (!range) return;
       geometry.data[name].set(values, range.offset);
-      write(name, range, values);
+      if (range.length === values.length) dirty[name].push(range);
     };
     for (const uid of loci) {
       const locus = nextScene.loci.get(uid);
@@ -1379,8 +1396,16 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       if (index === undefined) continue;
       const record = linkRecordForGpu(nextScene, link, scales, config, geometry.locusSlots,
         (uid) => baseFor(uid, 0), (uid) => baseFor(uid, 1));
-      if (record) device.queue.writeBuffer(linkRecordBuffer, index * 16 * 4, record);
+      if (record) {
+        const offset = index * 16;
+        linkRecordValues.set(record, offset);
+        dirtyLinkRecords.push({ offset, length: record.length });
+      }
     }
+    for (const [name, ranges] of Object.entries(dirty)) flushRanges(ranges, (start, end) =>
+      write(name, { offset: start, length: end - start }, geometry.data[name].subarray(start, end)));
+    flushRanges(dirtyLinkRecords, (start, end) =>
+      device.queue.writeBuffer(linkRecordBuffer, start * 4, linkRecordValues.subarray(start, end)));
     const orderChanged = nextScene.clusterOrder?.some((uid, i) => uid !== sourceScene.clusterOrder?.[i]) ||
       nextScene.clusterOrder?.length !== sourceScene.clusterOrder?.length;
     if (orderChanged) {
