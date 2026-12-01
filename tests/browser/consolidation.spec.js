@@ -42,10 +42,10 @@ test("configuration snapshots and listener payloads cannot mutate live settings"
     let received;
     chart.on("change", (event) => { if (event.config) received = event.config.cluster.nameFontSize; });
     chart.config({ cluster: { nameFontSize: 15 } });
-    const before = chart.project();
+    const before = chart.exportProject();
     try { chart.config({ cluster: { nameFontSize: 0 } }); } catch {}
     return { palette: chart.config().tree.colouring.palette, size: chart.config().cluster.nameFontSize, received,
-      unchanged: JSON.stringify(before) === JSON.stringify(chart.project()) };
+      unchanged: JSON.stringify(before) === JSON.stringify(chart.exportProject()) };
   });
   expect(result).toEqual({ palette: ["red", "blue"], size: 15, received: 15, unchanged: true });
 });
@@ -80,10 +80,10 @@ test("screenBounds exposes committed cluster labels and tree across renderers", 
     expect(mark.bottom).toBeLessThanOrEqual(svg.tree.bottom + 1);
   }
   const result = await page.evaluate(() => {
-    const before = chart.project(), selection = chart.selection(), undo = chart.canUndo();
+    const before = chart.exportProject(), selection = chart.selection(), undo = chart.canUndo();
     const missing = chart.screenBounds({ clusterLabels: ["missing"] });
     const union = chart.screenBounds({ clusterLabels: ["a"], tree: true });
-    return { unchanged: JSON.stringify(before) === JSON.stringify(chart.project()), selection, afterSelection: chart.selection(), undo, afterUndo: chart.canUndo(), missing, union };
+    return { unchanged: JSON.stringify(before) === JSON.stringify(chart.exportProject()), selection, afterSelection: chart.selection(), undo, afterUndo: chart.canUndo(), missing, union };
   });
   expect(result.unchanged).toBe(true); expect(result.selection).toEqual(result.afterSelection);
   expect(result.undo).toBe(result.afterUndo); expect(result.missing).toBeNull();
@@ -130,7 +130,7 @@ test("screenBounds exposes committed cluster labels and tree across renderers", 
 
 test("screenBounds includes visible decorations and annotation panels", async ({ page }) => {
   await page.evaluate(() => {
-    const data = structuredClone(chart.data());
+    const data = chart.exportProject().data;
     data.annotationPanels = [
       { uid: "heat", type: "heatmap", title: "Heat", columns: ["Value"], values: { a: [1], b: [2], c: [3] } },
       { uid: "hidden", type: "heatmap", title: "Hidden", show: false, columns: ["Value"], values: { a: [1] } },
@@ -178,7 +178,7 @@ test("screenBounds includes visible decorations and annotation panels", async ({
 
 test("screenBounds follows visible gene and link labels", async ({ page }) => {
   await page.evaluate(() => {
-    const data = structuredClone(chart.data());
+    const data = chart.exportProject().data;
     data.links = [{ uid: "link-ab", query: { uid: "a0" }, target: { uid: "b0" }, identity: .9, label: "match" }];
     chart.config({ gene: { label: { show: true, rotation: 25 } }, link: { show: true, label: { show: true } } });
     chart.data(data);
@@ -247,7 +247,7 @@ for (const theme of ["light", "dark"]) {
     expect(tree).toEqual(gene);
     await page.keyboard.press("Escape");
     await page.evaluate(() => {
-      const data = structuredClone(chart.data());
+      const data = chart.exportProject().data;
       data.annotationPanels = [{ uid: "heat", type: "heatmap", title: "Heat", columns: ["Value"], values: { a: [1], b: [2], c: [3] } }];
       chart.config({ annotations: { enabled: true } }); chart.data(data);
     });
@@ -275,10 +275,10 @@ test("incompatible trees hide rooting controls in menus and the editor", async (
   await expect(page.getByRole("button", { name: "Reset rooting", exact: true })).toHaveCount(0);
   await expect(page.getByText("Rerooting is unavailable for dendrograms.", { exact: true })).toHaveCount(0);
   const result = await page.evaluate(() => {
-    const before = JSON.stringify(chart.project());
+    const before = JSON.stringify(chart.exportProject());
     try { chart.patch([{ type: "tree.reroot", nodeId: chart.data().tree.nodes.find((node) => node.uid !== chart.data().tree.root).uid }]); }
     catch {}
-    return JSON.stringify(chart.project()) === before;
+    return JSON.stringify(chart.exportProject()) === before;
   });
   expect(result).toBe(true);
   await page.keyboard.press("Escape");
@@ -306,7 +306,7 @@ test("invalid replacements preserve the mounted plot, configuration and history"
     chart.trimLoci(["locus-a"]);
     chart.locusSelection(["locus-b"]);
     const host = document.querySelector("#plot"), datum = d3.select(host).datum();
-    const before = JSON.stringify(chart.project()), figure = chart.exportSvg(), events = [];
+    const before = JSON.stringify(chart.exportProject()), figure = chart.exportSvg(), events = [];
     const stop = chart.on("change", (event) => events.push(event.type));
     let rejected = 0;
     const failures = [];
@@ -316,17 +316,17 @@ test("invalid replacements preserve the mounted plot, configuration and history"
       (data) => { data.groups[0].genes.push(data.groups[1].genes[0]); },
     ];
     for (const mutate of invalid) for (const project of [false, true]) {
-      const candidate = chart.project(); mutate(candidate.data);
+      const candidate = chart.exportProject(); mutate(candidate.data);
       candidate.config.cluster.nameFontSize = 30;
-      try { project ? chart.project(candidate) : chart.data(candidate.data); }
+      try { project ? chart.loadProject(candidate) : chart.data(candidate.data); }
       catch { rejected++; }
-      if (JSON.stringify(chart.project()) !== before || chart.exportSvg() !== figure ||
+      if (JSON.stringify(chart.exportProject()) !== before || chart.exportSvg() !== figure ||
           d3.select(host).datum() !== datum || !chart.canUndo() || chart.canRedo() ||
           JSON.stringify(chart.locusSelection()) !== '["locus-b"]') failures.push({ project });
     }
     stop();
     chart.undo(); const undone = chart.state().loci.length === 0;
-    chart.redo(); const replayed = JSON.stringify(chart.project()) === before;
+    chart.redo(); const replayed = JSON.stringify(chart.exportProject()) === before;
     chart.patch([{ type: "genes.update", ids: ["a0"], changes: { label: "Still editable" } }]);
     return { rejected, failures, events, undone, replayed, editable: chart.data().clusters[0].loci[0].genes[0].label };
   });
@@ -335,12 +335,12 @@ test("invalid replacements preserve the mounted plot, configuration and history"
 
 test("projects retain dangling links and memberships after deleting a gene", async ({ page }) => {
   const result = await page.evaluate(() => {
-    const data = structuredClone(chart.data());
+    const data = chart.exportProject().data;
     data.links = [{ uid: "ab", query: { uid: "a0" }, target: { uid: "b0" }, identity: 0.9 }];
     chart.data(data);
     chart.patch([{ type: "genes.delete", ids: ["a0"] }]);
-    const before = chart.exportSvg(), project = JSON.parse(JSON.stringify(chart.project()));
-    chart.project(project);
+    const before = chart.exportSvg(), project = JSON.parse(JSON.stringify(chart.exportProject()));
+    chart.loadProject(project);
     return { unchanged: before === chart.exportSvg(), links: chart.data().links,
       members: chart.data().groups[0].genes, deleted: !chart.data().clusters[0].loci[0].genes.some(({ uid }) => uid === "a0") };
   });
@@ -353,7 +353,7 @@ test("projects retain dangling links and memberships after deleting a gene", asy
 test("rejected field edits preserve history and valid nullable fields round trip", async ({ page }) => {
   const result = await page.evaluate(() => {
     chart.trimLoci(["locus-a"]);
-    const before = JSON.stringify(chart.project()), events = [];
+    const before = JSON.stringify(chart.exportProject()), events = [];
     const stop = chart.on("change", (event) => events.push(event.type));
     let rejected = 0;
     for (const op of [
@@ -365,36 +365,36 @@ test("rejected field edits preserve history and valid nullable fields round trip
       try { chart.patch([{ type: "genes.update", ids: ["a0"], changes: { label: "Must not change" } }, op]); }
       catch { rejected++; }
     }
-    const unchanged = JSON.stringify(chart.project()) === before; stop();
+    const unchanged = JSON.stringify(chart.exportProject()) === before; stop();
     chart.patch([{ type: "groups.create", group: { uid: "new", label: null, colour: null, hidden: false } }]);
-    const created = JSON.stringify(chart.project()); chart.undo();
-    const undone = JSON.stringify(chart.project()) === before; chart.redo();
-    const redone = JSON.stringify(chart.project()) === created;
-    chart.project(JSON.parse(created));
-    return { rejected, events, unchanged, undone, redone, reloaded: JSON.stringify(chart.project()) === created };
+    const created = JSON.stringify(chart.exportProject()); chart.undo();
+    const undone = JSON.stringify(chart.exportProject()) === before; chart.redo();
+    const redone = JSON.stringify(chart.exportProject()) === created;
+    chart.loadProject(JSON.parse(created));
+    return { rejected, events, unchanged, undone, redone, reloaded: JSON.stringify(chart.exportProject()) === created };
   });
   expect(result).toEqual({ rejected: 4, events: [], unchanged: true, undone: true, redone: true, reloaded: true });
 });
 
 test("group undo restores automatic grouping with retained deleted members", async ({ page }) => {
   const result = await page.evaluate(() => {
-    const data = structuredClone(chart.data()); data.config.updateGroups = true;
+    const data = chart.exportProject().data; data.config.updateGroups = true;
     data.links = [{ uid: "ab", query: { uid: "a0" }, target: { uid: "b0" }, identity: 0.9 }];
     chart.data(data); chart.patch([{ type: "genes.delete", ids: ["a0"] }]);
-    const before = JSON.stringify(chart.project());
+    const before = JSON.stringify(chart.exportProject());
     chart.patch([{ type: "groups.merge", targetId: 1, sourceIds: [0] }]);
-    const after = JSON.stringify(chart.project()), manual = chart.data().config.updateGroups === false;
-    chart.undo(); const restored = JSON.stringify(chart.project()) === before;
+    const after = JSON.stringify(chart.exportProject()), manual = chart.data().config.updateGroups === false;
+    chart.undo(); const restored = JSON.stringify(chart.exportProject()) === before;
     const automatic = chart.data().config.updateGroups;
     chart.redo();
-    return { manual, restored, automatic, redone: JSON.stringify(chart.project()) === after };
+    return { manual, restored, automatic, redone: JSON.stringify(chart.exportProject()) === after };
   });
   expect(result).toEqual({ manual: true, restored: true, automatic: true, redone: true });
 });
 
 test("plot selection and batch actions resolve numeric IDs consistently", async ({ page }) => {
   const result = await page.evaluate(() => {
-    const data = structuredClone(chart.data());
+    const data = chart.exportProject().data;
     data.clusters.forEach((cluster, index) => { cluster.loci[0].uid = index; });
     chart.data(data);
     chart.locusSelection(["0", "1", "missing"]);
@@ -422,7 +422,7 @@ test("gene identities survive delimiter collisions and project round trips", asy
     ] }], links: [], groups: [] });
     chart.flipLoci(["a:b", "numeric"]);
     const snapshot = chart.state();
-    const project = chart.project(); chart.project(JSON.parse(JSON.stringify(project)));
+    const project = chart.exportProject(); chart.loadProject(JSON.parse(JSON.stringify(project)));
     return { version: snapshot.version, genes: snapshot.genes, restored: chart.state() };
   });
   expect(result.version).toBe(2);
@@ -437,10 +437,10 @@ test("project replacement cancels a deferred cluster commit", async ({ page }) =
   const second = await page.locator("g.clusterInfo").nth(1).boundingBox();
   const saved = await page.evaluate(() => {
     chart.config({ plot: { renderer: "canvas", transitionDuration: 0 } }); chart.clearHistory();
-    const saved = chart.project();
+    const saved = chart.exportProject();
     document.querySelector("canvas.clusterMapCanvas").addEventListener("pointerup", () => {
       window.dragWasCommitted = chart.canUndo();
-      chart.project(saved);
+      chart.loadProject(saved);
     }, { once: true });
     return saved;
   });
@@ -503,7 +503,7 @@ test("SVG tree edits, previews and history leave biological DOM untouched", asyn
 
 test("mixed annotation selections preserve panel scales and reject invalid batch edits atomically", async ({ page }) => {
   await page.evaluate(() => {
-    const data = structuredClone(chart.data());
+    const data = chart.exportProject().data;
     const matrix = { title: "", columns: ["Value"], values: { a: [1], b: [2], c: [3] }, showKey: false };
     data.annotationPanels = [
       { ...matrix, uid: "heat-one", type: "heatmap", scale: { domain: [-2, 2], colours: ["#ffffff", "#ff0000"] } },
@@ -539,10 +539,10 @@ test("mixed annotation selections preserve panel scales and reject invalid batch
   await menu.getByLabel("Palette", { exact: true }).first().selectOption("Viridis");
   expect(await page.evaluate(() => chart.data().annotationPanels.slice(0, 2).map((panel) => panel.scale.domain))).toEqual([[-2, 2], [0, 10]]);
   await page.evaluate(() => chart.undo());
-  const before = await page.evaluate(() => chart.project());
+  const before = await page.evaluate(() => chart.exportProject());
   await menu.getByLabel("Minimum", { exact: true }).fill("3");
   await expect(menu.getByRole("alert")).toContainText("min < max");
-  expect(await page.evaluate(() => chart.project())).toEqual(before);
+  expect(await page.evaluate(() => chart.exportProject())).toEqual(before);
   await page.evaluate(() => chart.patch([{ type: "annotationPanels.delete", ids: ["bar"] }]));
   await expect(menu.getByRole("checkbox", { name: "Select annotation panel bar", exact: true })).toHaveCount(0);
   await page.evaluate(() => chart.undo());
@@ -567,11 +567,11 @@ test("mixed annotation selections preserve panel scales and reject invalid batch
 // This checks project data and SVG export, not the active renderer.
 test("group history retains deleted gene memberships through edits and reload", async ({ page }) => {
   const result = await page.evaluate(() => {
-    const data = structuredClone(chart.data()); data.groups[0].metadata = { note: "Original group" };
+    const data = chart.exportProject().data; data.groups[0].metadata = { note: "Original group" };
     chart.data(data);
-    const original = JSON.stringify(chart.project());
+    const original = JSON.stringify(chart.exportProject());
     chart.patch([{ type: "genes.delete", ids: ["a0"] }]);
-    const deleted = JSON.stringify(chart.project()), figure = chart.exportSvg(), checks = [];
+    const deleted = JSON.stringify(chart.exportProject()), figure = chart.exportSvg(), checks = [];
     for (const operation of [
       { type: "groups.delete", ids: [0] },
       { type: "groups.merge", targetId: 1, sourceIds: [0] },
@@ -585,16 +585,16 @@ test("group history retains deleted gene memberships through edits and reload", 
       ],
     ]) {
       const operations = Array.isArray(operation) ? operation : [operation];
-      chart.patch(operations); const edited = JSON.stringify(chart.project());
-      chart.undo(); const undo = JSON.stringify(chart.project()) === deleted && chart.exportSvg() === figure;
-      chart.redo(); const redo = JSON.stringify(chart.project()) === edited;
+      chart.patch(operations); const edited = JSON.stringify(chart.exportProject());
+      chart.undo(); const undo = JSON.stringify(chart.exportProject()) === deleted && chart.exportSvg() === figure;
+      chart.redo(); const redo = JSON.stringify(chart.exportProject()) === edited;
       chart.undo(); checks.push({ type: operations.map(({ type }) => type).join(", "), undo, redo });
     }
-    chart.undo(); const geneUndo = JSON.stringify(chart.project()) === original && !chart.canUndo();
-    chart.redo(); const geneRedo = JSON.stringify(chart.project()) === deleted;
-    chart.project(JSON.parse(deleted));
+    chart.undo(); const geneUndo = JSON.stringify(chart.exportProject()) === original && !chart.canUndo();
+    chart.redo(); const geneRedo = JSON.stringify(chart.exportProject()) === deleted;
+    chart.loadProject(JSON.parse(deleted));
     chart.patch([{ type: "groups.delete", ids: [0] }]); chart.undo();
-    return { checks, geneUndo, geneRedo, reloaded: JSON.stringify(chart.project()) === deleted,
+    return { checks, geneUndo, geneRedo, reloaded: JSON.stringify(chart.exportProject()) === deleted,
       group: chart.data().groups[0] };
   });
   for (const check of result.checks) { expect(check.undo, check.type).toBe(true); expect(check.redo, check.type).toBe(true); }
@@ -643,7 +643,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     }
     expect(await page.evaluate(() => legendClicks)).toEqual([0, 0, 0]);
     await control.selectOption("arrow");
-    await page.evaluate(() => chart.project(JSON.parse(JSON.stringify(chart.project()))));
+    await page.evaluate(() => chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject()))));
     await expect(control).toHaveValue("arrow");
     expect(await symbols()).toEqual(Array(3).fill({ tag: "polygon", points: 14 }));
     const legend = page.locator('clinker-appearance-panel').locator('fieldset[data-appearance-section="legend"]');
@@ -660,7 +660,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
         scale: chart.config().legend.symbolScale, fontSize: chart.config().legend.fontSize };
     })).toEqual({ styles: Array(3).fill(["#112233", "2", "round"]), scale: 1.5, fontSize: 14 });
     await page.evaluate(() => chart.undo()); await expect(scale).toHaveValue("1");
-    await page.evaluate(() => { chart.redo(); chart.project(JSON.parse(JSON.stringify(chart.project()))); });
+    await page.evaluate(() => { chart.redo(); chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject()))); });
     await expect(scale).toHaveValue("1.5");
     await expect(legend.getByLabel("Legend symbol border width", { exact: true })).toHaveValue("2");
     await expect(legend.getByLabel("Legend symbol border colour", { exact: true })).toHaveValue("#112233");
@@ -668,7 +668,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
 
   test(`${renderer}: annotation panels support shared batch edits, mixed values and atomic history`, async ({ page }) => {
     await page.evaluate(() => {
-      const data = structuredClone(chart.data());
+      const data = chart.exportProject().data;
       data.annotationPanels = ["one", "two", "three"].map((uid, i) => ({ uid, type: "bar", title: `Panel ${uid}`,
         columns: ["Value"], values: { a: [1], b: [2], c: [3] }, scale: { domain: [0, i + 4] },
         showKey: false, colour: ["#ff0000", "#0000ff", "#00ff00"][i], showYAxisLine: i === 0 }));
@@ -740,7 +740,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
 
   test(`${renderer}: annotation y-axis controls persist through history and export`, async ({ page }) => {
     await page.evaluate(() => {
-      const data = structuredClone(chart.data());
+      const data = chart.exportProject().data;
       data.annotationPanels = [{ uid: "axis-demo", type: "bar", title: "Axis demo", columns: ["Value"],
         values: { a: [1], b: [2], c: [3] }, scale: { domain: [0, 4] }, showKey: false }];
       chart.config({ annotations: { enabled: true } }); chart.data(data);
@@ -769,11 +769,11 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(await marks()).toEqual({ axes: 1, grids: 0, behind: true });
     await page.evaluate(() => chart.undo());
     expect(await marks()).toEqual({ axes: 0, grids: 0, behind: true });
-    await page.evaluate(() => { chart.redo(); chart.redo(); chart.project(JSON.parse(JSON.stringify(chart.project()))); });
+    await page.evaluate(() => { chart.redo(); chart.redo(); chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject()))); });
     expect(await marks()).toEqual({ axes: 1, grids: 5, behind: true });
     expect(await page.evaluate(() => chart.data().annotationPanels[0])).toMatchObject({ showYAxisLine: true, showXGridLines: true, showKey: false });
     expect(await page.evaluate(() => {
-      const data = structuredClone(chart.data()); data.annotationPanels[0].showKey = true; chart.data(data);
+      const data = chart.exportProject().data; data.annotationPanels[0].showKey = true; chart.data(data);
       const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
       const axis = svg.querySelector(".annotation-y-axis");
       const keys = [...svg.querySelectorAll(".annotationKey rect")];
@@ -794,7 +794,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     })).toEqual({ ticks: ["0", "2", "4"], grids: 3, step: 2 });
     await page.evaluate(() => chart.undo());
     await expect(spacing).toHaveValue("");
-    await page.evaluate(() => { chart.redo(); chart.project(JSON.parse(JSON.stringify(chart.project()))); });
+    await page.evaluate(() => { chart.redo(); chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject()))); });
     await expect(spacing).toHaveValue("2");
     await spacing.fill("");
     expect(await page.evaluate(() => chart.data().annotationPanels[0].tickStep)).toBeNull();
@@ -812,7 +812,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.patch([{ type: "tree.reroot", nodeId: "aspergillus-pair-2" }]);
       const rooted = labels(), terminal = chart.data().tree.nodes.find((node) => !node.children && node.support);
       chart.undo(); const undone = labels(); chart.redo(); const redone = labels();
-      chart.project(JSON.parse(JSON.stringify(chart.project())));
+      chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject())));
       const loaded = labels(), retained = chart.data().tree.nodes.find((node) => node.uid === terminal.uid).support.value;
       chart.patch([{ type: "tree.reroot.reset" }]);
       return { original, rooted, undone, redone, loaded, retained, terminal: terminal.support.value, reset: labels() };
@@ -842,7 +842,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(await page.evaluate(() => JSON.stringify(chart.data().tree) === originalTree)).toBe(true);
     await page.evaluate(() => chart.undo()); await expect(toggle).not.toBeChecked();
     expect(await page.evaluate(() => branchCount())).toBe(before);
-    await page.evaluate(() => { chart.redo(); chart.project(JSON.parse(JSON.stringify(chart.project()))); });
+    await page.evaluate(() => { chart.redo(); chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject()))); });
     await expect(toggle).toBeChecked();
     expect(await page.evaluate(() => branchCount())).toBe(before + 1);
     await page.evaluate(() => { chart.patch([{ type: "tree.reroot", nodeId: "pair" }]); });
@@ -856,20 +856,20 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const result = await page.evaluate(({ renderer, nodeId }) => {
         if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
         chart.config({ plot: { renderer } }); chart.clearHistory();
-        const original = chart.project(), originalSvg = chart.exportSvg();
+        const original = chart.exportProject(), originalSvg = chart.exportSvg();
         chart.patch([{ type: "tree.reroot", nodeId }]);
-        const rooted = chart.project(), svg = chart.exportSvg();
+        const rooted = chart.exportProject(), svg = chart.exportSvg();
         const nodes = new Map(rooted.data.tree.nodes.map((node) => [node.uid, node]));
         const order = (uid) => nodes.get(uid).children?.flatMap(order) || [nodes.get(uid).cluster];
         const matchesOrder = JSON.stringify(order(rooted.data.tree.root)) === JSON.stringify(chart.state().clusterOrder);
-        chart.undo(); const undone = JSON.stringify(chart.project()) === JSON.stringify(original) && chart.exportSvg() === originalSvg;
-        chart.redo(); const redone = JSON.stringify(chart.project()) === JSON.stringify(rooted) && chart.exportSvg() === svg;
-        chart.project(JSON.parse(JSON.stringify(rooted)));
+        chart.undo(); const undone = JSON.stringify(chart.exportProject()) === JSON.stringify(original) && chart.exportSvg() === originalSvg;
+        chart.redo(); const redone = JSON.stringify(chart.exportProject()) === JSON.stringify(rooted) && chart.exportSvg() === svg;
+        chart.loadProject(JSON.parse(JSON.stringify(rooted)));
         const loaded = chart.exportSvg() === svg;
         chart.patch([{ type: "tree.reroot", nodeId: "leaf-c" }]);
         const count = chart.data().tree.nodes.length;
         chart.patch([{ type: "tree.reroot.reset" }]);
-        const reset = chart.project(); chart.undo(); const resetUndo = Boolean(chart.data().tree.rooting);
+        const reset = chart.exportProject(); chart.undo(); const resetUndo = Boolean(chart.data().tree.rooting);
         chart.redo();
         return { rooted: rooted.data.tree.root !== original.data.tree.root, matchesOrder, undone, redone, loaded,
           count, originalCount: original.data.tree.nodes.length, resetTree: reset.data.tree, originalTree: original.data.tree,
@@ -910,9 +910,9 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
   test(`${renderer}: unknown strands survive flips, scaling, history and projects`, async ({ page }) => {
     const result = await page.evaluate((renderer) => {
       if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
-      const data = structuredClone(chart.data()); data.clusters[0].loci[0].genes[1].strand = 0;
+      const data = chart.exportProject().data; data.clusters[0].loci[0].genes[1].strand = 0;
       data.clusters[0].loci[0].genes[1].bio.strand = 0;
-      chart.project({ ...chart.project(), data, state: null }); chart.config({ plot: { renderer } }); chart.clearHistory();
+      chart.loadProject({ ...chart.exportProject(), data, state: null }); chart.config({ plot: { renderer } }); chart.clearHistory();
       const strands = () => {
         const genes = new Map(chart.state().genes);
         return chart.data().clusters[0].loci[0].genes.map((gene) => (genes.get(gene.uid) || gene.bio).strand);
@@ -923,7 +923,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const scaled = strands();
       chart.flipLoci(["locus-a"]); const twice = strands(), restoredFigure = original === chart.exportSvg();
       chart.undo(); const undone = strands(); chart.redo(); const redone = strands();
-      chart.project(JSON.parse(JSON.stringify(chart.project())));
+      chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject())));
       return { flipped, scaled, twice, restoredFigure, undone, redone, loaded: strands() };
     }, renderer);
     expect(result).toEqual({ flipped: [-1, 0, -1], scaled: [-1, 0, -1], twice: [1, 0, 1],
@@ -936,13 +936,13 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
         if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
         chart.config({ plot: { renderer, scaleGenes } });
         chart.flipLoci(["locus-a"]); chart.trimLoci(["locus-a"]);
-        const before = JSON.stringify(chart.project());
+        const before = JSON.stringify(chart.exportProject());
         chart.patch([{ type: "genes.delete", ids: ["a2"] }]);
-        const deleted = JSON.stringify(chart.project());
+        const deleted = JSON.stringify(chart.exportProject());
         const trim = new Map(chart.state().loci).get("locus-a");
-        chart.undo(); const undone = JSON.stringify(chart.project()) === before;
-        chart.redo(); const redone = JSON.stringify(chart.project()) === deleted;
-        const figure = chart.exportSvg(); chart.project(JSON.parse(deleted));
+        chart.undo(); const undone = JSON.stringify(chart.exportProject()) === before;
+        chart.redo(); const redone = JSON.stringify(chart.exportProject()) === deleted;
+        const figure = chart.exportSvg(); chart.loadProject(JSON.parse(deleted));
         const reloaded = chart.exportSvg() === figure;
         chart.patch([{ type: "genes.delete", ids: ["a0", "a1"] }]);
         const empty = new Map(chart.state().loci).get("locus-a");
@@ -970,7 +970,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.config({ plot: { scaleGenes: false } }); const packed = widths();
       chart.config({ plot: { scaleGenes: true } }); const scaled = widths();
       chart.undo(); const undone = widths(); chart.redo(); const redone = widths();
-      chart.project(JSON.parse(JSON.stringify(chart.project())));
+      chart.loadProject(JSON.parse(JSON.stringify(chart.exportProject())));
       return { original, packed, scaled, undone, redone, loaded: widths(), trims, loadedTrims: chart.state().loci,
         excluded: chart.state().excludedClusters, sourceUnchanged: JSON.stringify(chart.data()) === source };
     }, renderer);
@@ -999,13 +999,13 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
         const locus = loci.get("locus-a");
         locus.trimLeft = "a1"; locus.start = genes.get("a1").start;
         chart.state(snapshot);
-        const beforeTrim = JSON.stringify(chart.project());
+        const beforeTrim = JSON.stringify(chart.exportProject());
         chart.trimLoci(["locus-a", "locus-b"]);
-        const trimmed = JSON.stringify(chart.project());
+        const trimmed = JSON.stringify(chart.exportProject());
         const keptTrim = new Map(chart.state().loci).get("locus-a").trimLeft === "a1";
-        chart.undo(); const trimUndo = JSON.stringify(chart.project()) === beforeTrim;
-        chart.redo(); const trimRedo = JSON.stringify(chart.project()) === trimmed;
-        const project = chart.project(); chart.project(project);
+        chart.undo(); const trimUndo = JSON.stringify(chart.exportProject()) === beforeTrim;
+        chart.redo(); const trimRedo = JSON.stringify(chart.exportProject()) === trimmed;
+        const project = chart.exportProject(); chart.loadProject(project);
         return { sourceAfterFlip, undone, redone, restoredGene, keptTrim, trimUndo, trimRedo,
           sourceAfterReload: JSON.stringify(chart.data()) === source, exportedOrder };
       }, { renderer, scaleGenes });
@@ -1028,7 +1028,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
           [gene.id, gene.querySelector("polygon.genePolygon").getAttribute("points")]).sort(([a], [b]) => a.localeCompare(b));
         return JSON.stringify({ state: chart.state(), genes });
       };
-      const saved = chart.project(), original = figure();
+      const saved = chart.exportProject(), original = figure();
       const startFlip = () => {
         const surface = renderer === "svg" ? document.querySelector("g.locus") : document.querySelector("canvas.clusterMapCanvas");
         surface.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: point.x, clientY: point.y }));
@@ -1070,12 +1070,12 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
         const stateReplacement = reordered && flipOrder?.join() === "leaf-a,leaf-b" && figure() === original;
         chart.clearHistory();
         startFlip(); await settle();
-        chart.project(saved); await settle();
+        chart.loadProject(saved); await settle();
         const reload = { restored: figure() === original, undo: chart.canUndo(), redo: chart.canRedo() };
         startFlip(); await settle();
         chart.data({ clusters: [], links: [], groups: [] }); await settle();
         const dataReplacement = { clusters: chart.data().clusters.length, loci: chart.state().loci.length, undo: chart.canUndo() };
-        chart.project(saved);
+        chart.loadProject(saved);
         startFlip(); await settle();
         chart.destroy(); await settle();
         return { flippedExport: exported !== original, canUndoExport, exportUndo, highlightUndo, rotationUndo, undoDuring, switchUndo, stateReplacement, reload, dataReplacement,
@@ -1108,7 +1108,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(await inspect()).toEqual({ triangles: 1, branches: 2, clusters: 3 });
     await page.evaluate(() => chart.undo());
     expect((await inspect()).triangles).toBe(0);
-    await page.evaluate(() => { chart.redo(); chart.project(chart.project()); });
+    await page.evaluate(() => { chart.redo(); chart.loadProject(chart.exportProject()); });
     expect(await inspect()).toEqual({ triangles: 1, branches: 2, clusters: 3 });
     const target = await page.evaluate(() => {
       const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
@@ -1134,7 +1134,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
 
 test("project notifications expose final state and listener errors preserve undo/redo", async ({ page }) => {
   const result = await page.evaluate(() => {
-    const saved = chart.project();
+    const saved = chart.exportProject();
     chart.patch([{ type: "clusters.update", ids: ["a"], changes: { name: "Other" } }]);
     chart.config({ cluster: { nameFontSize: 18 } });
     const states = [];
@@ -1144,7 +1144,7 @@ test("project notifications expose final state and listener errors preserve undo
         state: chart.state(), undo: chart.canUndo(), redo: chart.canRedo(),
       });
     });
-    chart.project(saved); unsubscribe();
+    chart.loadProject(saved); unsubscribe();
     const errors = [], previous = window.reportError;
     window.reportError = (error) => errors.push(error.message);
     const notifications = [];
@@ -1173,11 +1173,11 @@ test("patch, config, state and batch commits expose final rendering and history 
     try {
       for (const kind of ["patch", "config", "state", "batch"]) {
         chart.clearHistory();
-        const before = JSON.stringify(chart.project()), beforeSvg = chart.exportSvg(), events = [], observed = [];
+        const before = JSON.stringify(chart.exportProject()), beforeSvg = chart.exportSvg(), events = [], observed = [];
         const stop = chart.on("change", (event) => {
           if (!["data.apply", "config.change", "state.replace", "loci.trim", "history.change"].includes(event.type)) return;
           events.push({ type: event.type, undo: chart.canUndo(), redo: chart.canRedo() });
-          observed.push({ project: JSON.stringify(chart.project()), svg: chart.exportSvg() });
+          observed.push({ project: JSON.stringify(chart.exportProject()), svg: chart.exportSvg() });
           if (event.type !== "history.change") throw new Error("Consumer failed");
         });
         if (kind === "patch") chart.patch([{ type: "clusters.update", ids: ["a"], changes: { name: "Committed name" } }]);
@@ -1185,9 +1185,9 @@ test("patch, config, state and batch commits expose final rendering and history 
         else if (kind === "state") {
           const state = chart.state(); state.camera.x += 17; chart.state(state);
         } else chart.trimLoci(["locus-a", "locus-b"]);
-        const after = JSON.stringify(chart.project()), afterSvg = chart.exportSvg();
-        chart.undo(); const restored = JSON.stringify(chart.project()) === before;
-        chart.redo(); const replayed = JSON.stringify(chart.project()) === after;
+        const after = JSON.stringify(chart.exportProject()), afterSvg = chart.exportSvg();
+        chart.undo(); const restored = JSON.stringify(chart.exportProject()) === before;
+        chart.redo(); const replayed = JSON.stringify(chart.exportProject()) === after;
         stop(); results.push({ kind, events, restored, replayed, finalRendering: JSON.stringify(observed) === JSON.stringify([
           { project: after, svg: afterSvg }, { project: after, svg: afterSvg },
           { project: before, svg: beforeSvg }, { project: before, svg: beforeSvg },

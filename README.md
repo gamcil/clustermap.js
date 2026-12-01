@@ -418,9 +418,9 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `state(snapshot)` / `state()` | Restore / read JSON-safe layout and camera state. |
 | `camera({x, y, k})` / `camera()` | Set / read the camera without rebuilding the scene or changing history. Requires finite coordinates and a positive scale. |
 | `fitFigure({padding, minimumReadableScale})` | Frame the figure without rebuilding the scene or changing history. Padding defaults to 20 world units; the minimum readable scale defaults to 1 for raster renderers and 0 for SVG. Set it to 0 to fit the entire figure when zoom limits permit. |
-| `project(project)` / `project()` | Restore / export an independently owned `{format, version, data, config, state}` snapshot. Loading clears history; callbacks are omitted from JSON. |
-| `exportProjectBlob({extensions})` | Synchronously serialize a project to a JSON Blob without cloning the complete chart data. Optional top-level extension fields are included. |
-| `exportCompactProjectBlob({base})` / `loadCompactProject(snapshot, {base})` | Save / restore a compact figure using an unedited shared link table supplied by the host. |
+| `loadProject(snapshot, {base, container})` | Restore a project, optionally using a host-owned link base; provide a container element to mount directly. Loading clears history. |
+| `exportProject({base, extensions})` | Return an independently owned project snapshot; supply the original base when links are stored separately. |
+| `exportProjectBlob({base, extensions})` | Serialize the same project format to an independent JSON Blob without cloning the complete chart data. |
 | `patch(operations)` | Validate and apply an atomic batch of edits as one undo step. |
 | `undo()` / `redo()` | Reverse / reapply edits, settings and completed plot manipulations. |
 | `canUndo()` / `canRedo()` | Read history availability. |
@@ -487,7 +487,7 @@ fields take precedence. Values must be JSON-like plain objects, arrays, and
 primitives; circular references, accessors, and class instances are rejected.
 The caller must not mutate supplied values or the chart during serialization.
 The Blob avoids a full figure clone, but its output and the host's own data
-still require memory. `project()` retains its independent-object semantics.
+still require memory. `exportProject()` retains its independent-object semantics.
 For example, a host can include its own JSON-like analysis and tree metadata:
 
 ```js
@@ -553,9 +553,9 @@ allocate them. Ownership transfer also transfers all span-column buffers.
 
 For both input forms, `data().links` and `visibleData().links` are read-only,
 lazy array views: indexing, iteration and array methods work, but operations
-such as `map`, `filter`, JSON serialization or `chart.project()` can still
+such as `map`, `filter`, JSON serialization or `chart.exportProject()` can still
 materialize many records. The views cannot be passed to `structuredClone`;
-use `chart.project()` for an owned object snapshot or `exportProjectBlob()`
+use `chart.exportProject()` for an owned object snapshot or `exportProjectBlob()`
 to serialize without expanding the full link table at once. Existing projects
 remain object-array based when reopened. The data editor pages link sets larger
 than 1,000 records; its search and sort cover all links, and select-all applies
@@ -566,10 +566,10 @@ it twice. Keep the original unedited `CompactLinkStore` as `base`, and save the
 figure separately:
 
 ```js
-const figureBlob = chart.exportCompactProjectBlob({ base });
+const figureBlob = chart.exportProjectBlob({ base });
 // Store the Blob alongside the host's canonical link table.
 const figure = JSON.parse(await figureBlob.text());
-chart.loadCompactProject(figure, { base });
+chart.loadProject(figure, { base });
 ```
 
 The figure contains chart data, appearance, state, and sparse link edits and
@@ -579,8 +579,10 @@ deterministic checksum catches an accidentally mismatched base; it is not a
 cryptographic integrity check. Loading validates the figure and clears history.
 Saved groups are restored as committed; subsequent link or gene edits still
 refresh them when automatic grouping is enabled.
-This figure format is separate from the host's project format. Ordinary project
-snapshots also restore their saved groups without recomputing them on load.
+The host can embed this figure snapshot in its own project file. All project
+snapshots restore their saved groups without recomputing them on load. To mount
+and restore in one step, pass a DOM element as `container` to `loadProject`;
+otherwise it restores the already mounted chart.
 
 Treat the objects returned by `data()` and `visibleData()` as read-only. Direct
 mutation is unsupported: it bypasses validation, history, and cache invalidation.

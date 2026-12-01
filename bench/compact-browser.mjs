@@ -35,9 +35,9 @@ try {
     const [editMs] = measure(() => chart.patch([{ type: "links.update", ids: ["link-0"], changes: { hidden: true, label: "saved" } }]));
     const [deleteMs] = measure(() => chart.patch([{ type: "links.delete", ids: ["link-1"] }]));
     const [reorderMs] = measure(() => chart.state({ ...chart.state(), clusterOrder: clusters.map((cluster) => cluster.uid).reverse() }));
-    const [saveMs, blob] = measure(() => chart.exportCompactProjectBlob({ base }));
+    const [saveMs, blob] = measure(() => chart.exportProjectBlob({ base }));
     const snapshot = JSON.parse(await blob.text());
-    const [loadMs] = measure(() => chart.loadCompactProject(snapshot, { base }));
+    const [loadMs] = measure(() => chart.loadProject(snapshot, { base }));
     const savedLink = chart.data().links.find((link) => link.uid === "link-0");
     const statusDeadline = performance.now() + 10000;
     while (chart.rendererStatus()?.state === "initializing" && performance.now() < statusDeadline) {

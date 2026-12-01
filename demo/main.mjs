@@ -96,12 +96,12 @@ source.then((loaded) => {
   if (params.has("editor")) document.querySelector("#btn-editor").click();
   document.querySelector("#btn-save-svg").addEventListener("click", () => download(new Blob([chart.exportSvg()], { type: "image/svg+xml" }), "clinker.svg"));
   document.querySelector("#btn-export-data").addEventListener("click", () => download(new Blob([`${JSON.stringify(chart.data(), null, 2)}\n`], { type: "application/json" }), "clinker-data.json"));
-  document.querySelector("#btn-export-project").addEventListener("click", () => download(new Blob([`${JSON.stringify(chart.project(), null, 2)}\n`], { type: "application/json" }), "clinker-project.json"));
+  document.querySelector("#btn-export-project").addEventListener("click", () => download(new Blob([`${JSON.stringify(chart.exportProject(), null, 2)}\n`], { type: "application/json" }), "clinker-project.json"));
   loadFile(document.querySelector("#btn-import-data"), document.querySelector("#data-import-file"), validateData, (value) => chart.data(value), "data");
   loadFile(document.querySelector("#btn-import-project"), document.querySelector("#project-import-file"), (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("the file must contain a project object");
     if (value.format !== "clinker-project" || value.version !== 1) throw new Error("unsupported project format");
     if (!value.config || typeof value.config !== "object" || Array.isArray(value.config)) throw new Error("the project needs appearance settings");
     validateData(value.data);
-  }, (value) => chart.project(value), "project");
+  }, (value) => chart.loadProject(value), "project");
 });

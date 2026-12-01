@@ -116,7 +116,7 @@ test("tree replacement preserves biological data, validates atomically and clear
     let rejected = false;
     try { chart.tree({ root: "missing", nodes: [] }); } catch (error) { rejected = error instanceof TypeError; }
     return { removed, returned, retainedOrder, restoredOrder, order, preserved, rejected,
-      node: chart.tree().nodes[0].uid, history: chart.canUndo(), hasTree: Boolean(chart.project().data.tree) };
+      node: chart.tree().nodes[0].uid, history: chart.canUndo(), hasTree: Boolean(chart.exportProject().data.tree) };
   });
   expect(result.removed).toBe(true);
   expect(result.returned).toBe(true);
@@ -173,7 +173,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.undo(); const undo = paths();
       chart.remove({ clusters: ["b"] }); const excluded = paths();
       chart.undo(); const returned = paths();
-      const snapshot = JSON.parse(await chart.exportProjectBlob().text()); chart.project(snapshot); const loaded = paths();
+      const snapshot = JSON.parse(await chart.exportProjectBlob().text()); chart.loadProject(snapshot); const loaded = paths();
       const loadedLink = chart.data().links[0];
       chart.trimLoci(["l-a"]); const trimmed = paths(); chart.undo(); const untrimmed = paths();
       chart.config({ plot: { scaleGenes: false } }); const packed = paths();
@@ -217,8 +217,8 @@ test("compact span links preserve edits and the shared base through figure save 
     const initial = count();
     chart.patch([{ type: "links.update", ids: ["link-1"], changes: { label: "alignment" } }]);
     chart.patch([{ type: "links.delete", ids: ["link-0"] }]);
-    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
-    chart.loadCompactProject(snapshot, { base });
+    const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
+    chart.loadProject(snapshot, { base });
     const loaded = { count: count(), link: chart.data().links[0], baseSize: base.size };
     chart.remove({ clusters: ["b"] }); const excluded = count();
     chart.undo(); const restored = count();
@@ -249,7 +249,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
     d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
     const readBase = chart.data().links === base;
     let unsupportedProject = false;
-    try { chart.project(); } catch (error) { unsupportedProject = /exportCompactProjectBlob/.test(error.message); }
+    try { chart.exportProject(); } catch (error) { unsupportedProject = /original link base/.test(error.message); }
     const count = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
       .filter((path) => path.getAttribute("d")).length;
     const initial = count();
@@ -257,11 +257,14 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
     chart.patch([{ type: "links.update", ids: [uid], changes: { label: "edited" } }]);
     chart.patch([{ type: "links.delete", ids: [uid] }]);
     const deleted = count(); chart.undo(); const restored = count();
-    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
-    chart.loadCompactProject(snapshot, { base });
+    const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
+    const objectSnapshot = chart.exportProject({ base });
+    chart.loadProject(snapshot, { base });
     const reopened = count();
     chart.destroy(); host.remove();
-    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, unsupportedProject };
+    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, unsupportedProject,
+      sameFormat: snapshot.format === "clinker-project" && objectSnapshot.format === snapshot.format &&
+        JSON.stringify(objectSnapshot.linkEdits) === JSON.stringify(snapshot.linkEdits) && !("links" in snapshot.data) };
   }, renderer);
   expect(result.initial).toBe(2);
   expect(result.deleted).toBe(1);
@@ -270,6 +273,46 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
   expect(result.edits.updates).toHaveLength(1);
   expect(result.readBase).toBe(true);
   expect(result.unsupportedProject).toBe(true);
+  expect(result.sameFormat).toBe(true);
+});
+
+test("project restore mounts saved groups directly and retains automatic grouping for edits", async ({ page }) => {
+  await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
+  const result = await page.evaluate(async () => {
+    const { ClusterMap, FactorisedMatches } = await import("/dist/clustermap.mjs");
+    const makeHost = () => { const node = document.createElement("div"); node.style.cssText = "width:800px;height:400px"; document.body.append(node); return node; };
+    const clusters = ["a", "b", "c"].map((uid) => ({ uid, loci: [{ uid: `l-${uid}`, start: 0, end: 100,
+      genes: [{ uid, start: 10, end: 30, strand: 1 }] }] }));
+    const base = new FactorisedMatches({ genes: ["a", "b", "c"], geneClusterRanks: new Uint32Array([0, 1, 2]),
+      setOffsets: new Uint32Array([0, 3]), setGenes: new Uint32Array([0, 1, 2]),
+      querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
+    const original = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } }), firstHost = makeHost();
+    d3.select(firstHost).datum({ clusters, links: base, groups: [] }).call(original);
+    const uid = [...base.linksForClusters(0, 1)][0].uid;
+    original.patch([{ type: "links.update", ids: [uid], changes: { label: "saved" } }]);
+    const project = original.exportProject({ base }); project.data.groups[0].label = "Saved group";
+    const next = ClusterMap(), nextHost = makeHost(), fn = FactorisedMatches.prototype.forEachGroupConnection;
+    let runs = 0; FactorisedMatches.prototype.forEachGroupConnection = function (...args) { runs++; return fn.apply(this, args); };
+    try {
+      const bad = structuredClone(project); bad.linkEdits.base = "wrong";
+      let rejected = false; try { next.loadProject(bad, { base, container: nextHost }); } catch { rejected = true; }
+      const emptyAfterReject = next.data() === null && !nextHost.querySelector("svg,canvas");
+      next.loadProject(project, { base, container: nextHost });
+      const restored = { groups: next.data().groups.map((group) => group.label), label: next.data().links.get(uid).label, runs };
+      next.patch([{ type: "links.delete", ids: [uid] }]); const afterEdit = runs;
+      next.undo(); const undo = next.data().links.get(uid).label;
+      return { rejected, emptyAfterReject, restored, afterEdit, undo };
+    } finally {
+      FactorisedMatches.prototype.forEachGroupConnection = fn;
+      original.destroy(); next.destroy(); firstHost.remove(); nextHost.remove();
+    }
+  });
+  expect(result.rejected).toBe(true);
+  expect(result.emptyAfterReject).toBe(true);
+  expect(result.restored).toEqual({ groups: ["Saved group"], label: "saved", runs: 0 });
+  expect(result.afterEdit).toBeGreaterThan(0);
+  expect(result.undo).toBe("saved");
 });
 
 test("factorised and coordinate-span links coexist through edits and compact restore", async ({ page }) => {
@@ -296,12 +339,16 @@ test("factorised and coordinate-span links coexist through edits and compact res
     const initial = count();
     chart.patch([{ type: "links.delete", ids: ["link-0"] }]);
     const deleted = count();
-    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
-    chart.loadCompactProject(snapshot, { base }); const reopened = count();
-    chart.destroy(); host.remove();
-    return { initial, deleted, reopened };
+    const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
+    chart.loadProject(snapshot, { base }); const reopened = count();
+    const secondHost = document.createElement("div"); secondHost.style.cssText = "width:800px;height:400px"; document.body.append(secondHost);
+    const second = ClusterMap(); second.loadProject(snapshot, { base, container: secondHost });
+    const direct = [...new DOMParser().parseFromString(second.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
+      .filter((path) => path.getAttribute("d")).length;
+    second.destroy(); secondHost.remove(); chart.destroy(); host.remove();
+    return { initial, deleted, reopened, direct };
   });
-  expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2 });
+  expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2, direct: 2 });
 });
 
 test("SVG drag previews reveal newly adjacent factorised links", async ({ page }) => {
@@ -341,10 +388,10 @@ test("project restoration preserves saved groups and later link edits refresh au
       identity: new Float32Array([1, 1]), similarity: new Float32Array([1, 1]) });
     const chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
     d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
-    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
+    const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
     snapshot.data.groups[0].label = "Saved label";
     snapshot.data.groups[0].genes = ["a", "b"];
-    chart.loadCompactProject(snapshot, { base });
+    chart.loadProject(snapshot, { base });
     const restored = structuredClone(chart.data().groups);
     chart.patch([{ type: "links.delete", ids: ["link-0"] }]);
     const edited = structuredClone(chart.data().groups);
@@ -488,7 +535,7 @@ test("project Blob exports the committed snapshot without retaining live data", 
   const result = await page.evaluate(async () => {
     const chart = window.__demoChart;
     chart.config({ plot: { transitionDuration: 0 } });
-    const before = chart.project();
+    const before = chart.exportProject();
     chart.previewTreePresentation([{ type: "tree.presentation.update", scope: "tree",
       changes: { colouring: { cutHeight: 4 } } }]);
     const activePreview = JSON.stringify(chart.tree());
@@ -498,8 +545,8 @@ test("project Blob exports the committed snapshot without retaining live data", 
     chart.config({ cluster: { spacing: chart.config().cluster.spacing + 5 } });
     const saved = JSON.parse(await blob.text());
     const { analysis, ...figure } = saved;
-    chart.project(figure);
-    return { figure, before, analysis, previewStillActive, loaded: chart.project() };
+    chart.loadProject(figure);
+    return { figure, before, analysis, previewStillActive, loaded: chart.exportProject() };
   });
   expect(result.figure).toEqual(result.before);
   expect(result.loaded).toEqual(result.before);
@@ -534,23 +581,23 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     chart.remove({ clusters: ["c"] });
     const visible = chart.visibleData().links.map((link) => link.uid);
     chart.undo();
-    const project = chart.project(), blob = JSON.parse(await chart.exportProjectBlob().text());
+    const project = chart.exportProject(), blob = JSON.parse(await chart.exportProjectBlob().text());
     chart.patch([{ type: "links.update", ids: ["link-0"], changes: { label: "saved", identity: 0.7 } }]);
     chart.patch([{ type: "links.delete", ids: ["link-1"] }]);
-    const expectedCompact = chart.project();
-    const compact = JSON.parse(await chart.exportCompactProjectBlob({ base: links }).text());
+    const expectedCompact = chart.exportProject();
+    const compact = JSON.parse(await chart.exportProjectBlob({ base: links }).text());
     chart.undo(); chart.undo();
     const wrongBase = new CompactLinkStore({ ...columns, identity: new Float64Array([0.1, 0.8]) });
     let wrongRejected = false;
-    try { chart.loadCompactProject(compact, { base: wrongBase }); } catch { wrongRejected = true; }
-    const unchangedAfterReject = JSON.stringify(chart.project()) === JSON.stringify(project);
-    chart.loadCompactProject(compact, { base: links });
-    const compactRoundTrip = chart.project();
+    try { chart.loadProject(compact, { base: wrongBase }); } catch { wrongRejected = true; }
+    const unchangedAfterReject = JSON.stringify(chart.exportProject()) === JSON.stringify(project);
+    chart.loadProject(compact, { base: links });
+    const compactRoundTrip = chart.exportProject();
     chart.patch([{ type: "links.delete", ids: ["link-0"] }, { type: "genes.delete", ids: ["a"] }]);
     chart.undo();
-    const mixedUndo = JSON.stringify(chart.project()) === JSON.stringify(compactRoundTrip);
-    chart.project(JSON.parse(JSON.stringify(project)));
-    const roundTrip = chart.project(); chart.destroy(); host.remove();
+    const mixedUndo = JSON.stringify(chart.exportProject()) === JSON.stringify(compactRoundTrip);
+    chart.loadProject(JSON.parse(JSON.stringify(project)));
+    const roundTrip = chart.exportProject(); chart.destroy(); host.remove();
     return { arrayView, initial, edited, oldView: oldView ?? null, deleted, restored, undone: undone ?? null,
       visible, project, blob, roundTrip, compact, expectedCompact, compactRoundTrip, wrongRejected, unchangedAfterReject, mixedUndo };
   }, renderer);
@@ -582,14 +629,14 @@ test("compact figure snapshot saves the committed tree during a preview", async 
     const base = new CompactLinkStore({ genes, query: new Uint32Array([0]), target: new Uint32Array([1]),
       identity: new Float64Array([0.9]), similarity: new Float64Array([0.95]) });
     chart.data({ ...data, links: base, config: { ...data.config, updateGroups: false } });
-    const before = chart.project();
+    const before = chart.exportProject();
     chart.previewTreePresentation([{ type: "tree.presentation.update", scope: "tree", changes: { colouring: { cutHeight: 4 } } }]);
     const preview = JSON.stringify(chart.tree());
-    const snapshot = JSON.parse(await chart.exportCompactProjectBlob({ base }).text());
+    const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
     const stillPreviewing = JSON.stringify(chart.tree()) === preview;
     chart.previewTreePresentation(null);
-    chart.loadCompactProject(snapshot, { base });
-    return { before, after: chart.project(), stillPreviewing };
+    chart.loadProject(snapshot, { base });
+    return { before, after: chart.exportProject(), stillPreviewing };
   });
   expect(result.after).toEqual(result.before);
   expect(result.stillPreviewing).toBe(true);

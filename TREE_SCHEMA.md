@@ -391,7 +391,7 @@ are pruned. Resetting a subtree removes only its own override, preserving child
 overrides. Resetting all manual styles preserves the colouring policy. A batch
 validates atomically and is one undo step; undo restores field absence exactly.
 These operations do not rebuild gene/group indexes, change tree topology or
-alter locus positions. Styling travels with the tree in `chart.project()`.
+alter locus positions. Styling travels with the tree in `chart.exportProject()`.
 
 `chart.previewTreePresentation(operations)` replaces the current transient tree
 style preview without adding history. `chart.patch(operations)` ends the preview

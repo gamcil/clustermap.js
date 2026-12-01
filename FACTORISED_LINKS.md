@@ -48,16 +48,24 @@ chartData.links = base;
 Use the existing compact figure interface with the original unedited base:
 
 ```js
-const figureBlob = chart.exportCompactProjectBlob({ base });
+const figureBlob = chart.exportProjectBlob({ base });
 const figure = JSON.parse(await figureBlob.text());
-chart.loadCompactProject(figure, { base });
+chart.loadProject(figure, { base, container });
 ```
 
 The figure contains sparse link edits and a base fingerprint; loading rejects a different base. The fingerprint is a mismatch check, not an authentication guarantee. Persist the base separately in the host project, once, together with the figure and remaining analysis data. For a `MixedLinkStore`, the factorised source is `base.matches` and the explicit source is `base.links`.
 
 For a `FactorisedMatches` source, `genes` returns an owned dictionary copy. `columnLengths` gives element counts, and `columnChunks(name)` yields independent, bounded `Uint8Array` chunks in little-endian order for `geneClusterRanks`, `setOffsets`, `setGenes`, `querySet`, `targetSet`, `identity` and `similarity`. All elements are four bytes; the last two columns are float32 and the others are uint32. The host archive must record the schema, lengths and dictionary, validate its contents, and reconstruct typed arrays before creating a source.
 
-After appending data or reanalysis, `newBase.withEditsFrom(previousSource)` transfers sparse edits only when each edited directed gene pair still exists with the same original scores; it throws otherwise. The caller must separately ensure that the rest of the analysis remains consistent. Normal `chart.project()` and `chart.exportProjectBlob()` are not supported for this source: use compact figure export plus host-owned base storage.
+After appending data or reanalysis, `newBase.withEditsFrom(previousSource)` transfers sparse edits only when each edited directed gene pair still exists with the same original scores; it throws otherwise. The caller must separately ensure that the rest of the analysis remains consistent. For this source, pass the base to `exportProject()` or `exportProjectBlob()` and store it separately in the host project.
+
+## Fingerprint `fm1`
+
+The fingerprint is a deterministic mismatch check, not a cryptographic integrity guarantee. Its byte stream is the UTF-8 encoding of JavaScript `JSON.stringify(genes)`, followed by the following columns in order: `geneClusterRanks`, `setOffsets`, `setGenes`, `querySet`, `targetSet`, `identity`, `similarity`. For each column, append UTF-8 text `name:length;` where length is its decimal element count, then append every element's four little-endian bytes. The first five columns are unsigned 32-bit integers; the last two are IEEE-754 float32 values, including their actual bit patterns.
+
+Initialize unsigned 32-bit accumulators `a = 0x811c9dc5` and `b = 0x9e3779b9`. For each byte `x`, set `a = ((a XOR x) * 0x01000193) mod 2^32` and `b = ((b XOR x) * 0x85ebca6b) mod 2^32`. Format `fm1-` followed by `a` and `b` as eight lowercase hexadecimal digits each. For cross-language implementations, gene IDs must serialize exactly as JavaScript JSON does, including escaping, numeric formatting and UTF-8 encoding; do not substitute an arbitrary JSON encoder without verifying its output.
+
+Shared test vector: `genes = ["gene-0-0-0", "gene-1-0-0"]`, `geneClusterRanks = [0, 1]`, `setOffsets = [0, 2]`, `setGenes = [0, 1]`, `querySet = [0]`, `targetSet = [0]`, `identity = [1.0]`, `similarity = [1.0]`. With the types above, the result is `fm1-662dacc3075c27d7`. With `identity = [0.9]` and `similarity = [0.95]` converted to float32, keeping all other fields unchanged, the result is `fm1-2956da085cf47c8c`.
 
 ## Current limits
 

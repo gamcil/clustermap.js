@@ -7,6 +7,15 @@ import { comparePainterOrder } from "../../src/scene/painterOrder.mjs";
 import { createChartIndex } from "../../src/data/index.mjs";
 import { clusterPairKey } from "../../src/links/layout.mjs";
 import { applyChartOperations } from "../../src/data/operations.mjs";
+
+test("fm1 fingerprints match the shared Clinker test vector and float32 scores", () => {
+  const columns = { genes: ["gene-0-0-0", "gene-1-0-0"],
+    geneClusterRanks: new Uint32Array([0, 1]), setOffsets: new Uint32Array([0, 2]), setGenes: new Uint32Array([0, 1]),
+    querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) };
+  assert.equal(new FactorisedMatches(columns).fingerprint, "fm1-662dacc3075c27d7");
+  columns.identity = new Float32Array([0.9]); columns.similarity = new Float32Array([0.95]);
+  assert.equal(new FactorisedMatches(columns).fingerprint, "fm1-2956da085cf47c8c");
+});
 import { normalizeChartData } from "../../src/data/normalize.mjs";
 import { createChartState } from "../../src/chart/state.mjs";
 import { createChartRuntime } from "../../src/chart/runtime.js";

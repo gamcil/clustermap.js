@@ -18150,7 +18150,6 @@ function createChartModel() {
 
 let nextChartInstance = 0;
 const projectFormat = "clinker-project";
-const compactFigureFormat = "clustermap-compact-figure";
 const projectVersion = 1;
 // Unknown changes must refilter rather than claim that a cache is reusable.
 function sceneCommitForImpact(sourceScene, impact) {
@@ -19439,26 +19438,42 @@ function clusterMap() {
       state: chartState ? stateSnapshots.serialize(chartState, model.data) : null };
   }
 
-  /** A portable data, appearance, and layout snapshot for project persistence. */
-  my.project = function (snapshot) {
-    if (!arguments.length) {
-      if (model.data?.links instanceof FactorisedMatches || model.data?.links instanceof MixedLinkStore) {
-        throw new TypeError("Use exportCompactProjectBlob with the factorised base to save this figure.");
-      }
-      // The legacy object snapshot remains independently owned. A compact
-      // table expands only for this explicit API; Blob export streams it.
-      const data = model.data?.links instanceof CompactLinkStore
-        ? { ...structuredClone({ ...model.data, links: [] }), links: [...model.data.links.values()] }
-        : structuredClone(model.data);
-      return {
-        format: projectFormat,
-        version: projectVersion,
-        // Projects are portable JSON, not executable application state.
-        // Callback hooks are intentionally omitted and can be reattached by
-        // the consumer after loading.
-        ...projectContent(data, true),
-      };
+  function projectForExport({ base, extensions = {} } = {}, owned = false) {
+    if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
+    if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
+    const fields = {};
+    for (const key of Object.keys(extensions)) {
+      const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
+      if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
+      if (key === "linkEdits") continue;
+      Object.defineProperty(fields, key, { value: owned ? structuredClone(descriptor.value) : descriptor.value, enumerable: true });
     }
+    const links = model.data.links;
+    let data = model.data, linkEdits;
+    if (base !== undefined) {
+      if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore) || !base.isUnedited ||
+          !(links instanceof CompactLinkStore || links instanceof FactorisedMatches || links instanceof MixedLinkStore) || !links.sharesBase(base)) {
+        throw new TypeError("Project export requires its original unedited link base.");
+      }
+      const { links: omitted, ...rest } = model.data;
+      data = rest;
+      linkEdits = links.snapshotEdits();
+      if (owned) data = structuredClone(data);
+    } else {
+      if (links instanceof FactorisedMatches || links instanceof MixedLinkStore) throw new TypeError("Project export requires the original link base.");
+      if (owned) data = links instanceof CompactLinkStore
+        ? { ...structuredClone({ ...model.data, links: [] }), links: [...links.values()] } : structuredClone(model.data);
+    }
+    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data, owned),
+      ...(linkEdits ? { linkEdits } : {}) };
+  }
+
+  /** Export one project format, optionally referencing a host-owned link base. */
+  my.exportProject = (options) => projectForExport(options, true);
+  my.exportProjectBlob = (options) => projectBlob(projectForExport(options));
+
+  /** Restore a project into the mounted chart or mount it directly. */
+  my.loadProject = function (snapshot, { base, container: target } = {}) {
     if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
       throw new TypeError("A project snapshot must be an object.");
     }
@@ -19468,16 +19483,27 @@ function clusterMap() {
     if (!snapshot.data || !snapshot.config) {
       throw new TypeError("A project snapshot requires data and config.");
     }
-    if (!container) throw new Error("Cannot replace a project before the chart is mounted.");
+    if (target !== undefined && (!target || target.nodeType !== 1)) throw new TypeError("Project container must be an element.");
+    if (!container && !target) throw new Error("A container is required to load a project before mounting.");
+    if (container && target && target !== container.node()) throw new TypeError("A mounted chart cannot be moved to another container.");
+    let data = snapshot.data;
+    if (Object.hasOwn(snapshot, "linkEdits")) {
+      if (!isPlainObject(data) || Object.hasOwn(data, "links") ||
+          !(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore)) {
+        throw new TypeError("Project link edits require their original link base.");
+      }
+      data = { ...data, links: base.applyEdits(snapshot.linkEdits) };
+    } else if (base !== undefined) throw new TypeError("Project does not contain link edits for a base.");
     const candidate = runtime.validateConfiguration(snapshot.config);
-    const prepared = normalizeChartData(snapshot.data, candidate.tree);
+    const prepared = normalizeChartData(data, candidate.tree);
     const state = snapshot.state ? chartStateFromSnapshot(prepared, snapshot.state) : createChartState(prepared);
     runtime.validateConfiguration(snapshot.config, prepared.tree);
     // A project contains the committed groups, including their presentation.
     // Normal data imports still derive groups, and later structural edits
     // continue to refresh them when automatic grouping is enabled.
-    const replacement = prepareData(prepared, state, { preserveGroups: Array.isArray(snapshot.data.groups) });
+    const replacement = prepareData(prepared, state, { preserveGroups: Array.isArray(data.groups) });
     runtime.configure(snapshot.config, prepared.tree);
+    if (target) container = select(target).attr("width", "100%").attr("height", "100%");
     installData(replacement);
     container.datum(prepared);
     hasInitialView = Boolean(snapshot.state);
@@ -19488,44 +19514,6 @@ function clusterMap() {
     if (snapshot.state) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
     emitHistoryChange();
     return my;
-  };
-  /** Serialize a project without cloning its complete biological data. */
-  my.exportProjectBlob = function ({ extensions = {} } = {}) {
-    if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
-    if (model.data.links instanceof FactorisedMatches || model.data.links instanceof MixedLinkStore) {
-      throw new TypeError("Use exportCompactProjectBlob with the factorised base to save this figure.");
-    }
-    if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
-    const fields = {};
-    for (const key of Object.keys(extensions)) {
-      const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
-      if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
-      Object.defineProperty(fields, key, { value: descriptor.value, enumerable: true, configurable: true, writable: true });
-    }
-    return projectBlob({ ...fields, format: projectFormat, version: projectVersion, ...projectContent(model.data) });
-  };
-  /** Serialize figure data and sparse link edits against a host-owned base. */
-  my.exportCompactProjectBlob = function ({ base } = {}) {
-    if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
-    const links = model.data.links;
-    if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore) || !base.isUnedited ||
-        !(links instanceof CompactLinkStore || links instanceof FactorisedMatches || links instanceof MixedLinkStore) || !links.sharesBase(base)) {
-      throw new TypeError("Compact figure export requires its original unedited link base.");
-    }
-    const { links: omitted, ...data } = model.data;
-    return projectBlob({ format: compactFigureFormat, version: 1, ...projectContent(data),
-      linkEdits: links.snapshotEdits() });
-  };
-  /** Load a compact figure using the host's matching unedited base table. */
-  my.loadCompactProject = function (snapshot, { base } = {}) {
-    if (!isPlainObject(snapshot) || snapshot.format !== compactFigureFormat || snapshot.version !== 1 ||
-        !isPlainObject(snapshot.data) || Object.hasOwn(snapshot.data, "links") || !isPlainObject(snapshot.config) ||
-        !(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore)) {
-      throw new TypeError("Invalid compact figure snapshot or link base.");
-    }
-    const links = base.applyEdits(snapshot.linkEdits);
-    return my.project({ format: projectFormat, version: projectVersion,
-      data: { ...snapshot.data, links }, config: snapshot.config, state: snapshot.state });
   };
   // Do not name this `apply`: D3 invokes callable charts through
   // Function.prototype.apply when mounting them.

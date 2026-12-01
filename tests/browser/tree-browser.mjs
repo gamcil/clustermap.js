@@ -27,16 +27,16 @@ test("tree edits, history, projects, and static export through the public chart 
     window.testChanges = [];
     d3.select("#plot").datum(data).call(chart);
     chart.on("change", (change) => testChanges.push(change.type));
-    return chart.project();
+    return chart.exportProject();
   });
   await page.locator("#plot circle.tree-node").first().dispatchEvent("click");
-  const rotated = await page.evaluate(() => testChart.project());
+  const rotated = await page.evaluate(() => testChart.exportProject());
   const node = (project, uid) => project.data.tree.nodes.find((entry) => entry.uid === uid);
   assert.deepEqual(node(rotated, "root").children, [...node(original, "root").children].reverse());
   assert.ok(await page.evaluate(() => testChart.canUndo()));
   assert.ok(await page.evaluate(() => testChanges.includes("state.change")), "node flips notify frontend subscribers");
-  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.project(); }), original);
-  assert.deepEqual(await page.evaluate(() => { testChart.redo(); return testChart.project(); }), rotated);
+  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.exportProject(); }), original);
+  assert.deepEqual(await page.evaluate(() => { testChart.redo(); return testChart.exportProject(); }), rotated);
 
   // Drag one leaf over its sibling. The serialized tree must agree with the
   // visual order, and undo/redo must restore both representations together.
@@ -53,22 +53,22 @@ test("tree edits, history, projects, and static export through the public chart 
   await page.mouse.down();
   await page.mouse.move(drag[1].x, drag[1].y + 10, { steps: 8 });
   await page.mouse.up();
-  const dragged = await page.evaluate(() => testChart.project());
+  const dragged = await page.evaluate(() => testChart.exportProject());
   assert.deepEqual(node(dragged, "aspergillus-pair-1").children, [...node(rotated, "aspergillus-pair-1").children].reverse());
-  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.project(); }), rotated);
-  assert.deepEqual(await page.evaluate(() => { testChart.redo(); return testChart.project(); }), dragged);
+  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.exportProject(); }), rotated);
+  assert.deepEqual(await page.evaluate(() => { testChart.redo(); return testChart.exportProject(); }), dragged);
 
   const saved = await page.evaluate(() => {
     testChart.config({ tree: { support: { precision: 2 }, branch: { width: 2 } }, cluster: { hideLocusCoordinates: true } });
-    return JSON.parse(JSON.stringify(testChart.project()));
+    return JSON.parse(JSON.stringify(testChart.exportProject()));
   });
   const restored = await page.evaluate((saved) => {
-    const noTree = structuredClone(testChart.data());
+    const noTree = testChart.exportProject().data;
     delete noTree.tree;
     testChart.data(noTree);
     testChart.config({ tree: { show: false, width: 60 } });
-    testChart.project(saved);
-    return testChart.project();
+    testChart.loadProject(saved);
+    return testChart.exportProject();
   }, saved);
   assert.deepEqual(restored, saved, "public project API restores data, settings, order, and camera");
   assert.equal(await page.evaluate(() => testChart.canUndo()), false, "project loads start with fresh history");
@@ -77,8 +77,8 @@ test("tree edits, history, projects, and static export through the public chart 
     const host = d3.select("body").append("div").attr("class", "host");
     const chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
     host.datum(testInput).call(chart);
-    chart.project(saved);
-    const result = chart.project();
+    chart.loadProject(saved);
+    const result = chart.exportProject();
     chart.destroy();
     if (chart.figureBounds() !== null) throw new Error("Destroyed charts must have no figure bounds.");
     host.remove();
@@ -87,7 +87,7 @@ test("tree edits, history, projects, and static export through the public chart 
   assert.deepEqual(fresh, saved, "a newly mounted chart loads the same project");
 
   const duringFlip = await page.evaluate(() => {
-    const original = testChart.project();
+    const original = testChart.exportProject();
     const gene = [...document.querySelectorAll("#plot polygon.genePolygon")].find((node) => getComputedStyle(node.parentElement).display !== "none");
     const box = gene.getBBox();
     const point = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2).matrixTransform(gene.getScreenCTM());
@@ -101,7 +101,7 @@ test("tree edits, history, projects, and static export through the public chart 
     let result;
     try {
       document.querySelector("#plot canvas.clusterMapCanvas").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: point.x, clientY: point.y }));
-      const before = JSON.stringify(testChart.project());
+      const before = JSON.stringify(testChart.exportProject());
       const hadHistory = testChart.canUndo();
       cancelled = 0;
       const changes = [];
@@ -109,10 +109,10 @@ test("tree edits, history, projects, and static export through the public chart 
       const bounds = testChart.figureBounds();
       unsubscribe();
       result = { bounds, started: beforeFlip !== JSON.stringify(testChart.state()), cancelled, changes,
-        unchanged: before === JSON.stringify(testChart.project()), historyUnchanged: hadHistory === testChart.canUndo() };
+        unchanged: before === JSON.stringify(testChart.exportProject()), historyUnchanged: hadHistory === testChart.canUndo() };
     } finally {
       window.requestAnimationFrame = request; window.cancelAnimationFrame = cancel;
-      testChart.project(original);
+      testChart.loadProject(original);
     }
     return result;
   });
@@ -122,13 +122,13 @@ test("tree edits, history, projects, and static export through the public chart 
   assert.equal(duringFlip.unchanged && duringFlip.historyUnchanged, true);
 
   const envelopes = await page.evaluate(() => {
-    const before = testChart.project();
+    const before = testChart.exportProject();
     const observer = new MutationObserver(() => {});
     observer.observe(document.body, { childList: true, subtree: true });
     const svg = testChart.figureBounds();
     const mutations = observer.takeRecords().length;
     observer.disconnect();
-    const unchanged = JSON.stringify(before) === JSON.stringify(testChart.project());
+    const unchanged = JSON.stringify(before) === JSON.stringify(testChart.exportProject());
     testChart.config({ plot: { renderer: "canvas" } });
     const canvas = testChart.figureBounds();
     const getContext = HTMLCanvasElement.prototype.getContext;
@@ -157,7 +157,7 @@ test("tree edits, history, projects, and static export through the public chart 
   assert.ok(envelopes.canvas.minX < envelopes.hidden.minX, "bounds include the visible tree");
 
   const annotationEnvelope = await page.evaluate(() => {
-    const original = testChart.project();
+    const original = testChart.exportProject();
     const baseline = testChart.figureBounds();
     baseline.minX = Infinity;
     const fresh = testChart.figureBounds();
@@ -166,7 +166,7 @@ test("tree edits, history, projects, and static export through the public chart 
     const annotated = testChart.figureBounds();
     testChart.config({ tree: { show: false } });
     const hidden = testChart.figureBounds();
-    testChart.project(original);
+    testChart.loadProject(original);
     return { fresh, annotated, hidden };
   });
   assert.ok(Number.isFinite(annotationEnvelope.fresh.minX), "callers receive fresh, independent bounds");
@@ -202,7 +202,7 @@ test("tree edits, history, projects, and static export through the public chart 
     testChart.config({ plot: { renderer: "svg" } });
     testChart.data(data);
     testChart.clearHistory();
-    return testChart.project();
+    return testChart.exportProject();
   });
   const shapeStyles = () => page.evaluate(() => [...document.querySelectorAll("#plot .tree-branch, #plot .tree-stem")]
     .map((node) => ({ uid: node.__data__.uid, colour: node.getAttribute("stroke"), width: node.getAttribute("stroke-width") })));
@@ -215,32 +215,32 @@ test("tree edits, history, projects, and static export through the public chart 
       { type: "tree.presentation.update", scope: "subtree", ids: ["x"], changes: { branch: { width: 4, colour: "#ff00aa" } } },
       { type: "tree.presentation.update", scope: "node", ids: ["x"], changes: { label: { text: "<script>plain text</script>", fontStyle: "italic" } } },
     ]);
-    return testChart.project();
+    return testChart.exportProject();
   });
-  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.project(); }), styled);
-  assert.deepEqual(await page.evaluate(() => { testChart.redo(); return testChart.project(); }), annotated);
+  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.exportProject(); }), styled);
+  assert.deepEqual(await page.evaluate(() => { testChart.redo(); return testChart.exportProject(); }), annotated);
   assert.equal(await page.locator("#plot text.tree-annotation").textContent(), "<script>plain text</script>");
   assert.equal(await page.locator("#plot text.tree-annotation script").count(), 0);
   const atomic = await page.evaluate(() => {
-    const before = JSON.stringify(testChart.project());
+    const before = JSON.stringify(testChart.exportProject());
     let errors = 0;
     try { testChart.patch([{ type: "tree.presentation.update", scope: "node", ids: ["root"], changes: { branch: { width: 2 } } }]); } catch { errors++; }
-    const bad = testChart.project(); bad.data.tree.distance.kind = "invalid";
-    try { testChart.project(bad); } catch { errors++; }
+    const bad = testChart.exportProject(); bad.data.tree.distance.kind = "invalid";
+    try { testChart.loadProject(bad); } catch { errors++; }
     try { testChart.config({ tree: { colouring: { palette: [] } } }); } catch { errors++; }
-    return { errors, unchanged: JSON.stringify(testChart.project()) === before };
+    return { errors, unchanged: JSON.stringify(testChart.exportProject()) === before };
   });
   assert.deepEqual(atomic, { errors: 3, unchanged: true });
   const preview = await page.evaluate(() => {
-    const before = testChart.project();
+    const before = testChart.exportProject();
     const operations = (cutHeight) => [{ type: "tree.presentation.update", scope: "tree", changes: { colouring: { cutHeight } } }];
     testChart.previewTreePresentation(operations(1));
     testChart.previewTreePresentation(operations(4));
-    const savedDuringPreview = testChart.project();
+    const savedDuringPreview = testChart.exportProject();
     testChart.patch(operations(4));
-    const after = testChart.project();
+    const after = testChart.exportProject();
     testChart.undo();
-    return { before, savedDuringPreview, after, undone: testChart.project() };
+    return { before, savedDuringPreview, after, undone: testChart.exportProject() };
   });
   assert.deepEqual(preview.savedDuringPreview, preview.before);
   assert.deepEqual(preview.undone, preview.before, "a sequence of previews commits as one undo step");
@@ -249,7 +249,7 @@ test("tree edits, history, projects, and static export through the public chart 
   const nodeCircle = page.locator("#plot circle.tree-node");
   await nodeCircle.first().dispatchEvent("contextmenu", { clientX: 200, clientY: 200 });
   await page.getByRole("button", { name: "Reset node and clade settings", exact: true }).waitFor({ state: "visible" });
-  assert.deepEqual(await page.evaluate(() => testChart.project()), annotated, "right-click does not rotate or pan");
+  assert.deepEqual(await page.evaluate(() => testChart.exportProject()), annotated, "right-click does not rotate or pan");
   await page.keyboard.press("Escape");
   assert.equal(await page.getByRole("button", { name: "Reset node and clade settings", exact: true }).isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.matches("circle.tree-node")), true);
@@ -280,19 +280,19 @@ test("tree edits, history, projects, and static export through the public chart 
   assert.equal(parity.svg.interactive, 0);
   assert.ok(parity.strokes.some(([colour, width]) => colour === "#ff00aa" && width === 4), "Canvas draws resolved subtree style");
   assert.deepEqual(parity.svg.labels, [{ text: "<script>plain text</script>", size: "10", style: "italic" }]);
-  const beforeRasterMenu = await page.evaluate(() => testChart.project());
+  const beforeRasterMenu = await page.evaluate(() => testChart.exportProject());
   await page.mouse.click(rootPoint.x, rootPoint.y, { button: "right" });
   await page.getByRole("button", { name: "Reset node and clade settings", exact: true }).waitFor({ state: "visible" });
-  assert.deepEqual(await page.evaluate(() => testChart.project()), beforeRasterMenu);
+  assert.deepEqual(await page.evaluate(() => testChart.exportProject()), beforeRasterMenu);
   await page.getByText("Label clade…", { exact: true }).click();
   await page.getByLabel("Annotation text", { exact: true }).fill("Raster clade");
   assert.equal(await page.getByLabel("Annotation text", { exact: true }).inputValue(), "Raster clade", "Text editing keeps the node menu open");
   assert.equal(await page.evaluate(() => testChart.data().tree.presentation.nodes.root.label.text), "Raster clade");
-  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.project(); }), beforeRasterMenu);
+  assert.deepEqual(await page.evaluate(() => { testChart.undo(); return testChart.exportProject(); }), beforeRasterMenu);
   const persisted = await page.evaluate(() => {
-    const project = JSON.parse(JSON.stringify(testChart.project()));
-    testChart.project(project);
-    return { project, reloaded: testChart.project() };
+    const project = JSON.parse(JSON.stringify(testChart.exportProject()));
+    testChart.loadProject(project);
+    return { project, reloaded: testChart.exportProject() };
   });
   assert.deepEqual(persisted.project, persisted.reloaded);
 

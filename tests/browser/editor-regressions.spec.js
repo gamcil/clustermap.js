@@ -283,7 +283,7 @@ test("chart history restores deletions, preserves callbacks, stays bounded and e
     chart.config({ gene: { shape: { onClick: callback } } });
     chart.config({ legend: { show: false } }); chart.undo();
     const preserved = chart.config().gene.shape.onClick === callback && chart.config().legend.show;
-    const project = JSON.parse(JSON.stringify(chart.project()));
+    const project = JSON.parse(JSON.stringify(chart.exportProject()));
     chart.clearHistory();
     for (let value = 1; value <= 105; value++) chart.config({ legend: { marginLeft: value } });
     for (let index = 0; index < 100; index++) chart.undo();
@@ -689,7 +689,7 @@ for (const renderer of ["svg", "canvas"]) {
     expect(await page.evaluate(() => chart.state().clusterOrder)).toEqual(["b", "a", "c", "d", "e"]);
     await page.evaluate((renderer) => chart.config({ plot: { renderer } }).uiAppearance("dark"), renderer);
 
-    const saved = await page.evaluate(() => JSON.parse(JSON.stringify(chart.project())));
+    const saved = await page.evaluate(() => JSON.parse(JSON.stringify(chart.exportProject())));
     expect(saved.data.annotationPanels.find((panel) => panel.uid === "expression").values.a[0]).toBe(0.75);
     const bounds = await page.evaluate(() => chart.figureBounds());
     const svgBefore = await page.evaluate(() => chart.exportSvg());
@@ -700,9 +700,9 @@ for (const renderer of ["svg", "canvas"]) {
       // the JSON project can supply the saved trimming, ordering and styles.
       window.chart = ClusterMap();
       d3.select("#plot").datum(structuredClone(publicationInput)).call(chart);
-      chart.project(JSON.parse(JSON.stringify(saved)));
+      chart.loadProject(JSON.parse(JSON.stringify(saved)));
       document.querySelector("clinker-editor").chart = chart;
-      return { project: chart.project(), bounds: chart.figureBounds(), undo: chart.canUndo(), svg: chart.exportSvg() };
+      return { project: chart.exportProject(), bounds: chart.figureBounds(), undo: chart.canUndo(), svg: chart.exportSvg() };
     }, saved);
     expect(restored.project).toEqual(saved);
     expect(restored.undo).toBe(false);
@@ -780,7 +780,7 @@ for (const renderer of ["svg", "canvas"]) {
       expect(after.height).toBeCloseTo(after.viewBox[3], 4);
     } finally { await exported.close(); }
     // Export must not mutate the live figure or its portable project.
-    expect(await page.evaluate(() => chart.project())).toEqual(saved);
+    expect(await page.evaluate(() => chart.exportProject())).toEqual(saved);
   });
 }
 
@@ -819,7 +819,7 @@ test("plot label and scale edits update the model, editor, history and export", 
   const before = await page.evaluate(() => chart.config().scaleBar.basePair);
   page.once("dialog", (dialog) => dialog.accept("5000"));
   await clickLabel("text.barText");
-  expect(await page.evaluate(() => chart.project().config.scaleBar.basePair)).toBe(5000);
+  expect(await page.evaluate(() => chart.exportProject().config.scaleBar.basePair)).toBe(5000);
   await expect(page.locator("#plot text.barText")).toHaveText("5kb");
   await editor(page).getByRole("button", { name: "Undo", exact: true }).click();
   expect(await page.evaluate(() => chart.config().scaleBar.basePair)).toBe(before);
@@ -933,7 +933,7 @@ test("raster listeners persist across edits and detach on renderer changes and d
     const afterPatch = listener() === initial;
     chart.undo();
     const afterUndo = listener() === initial;
-    chart.data(chart.project().data);
+    chart.data(chart.exportProject().data);
     const afterReplacement = listener() === initial;
     chart.config({ plot: { renderer: "svg" } });
     const detached = listener() === undefined;
@@ -962,7 +962,7 @@ test("context menus retain bindings and use current data and configured actions"
   await page.locator("#plot .tooltip").getByRole("button", { name: "Reveal in data editor" }).click();
   expect(await page.evaluate(() => reveals)).toEqual([["new", "Updated label"]]);
   await page.evaluate((uid) => {
-    const data = chart.project().data;
+    const data = chart.exportProject().data;
     data.clusters.flatMap((cluster) => cluster.loci).flatMap((locus) => locus.genes)
       .find((gene) => gene.uid === uid).label = "Replacement label";
     chart.data(data);
@@ -1198,8 +1198,8 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect((await inspect()).clusters.map(([uid]) => uid)).toEqual(["a", "c"]);
     await page.evaluate(() => chart.redo());
     expect(await inspect()).toEqual(subset);
-    const saved = await page.evaluate(() => chart.project());
-    await page.evaluate((project) => chart.project(project), saved);
+    const saved = await page.evaluate(() => chart.exportProject());
+    await page.evaluate((project) => chart.loadProject(project), saved);
     expect(await inspect()).toEqual(subset);
     await page.evaluate(() => {
       if (chart.keep({ clusters: [] }) !== chart) throw new Error("empty subset must be a no-op");
@@ -1275,16 +1275,16 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect((await inspect()).visible).toEqual(["a", "b", "c", "d", "e"]);
     await page.evaluate(() => chart.redo());
     expect(await inspect()).toEqual(removed);
-    const saved = await page.evaluate(() => JSON.parse(JSON.stringify(chart.project())));
+    const saved = await page.evaluate(() => JSON.parse(JSON.stringify(chart.exportProject())));
     await page.evaluate(async (saved) => {
       const { ClusterMap } = await import("/dist/clustermap.mjs");
       disposePlotToolbar(); chart.destroy();
       window.chart = ClusterMap();
       d3.select("#plot").datum(structuredClone(selectionInput)).call(chart);
-      chart.project(saved); document.querySelector("clinker-editor").chart = chart;
+      chart.loadProject(saved); document.querySelector("clinker-editor").chart = chart;
     }, saved);
     expect(await inspect()).toEqual(removed);
-    expect(await page.evaluate(() => chart.project())).toEqual(saved);
+    expect(await page.evaluate(() => chart.exportProject())).toEqual(saved);
     expect(await page.evaluate(() => chart.canUndo())).toBe(false);
     await annotation(page);
     await expect(matrixRows(page)).toHaveCount(3);
@@ -1432,7 +1432,7 @@ test("virtualized component fields commit on blur and discard drafts when data i
   await expect(rows.first()).toContainText("Saved before scrolling");
   await editField(field); await field.getByRole("textbox").fill("Discard this draft");
   await page.evaluate(() => {
-    const data = chart.project().data; data.groups[0].label = "Replacement data"; chart.data(data);
+    const data = chart.exportProject().data; data.groups[0].label = "Replacement data"; chart.data(data);
   });
   await expect(field.getByRole("textbox")).toBeHidden();
   expect(await field.evaluate((field) => field.value)).toBe("Replacement data");

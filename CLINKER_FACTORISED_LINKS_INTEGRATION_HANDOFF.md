@@ -1,6 +1,6 @@
 # Clinker handoff: factorised sequence matches
 
-Clustermap commit **`0e072d4`** provides the factorised-link API and rebuilt distribution. Integrate that revision or a newer one containing it. The API is documented in [FACTORISED_LINKS.md](FACTORISED_LINKS.md). This handoff describes the Clinker work needed to use it; it has **not** been implemented or validated end to end in Clinker.
+Clustermap now exposes the factorised-link API and a unified project API; use the latest clustermap commit containing this document. The API is documented in [FACTORISED_LINKS.md](FACTORISED_LINKS.md). This handoff describes the Clinker work needed to use it; it has **not** been implemented or validated end to end in Clinker.
 
 ## Objective
 
@@ -37,14 +37,16 @@ For charts that also need explicit links, construct `new MixedLinkStore({ matche
 
 ## Project archive
 
-The host must save the factorised base **once**, alongside analysis metadata and the compact figure. No compatibility with older WIP project formats is required. Do not use `chart.project()` or `chart.exportProjectBlob()` for this source; use:
+The host must save the factorised base **once**, alongside analysis metadata and the figure. No compatibility with older WIP project formats is required. Export the figure against the unedited base:
 
 ```js
-const figure = chart.exportCompactProjectBlob({ base });
+const figure = chart.exportProjectBlob({ base });
 // Store figure and the base columns in the project archive.
 // On load, reconstruct an unedited base first, then:
-chart.loadCompactProject(savedFigure, { base });
+chart.loadProject(savedFigure, { base, container: plotElement });
 ```
+
+`loadProject` mounts a previously unmounted chart when given the element, so do not first mount its figure data and then restore it. This preserves saved groups without deriving them twice; later edits still use the saved automatic-group setting. `exportProject({ base })` returns an owned snapshot when needed. Both export methods use the same `clinker-project` figure format, with `linkEdits` and no embedded links when a base is supplied. The old `chart.project()`, `exportCompactProjectBlob()` and `loadCompactProject()` methods and the `clustermap-compact-figure` format are removed. Update Clinker's validation, native writer and browser reader together. The recovered WIP archive still contains the old figure format and needs an explicit one-time conversion for performance testing; general compatibility with WIP formats is not required.
 
 For a `FactorisedMatches`, `base.genes` returns an owned ID dictionary, `base.columnLengths` gives element counts, and `base.columnChunks(name)` yields bounded, independently owned little-endian byte chunks. Store `geneClusterRanks`, `setOffsets`, `setGenes`, `querySet`, `targetSet`, `identity` and `similarity`; each element is four bytes, with the last two float32 and the rest uint32. For a mixed base use `base.matches` for these columns and also persist `base.links` and its explicit link data. The figure snapshot carries sparse edits and checks that the restored base matches; the fingerprint is a mismatch check, not an authenticity guarantee.
 
