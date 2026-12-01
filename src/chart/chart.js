@@ -1,4 +1,4 @@
-import { CompactLinkStore, linkArrayView } from "../data/linkStore.mjs";
+import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 import { projectBlob, projectObject } from "./projectBlob.mjs";
@@ -1217,9 +1217,8 @@ export default function clusterMap() {
     let cached = dataViews.get(data);
     if (!cached || cached.links !== data.links) {
       const links = data.links;
-      const view = new Proxy(data, { get: (target, key, receiver) => key === "links"
-        ? links instanceof FactorisedMatches || links instanceof MixedLinkStore ? links : linkArrayView(links) : Reflect.get(target, key, receiver) });
-      cached = { links, view };
+      cached = { links, view: new Proxy(data, { get: (target, key, receiver) =>
+        key === "links" ? links : Reflect.get(target, key, receiver) }) };
       dataViews.set(data, cached);
     }
     return cached.view;

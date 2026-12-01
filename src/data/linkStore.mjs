@@ -369,37 +369,3 @@ export function linkStoreFromRecords(records) {
   const canonicalIds = ids.every((uid, position) => uid === `link-${position}`);
   return new CompactLinkStore({ genes, query, target, identity, similarity, spans, ids: canonicalIds ? null : ids, extras }, recordColumns);
 }
-
-// Preserve the public array-shaped read view without expanding compact links.
-// Each record is materialized only when read; mutation belongs in chart.patch.
-const arrayViews = new WeakMap();
-export function linkArrayView(store) {
-  let view = arrayViews.get(store);
-  if (view) return view;
-  const array = [];
-  const indexOf = (key) => {
-    if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) return null;
-    const index = Number(key);
-    return Number.isSafeInteger(index) && index < store.size ? index : null;
-  };
-  view = new Proxy(array, {
-    get(target, key, receiver) {
-      if (key === Symbol.for("clustermap.compactLinks")) return store;
-      if (key === "length") return store.size;
-      const index = indexOf(key);
-      return index === null ? Reflect.get(target, key, receiver) : store.getAt(index);
-    },
-    has(target, key) { return indexOf(key) !== null || Reflect.has(target, key); },
-    getOwnPropertyDescriptor(target, key) {
-      const index = indexOf(key);
-      return index === null ? Reflect.getOwnPropertyDescriptor(target, key)
-        : { value: store.getAt(index), writable: false, enumerable: true, configurable: true };
-    },
-    ownKeys() { return [...Array.from({ length: store.size }, (_, index) => String(index)), "length"]; },
-    set() { throw new TypeError("Chart data is read-only; use chart.patch()."); },
-    deleteProperty() { throw new TypeError("Chart data is read-only; use chart.patch()."); },
-    defineProperty() { throw new TypeError("Chart data is read-only; use chart.patch()."); },
-  });
-  arrayViews.set(store, view);
-  return view;
-}

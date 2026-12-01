@@ -6,7 +6,7 @@ for (const renderer of ["svg", "canvas"]) {
     await page.waitForFunction(() => Boolean(window.__demoChart));
     const result = await page.evaluate((renderer) => {
       const chart = window.__demoChart, links = chart.data().links;
-      const store = links[Symbol.for("clustermap.compactLinks")], identityAt = store.identityAt; let iterations = 0;
+      const store = links, identityAt = store.identityAt; let iterations = 0;
       store.identityAt = function (position) { iterations++; return identityAt.call(this, position); };
       chart.clearHistory();
       chart.config({ cluster: { alignLabels: true, labelAlignment: "left" } });
@@ -41,7 +41,7 @@ test("link edits invalidate filtering before later geometry-only configuration c
   const result = await page.evaluate(() => {
     const chart = window.__demoChart;
     chart.config({ link: { threshold: 0, bestOnly: false }, plot: { transitionDuration: 0 } });
-    const uid = chart.data().links.find((link) => !link.hidden).uid;
+    const uid = [...chart.data().links.values()].find((link) => !link.hidden).uid;
     const rendered = () => [...document.querySelectorAll("g.geneLinkG")].some((node) => d3.select(node).datum().uid === uid);
     const before = rendered();
     chart.clearHistory();
@@ -174,7 +174,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.remove({ clusters: ["b"] }); const excluded = paths();
       chart.undo(); const returned = paths();
       const snapshot = JSON.parse(await chart.exportProjectBlob().text()); chart.loadProject(snapshot); const loaded = paths();
-      const loadedLink = chart.data().links[0];
+      const loadedLink = chart.data().links.getAt(0);
       chart.trimLoci(["l-a"]); const trimmed = paths(); chart.undo(); const untrimmed = paths();
       chart.config({ plot: { scaleGenes: false } }); const packed = paths();
       chart.destroy(); host.remove();
@@ -219,7 +219,7 @@ test("compact span links preserve edits and the shared base through figure save 
     chart.patch([{ type: "links.delete", ids: ["link-0"] }]);
     const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
     chart.loadProject(snapshot, { base });
-    const loaded = { count: count(), link: chart.data().links[0], baseSize: base.size };
+    const loaded = { count: count(), link: chart.data().links.getAt(0), baseSize: base.size };
     chart.remove({ clusters: ["b"] }); const excluded = count();
     chart.undo(); const restored = count();
     chart.destroy(); host.remove();
@@ -254,6 +254,8 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
       .filter((path) => path.getAttribute("d")).length;
     const initial = count();
     const uid = [...base.linksForClusters(0, 1)][0].uid;
+    const queryInterface = chart.data().links.has(uid) && chart.data().links.get(uid).uid === uid &&
+      [...chart.data().links.values()].some((link) => link.uid === uid);
     chart.patch([{ type: "links.update", ids: [uid], changes: { label: "edited" } }]);
     chart.patch([{ type: "links.delete", ids: [uid] }]);
     const deleted = count(); chart.undo(); const restored = count();
@@ -262,7 +264,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
     chart.loadProject(snapshot, { base });
     const reopened = count();
     chart.destroy(); host.remove();
-    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, unsupportedProject,
+    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, queryInterface, unsupportedProject,
       sameFormat: snapshot.format === "clinker-project" && objectSnapshot.format === snapshot.format &&
         JSON.stringify(objectSnapshot.linkEdits) === JSON.stringify(snapshot.linkEdits) && !("links" in snapshot.data) };
   }, renderer);
@@ -272,6 +274,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
   expect(result.reopened).toBe(2);
   expect(result.edits.updates).toHaveLength(1);
   expect(result.readBase).toBe(true);
+  expect(result.queryInterface).toBe(true);
   expect(result.unsupportedProject).toBe(true);
   expect(result.sameFormat).toBe(true);
 });
@@ -334,6 +337,9 @@ test("factorised and coordinate-span links coexist through edits and compact res
     const base = new MixedLinkStore({ matches, links });
     const chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
     d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
+    const query = chart.data().links;
+    const queryInterface = query.has("link-0") && query.get("link-0").uid === "link-0" &&
+      [...query.values()].some((link) => link.uid === "link-0");
     const count = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
       .filter((path) => path.getAttribute("d")).length;
     const initial = count();
@@ -346,9 +352,9 @@ test("factorised and coordinate-span links coexist through edits and compact res
     const direct = [...new DOMParser().parseFromString(second.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
       .filter((path) => path.getAttribute("d")).length;
     second.destroy(); secondHost.remove(); chart.destroy(); host.remove();
-    return { initial, deleted, reopened, direct };
+    return { initial, deleted, reopened, direct, queryInterface };
   });
-  expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2, direct: 2 });
+  expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2, direct: 2, queryInterface: true });
 });
 
 test("SVG drag previews reveal newly adjacent factorised links", async ({ page }) => {
@@ -416,7 +422,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const viewport = surface.getBoundingClientRect();
       const links = chart.data().links;
       let iterations = 0;
-      const store = links[Symbol.for("clustermap.compactLinks")], queryAt = store.queryAt;
+      const store = links, queryAt = store.queryAt;
       store.queryAt = function (position) { iterations++; return queryAt.call(this, position); };
       const history = [chart.canUndo(), chart.canRedo()];
       const returned = chart.fitFigure({ padding: 20, minimumReadableScale: 0 }) === chart;
@@ -454,7 +460,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.config({ plot: { minZoom: 0.2 } });
       const links = chart.data().links;
       let iterations = 0;
-      const store = links[Symbol.for("clustermap.compactLinks")], queryAt = store.queryAt;
+      const store = links, queryAt = store.queryAt;
       store.queryAt = function (position) { iterations++; return queryAt.call(this, position); };
       const history = [chart.canUndo(), chart.canRedo()];
       const next = { x: 37, y: 52, k: 1.25 };
@@ -571,15 +577,15 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       groups: [{ uid: "group", genes: ids }], config: { updateGroups: false } };
     const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
     d3.select(host).datum(data).call(chart);
-    const original = chart.data(), arrayView = Array.isArray(original.links), initial = original.links.map((link) => link.uid);
+    const original = chart.data(), queryInterface = original.links.has("link-0") && original.links.get("link-0").uid === "link-0", initial = [...original.links.values()].map((link) => link.uid);
     chart.patch([{ type: "links.update", ids: ["link-0"], changes: { hidden: true } }]);
-    const edited = chart.data().links[0].hidden, oldView = original.links[0].hidden;
+    const edited = chart.data().links.getAt(0).hidden, oldView = original.links.getAt(0).hidden;
     chart.patch([{ type: "links.delete", ids: ["link-1"] }]);
-    const deleted = chart.data().links.map((link) => link.uid);
-    chart.undo(); const restored = chart.data().links.map((link) => link.uid);
-    chart.undo(); const undone = chart.data().links[0].hidden;
+    const deleted = [...chart.data().links.values()].map((link) => link.uid);
+    chart.undo(); const restored = [...chart.data().links.values()].map((link) => link.uid);
+    chart.undo(); const undone = chart.data().links.getAt(0).hidden;
     chart.remove({ clusters: ["c"] });
-    const visible = chart.visibleData().links.map((link) => link.uid);
+    const visible = [...chart.visibleData().links.values()].map((link) => link.uid);
     chart.undo();
     const project = chart.exportProject(), blob = JSON.parse(await chart.exportProjectBlob().text());
     chart.patch([{ type: "links.update", ids: ["link-0"], changes: { label: "saved", identity: 0.7 } }]);
@@ -598,10 +604,10 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     const mixedUndo = JSON.stringify(chart.exportProject()) === JSON.stringify(compactRoundTrip);
     chart.loadProject(JSON.parse(JSON.stringify(project)));
     const roundTrip = chart.exportProject(); chart.destroy(); host.remove();
-    return { arrayView, initial, edited, oldView: oldView ?? null, deleted, restored, undone: undone ?? null,
+    return { queryInterface, initial, edited, oldView: oldView ?? null, deleted, restored, undone: undone ?? null,
       visible, project, blob, roundTrip, compact, expectedCompact, compactRoundTrip, wrongRejected, unchangedAfterReject, mixedUndo };
   }, renderer);
-  expect(result.arrayView).toBe(true);
+  expect(result.queryInterface).toBe(true);
   expect(result.initial).toEqual(["link-0", "link-1"]);
   expect(result.edited).toBe(true);
   expect(result.oldView).toBe(null);

@@ -38,13 +38,13 @@ try {
     const [saveMs, blob] = measure(() => chart.exportProjectBlob({ base }));
     const snapshot = JSON.parse(await blob.text());
     const [loadMs] = measure(() => chart.loadProject(snapshot, { base }));
-    const savedLink = chart.data().links.find((link) => link.uid === "link-0");
+    const savedLink = chart.data().links.get("link-0");
     const statusDeadline = performance.now() + 10000;
     while (chart.rendererStatus()?.state === "initializing" && performance.now() < statusDeadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     const status = chart.rendererStatus();
-    const actualCount = chart.data().links.length;
+    const actualCount = chart.data().links.size;
     chart.destroy();
     return { count, renderer, status, storeMs, mountMs, bestOnlyMs, editMs, deleteMs, reorderMs, saveMs, loadMs,
       compactFigureBytes: blob.size, actualCount, savedLink, hasBaseLinks: Object.hasOwn(snapshot.data, "links") };

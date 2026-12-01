@@ -8,7 +8,6 @@ const validated = Symbol("validated mixed links");
 // One chart can contain a factorised base and ordinary gene/span links. The
 // factorised links come first in painter order, followed by explicit links.
 export class MixedLinkStore {
-  get [Symbol.for("clustermap.streamingLinks")]() { return true; }
   constructor({ matches, links }, mode = null) {
     if (!(matches instanceof FactorisedMatches) || !(links instanceof CompactLinkStore)) {
       throw new TypeError("Mixed links require factorised matches and a compact explicit link store.");

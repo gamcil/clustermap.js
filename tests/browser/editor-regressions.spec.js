@@ -217,7 +217,7 @@ test("record views retain keyboard ordering, subtitle edits, sorting and visibil
     expect(actual).toEqual([...actual].sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: "base" })));
   }
   await editor(page).locator(".cm-editor__row--links [data-visible]").first().click();
-  expect(await page.evaluate(() => chart.data().links.some((link) => link.hidden))).toBe(true);
+  expect(await page.evaluate(() => [...chart.data().links.values()].some((link) => link.hidden))).toBe(true);
 });
 
 test("row hover coalesces updates and collapsed branches remain selectable", async ({ page }) => {
@@ -277,9 +277,9 @@ test("group creation, assignment, member navigation and focus retain their workf
 test("chart history restores deletions, preserves callbacks, stays bounded and exports portable projects", async ({ page }) => {
   await selectionFixture(page, "svg");
   const result = await page.evaluate(() => {
-    const data = chart.data(), ids = data.links.map(({ uid }) => uid), callback = () => {};
+    const data = chart.data(), ids = [...data.links.values()].map(({ uid }) => uid), callback = () => {};
     chart.patch([{ type: "links.delete", ids: [ids[0]] }]); chart.undo();
-    const restored = chart.data().links.map(({ uid }) => uid).join() === ids.join();
+    const restored = [...chart.data().links.values()].map(({ uid }) => uid).join() === ids.join();
     chart.config({ gene: { shape: { onClick: callback } } });
     chart.config({ legend: { show: false } }); chart.undo();
     const preserved = chart.config().gene.shape.onClick === callback && chart.config().legend.show;
@@ -538,14 +538,14 @@ test("record action component commits batch values and validates identity", asyn
   await actions.locator('clinker-action-menu[label="Edit…"] summary').click();
   await actions.locator("[data-batch-label]").fill("Batch label");
   await actions.getByRole("button", { name: "Set label", exact: true }).click();
-  expect(await page.evaluate(() => chart.data().links.map(({ label }) => label))).toEqual(["Batch label", "Batch label"]);
+  expect(await page.evaluate(() => [...chart.data().links.values()].map(({ label }) => label))).toEqual(["Batch label", "Batch label"]);
   const identity = actions.locator("[data-batch-identity]");
   await identity.fill("101"); await actions.getByRole("button", { name: "Set identity", exact: true }).click();
-  expect(await page.evaluate(() => chart.data().links.map(({ identity }) => identity))).toEqual([1, 0.9]);
+  expect(await page.evaluate(() => [...chart.data().links.values()].map(({ identity }) => identity))).toEqual([1, 0.9]);
   await identity.fill("75"); await actions.getByRole("button", { name: "Set identity", exact: true }).click();
-  expect(await page.evaluate(() => chart.data().links.map(({ identity }) => identity))).toEqual([0.75, 0.75]);
+  expect(await page.evaluate(() => [...chart.data().links.values()].map(({ identity }) => identity))).toEqual([0.75, 0.75]);
   await editor(page).getByRole("button", { name: "Undo", exact: true }).click();
-  expect(await page.evaluate(() => chart.data().links.map(({ identity }) => identity))).toEqual([1, 0.9]);
+  expect(await page.evaluate(() => [...chart.data().links.values()].map(({ identity }) => identity))).toEqual([1, 0.9]);
 });
 
 test("data table component mounts deferred rows and disposes them across reconnects", async ({ page }) => {
@@ -1178,7 +1178,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     const inspect = () => page.evaluate(() => ({
       clusters: chart.visibleData().clusters.map(({ uid, loci }) => [uid, loci.map(({ uid }) => uid)]),
       leaves: chart.visibleData().tree.nodes.filter((node) => !node.children).map((node) => node.cluster),
-      links: chart.visibleData().links.map(({ uid }) => uid),
+      links: [...chart.visibleData().links.values()].map(({ uid }) => uid),
       source: chart.data().clusters.map(({ uid }) => uid),
     }));
     await page.evaluate(() => chart.keep({ clusters: ["c"], loci: ["locus-a2"] }));
@@ -1257,7 +1257,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       source: chart.data().clusters.map((cluster) => cluster.uid), visible: chart.visibleData().clusters.map((cluster) => cluster.uid),
       nodes: chart.visibleData().tree.nodes.map((node) => ({ uid: node.uid, length: node.branchLength })),
       values: chart.visibleData().annotationPanels.find((panel) => panel.uid === "expression").values,
-      links: chart.visibleData().links.length,
+      links: chart.visibleData().links.size,
     }));
     const removed = await inspect();
     expect(removed.source).toEqual(["a", "b", "c", "d", "e"]);
@@ -1401,7 +1401,7 @@ test("numeric component validation rejects invalid identities without changing h
   await view(page, "links");
   const field = editor(page).locator('clinker-editable-field[data-field="identity"]').first(), input = field.getByRole("spinbutton");
   const uid = await field.getAttribute("data-id");
-  const identity = () => page.evaluate((uid) => chart.data().links.find((link) => String(link.uid) === uid).identity, uid);
+  const identity = () => page.evaluate((uid) => [...chart.data().links.values()].find((link) => String(link.uid) === uid).identity, uid);
   const before = await identity();
   await editField(field);
   for (const value of ["101", "-1", ""]) {

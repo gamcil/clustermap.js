@@ -5202,40 +5202,6 @@
     return new CompactLinkStore({ genes, query, target, identity, similarity, spans, ids: canonicalIds ? null : ids, extras }, recordColumns);
   }
 
-  // Preserve the public array-shaped read view without expanding compact links.
-  // Each record is materialized only when read; mutation belongs in chart.patch.
-  const arrayViews = new WeakMap();
-  function linkArrayView(store) {
-    let view = arrayViews.get(store);
-    if (view) return view;
-    const array = [];
-    const indexOf = (key) => {
-      if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) return null;
-      const index = Number(key);
-      return Number.isSafeInteger(index) && index < store.size ? index : null;
-    };
-    view = new Proxy(array, {
-      get(target, key, receiver) {
-        if (key === Symbol.for("clustermap.compactLinks")) return store;
-        if (key === "length") return store.size;
-        const index = indexOf(key);
-        return index === null ? Reflect.get(target, key, receiver) : store.getAt(index);
-      },
-      has(target, key) { return indexOf(key) !== null || Reflect.has(target, key); },
-      getOwnPropertyDescriptor(target, key) {
-        const index = indexOf(key);
-        return index === null ? Reflect.getOwnPropertyDescriptor(target, key)
-          : { value: store.getAt(index), writable: false, enumerable: true, configurable: true };
-      },
-      ownKeys() { return [...Array.from({ length: store.size }, (_, index) => String(index)), "length"]; },
-      set() { throw new TypeError("Chart data is read-only; use chart.patch()."); },
-      deleteProperty() { throw new TypeError("Chart data is read-only; use chart.patch()."); },
-      defineProperty() { throw new TypeError("Chart data is read-only; use chart.patch()."); },
-    });
-    arrayViews.set(store, view);
-    return view;
-  }
-
   const transferColumns = Symbol("transfer columns");
   const sharedBase = Symbol("shared base");
   const linkPrefix = "factorised:";
@@ -5253,7 +5219,6 @@
     #genes; #geneIndex; #geneSet; #ranks; #offsets; #members; #query; #target; #identity; #similarity;
     #setsByCluster; #matchOffsets; #matchPositions; #targetOffsets; #targetPositions; #ranges;
     #updates; #deleted; #fingerprint;
-    get [Symbol.for("clustermap.streamingLinks")]() { return true; }
 
     constructor(input, mode = null) {
       if (mode === sharedBase) {
@@ -5755,7 +5720,6 @@
   // One chart can contain a factorised base and ordinary gene/span links. The
   // factorised links come first in painter order, followed by explicit links.
   class MixedLinkStore {
-    get [Symbol.for("clustermap.streamingLinks")]() { return true; }
     constructor({ matches, links }, mode = null) {
       if (!(matches instanceof FactorisedMatches) || !(links instanceof CompactLinkStore)) {
         throw new TypeError("Mixed links require factorised matches and a compact explicit link store.");
@@ -19299,9 +19263,8 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       let cached = dataViews.get(data);
       if (!cached || cached.links !== data.links) {
         const links = data.links;
-        const view = new Proxy(data, { get: (target, key, receiver) => key === "links"
-          ? links instanceof FactorisedMatches || links instanceof MixedLinkStore ? links : linkArrayView(links) : Reflect.get(target, key, receiver) });
-        cached = { links, view };
+        cached = { links, view: new Proxy(data, { get: (target, key, receiver) =>
+          key === "links" ? links : Reflect.get(target, key, receiver) }) };
         dataViews.set(data, cached);
       }
       return cached.view;

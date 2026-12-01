@@ -341,7 +341,7 @@ test("projects retain dangling links and memberships after deleting a gene", asy
     chart.patch([{ type: "genes.delete", ids: ["a0"] }]);
     const before = chart.exportSvg(), project = JSON.parse(JSON.stringify(chart.exportProject()));
     chart.loadProject(project);
-    return { unchanged: before === chart.exportSvg(), links: chart.data().links,
+    return { unchanged: before === chart.exportSvg(), links: [...chart.data().links.values()],
       members: chart.data().groups[0].genes, deleted: !chart.data().clusters[0].loci[0].genes.some(({ uid }) => uid === "a0") };
   });
   expect(result.unchanged).toBe(true);

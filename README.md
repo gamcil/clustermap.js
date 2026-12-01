@@ -551,15 +551,15 @@ Coordinates in columns for gene endpoints are ignored. The optional columns
 add 34 bytes per link in that table; gene-only tables without `spans` do not
 allocate them. Ownership transfer also transfers all span-column buffers.
 
-For both input forms, `data().links` and `visibleData().links` are read-only,
-lazy array views: indexing, iteration and array methods work, but operations
-such as `map`, `filter`, JSON serialization or `chart.exportProject()` can still
-materialize many records. The views cannot be passed to `structuredClone`;
-use `chart.exportProject()` for an owned object snapshot or `exportProjectBlob()`
-to serialize without expanding the full link table at once. Existing projects
-remain object-array based when reopened. The data editor pages link sets larger
-than 1,000 records; its search and sort cover all links, and select-all applies
-to the current page.
+`data().links` and `visibleData().links` expose the same lazy link lookup for
+all input forms. Use `links.get(uid)`, `links.has(uid)` or `links.values()`;
+the latter returns an iterator rather than expanding the table. To create an
+array explicitly, use `[...links.values()]`. Use `chart.patch()` to edit links,
+`chart.exportProject()` for an owned object snapshot, or `exportProjectBlob()`
+to serialize without expanding the full table at once. The data editor pages
+large link sets. Explicit links support search and sort across the whole table;
+factorised and mixed links stream one page at a time, with search and sort
+applied to that page. Select-all applies to the current page.
 
 A host that persists the same canonical link table separately can avoid saving
 it twice. Keep the original unedited `CompactLinkStore` as `base`, and save the

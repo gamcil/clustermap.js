@@ -37,7 +37,7 @@ test("link rows display, filter and sort locus spans in both small and paged vie
 });
 
 test("compact span rows remain paged and searchable", async () => {
-  const { CompactLinkStore, linkArrayView } = await import("../../src/data/linkStore.mjs");
+  const { CompactLinkStore } = await import("../../src/data/linkStore.mjs");
   const count = 1001, zeros = () => new Float64Array(count), ends = () => new Float64Array(count).fill(20);
   const store = new CompactLinkStore({ genes: [], query: new Uint32Array(count), target: new Uint32Array(count).fill(1),
     identity: new Float32Array(count).fill(0.9), similarity: new Float32Array(count).fill(1),
@@ -45,7 +45,7 @@ test("compact span rows remain paged and searchable", async () => {
       queryStart: zeros(), queryEnd: ends(), targetStart: zeros(), targetEnd: ends() } });
   let reads = 0; const get = store.getAt.bind(store);
   store.getAt = (position) => { reads++; return get(position); };
-  const model = fixture(); model.data.links = linkArrayView(store);
+  const model = fixture(); model.data.links = store;
   const result = model.view(options({ kind: "links", filter: "a1:1-20", sort: { key: "source", direction: 1 } }));
   assert.equal(result.total, count);
   assert.equal(result.rows.length, 250);
@@ -119,7 +119,7 @@ test("plot targets preserve typed IDs and include selected groups outside the fi
 });
 
 test("large compact link views page sorted and filtered rows without expanding the link table", async () => {
-  const { CompactLinkStore, linkArrayView } = await import("../../src/data/linkStore.mjs");
+  const { CompactLinkStore } = await import("../../src/data/linkStore.mjs");
   const count = 1250, genes = ["a", "b", "c"];
   const store = new CompactLinkStore({ genes,
     query: Uint32Array.from({ length: count }, (_, i) => i % 3),
@@ -131,7 +131,7 @@ test("large compact link views page sorted and filtered rows without expanding t
   store.getAt = (position) => { reads++; return get(position); };
   const model = new DataPanelModel();
   model.data = { clusters: [{ uid: "cluster", loci: [{ uid: "locus", genes: genes.map((uid) => ({ uid, label: `Gene ${uid}` })) }] }],
-    groups: [{ uid: "group", genes }], links: linkArrayView(store) };
+    groups: [{ uid: "group", genes }], links: store };
   const settings = options({ kind: "links", sort: { key: "identity", direction: -1 }, page: 0 });
   const first = model.view(settings);
   assert.equal(first.total, count);
