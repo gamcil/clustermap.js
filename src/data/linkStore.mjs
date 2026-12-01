@@ -1,4 +1,4 @@
-import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
+import { clonePlainValue, isPlainObject, isRecordId, sameValue } from "../utils/values.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
 import { editableLinkFields as editableFields, validateRecordFields } from "./validation.mjs";
 
@@ -8,12 +8,6 @@ import { editableLinkFields as editableFields, validateRecordFields } from "./va
 const sharedColumns = Symbol("shared compact columns");
 const transferredColumns = Symbol("transferred compact columns");
 const recordColumns = Symbol("columns built from validated records");
-function sameValue(a, b) {
-  if (Object.is(a, b) || a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
-}
 function validateCompactColumns({ genes, query, target, identity, similarity, spans = null, ids = null } = {}) {
   if (!Array.isArray(genes) || !genes.every(isRecordId)) {
     throw new TypeError("Compact links require a gene ID dictionary.");

@@ -144,6 +144,14 @@ test("sparse edits affect only one pair and round trip across equivalent bases",
   assert.throws(() => base.withUpdates([{ uid: links[0].uid, changes: { query: {} } }]), /unsupported/);
 });
 
+test("factorised restoration compares records by value rather than property order", () => {
+  const base = new FactorisedMatches(fixture()), link = [...base.values()][0];
+  const deleted = base.withDeleted([link.uid]);
+  const reordered = { target: link.target, query: link.query, similarity: link.similarity, identity: link.identity, uid: link.uid };
+  assert.deepEqual(deleted.withRestored([{ index: 0, link: reordered }]).get(link.uid), link);
+  assert.throws(() => deleted.withRestored([{ index: 0, link: { ...reordered, similarity: 0 } }]), /canonical/);
+});
+
 test("factorised visibility matches existing filtering for each cluster pair", () => {
   const data = fixture();
   data.setOffsets = new Uint32Array([0, 4, 6]);
@@ -256,6 +264,20 @@ test("chart link operations and their inverses retain sparse factorised edits", 
   assert.equal(index.linkById.get(uid).label, "marked");
   applyChartOperations(data, index, updated.inverse);
   assert.equal(index.linkById.get(uid).label, undefined);
+});
+
+test("rebinding edited factorised indexes reuses the existing hierarchy", () => {
+  let reads = 0;
+  const source = new FactorisedMatches(fixture());
+  const clusters = [["first", ["a", "b"]], ["second", ["c", "d"]], ["third", ["e", "f"]]]
+    .map(([uid, genes]) => ({ uid, loci: [{ uid: `${uid}-locus`, genes: genes.map((id) => ({ get uid() { reads++; return id; } })) }] }));
+  const data = { links: source, clusters, groups: [] }, index = createChartIndex(data);
+  const previous = index.linksByGeneId, uid = factorisedLinkId("a", "c");
+  reads = 0;
+  applyChartOperations(data, index, [{ type: "links.update", ids: [uid], changes: { label: "new" } }]);
+  assert.equal(reads, 0);
+  assert.equal(index.linksByGeneId.get("a").find((link) => link.uid === uid).label, "new");
+  assert.equal(previous.get("a").find((link) => link.uid === uid).label, undefined);
 });
 
 test("scene projects factorised links only for adjacent clusters, including after reorder", () => {

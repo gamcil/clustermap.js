@@ -1,4 +1,4 @@
-import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
+import { clonePlainValue, isPlainObject, isRecordId, sameValue } from "../utils/values.mjs";
 import { editableLinkFields as editableFields, validateRecordFields } from "./validation.mjs";
 
 const transferColumns = Symbol("transfer columns");
@@ -426,7 +426,7 @@ export class FactorisedMatches {
       if (!next.#deleted.has(uid)) throw new TypeError(`Unknown deleted factorised link ID ${uid}.`);
       if (typeof entry === "object" && entry !== null) {
         const position = next.#find(uid), original = position && next.#record(...position);
-        if (!original || JSON.stringify(original) !== JSON.stringify(entry.link)) {
+        if (!original || !sameValue(original, entry.link)) {
           throw new TypeError("Factorised links can only restore deleted canonical records.");
         }
       }

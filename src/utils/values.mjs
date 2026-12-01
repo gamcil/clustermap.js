@@ -11,6 +11,13 @@ export function clonePlainValue(value) {
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clonePlainValue(child)]));
 }
 
+export function sameValue(a, b) {
+  if (Object.is(a, b) || a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
 export const sameArray = (one, two) => one === two || Array.isArray(one) && Array.isArray(two) &&
   one.length === two.length && one.every((value, index) => value === two[index]);
 
