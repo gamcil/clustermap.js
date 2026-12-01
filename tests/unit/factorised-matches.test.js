@@ -370,7 +370,12 @@ test("mixed links share chart indexes, filtering, grouping, edits and snapshots"
   assert.ok([...linkQuery(mixed, subsetIndex).forGene("a")].some(({ uid }) => uid === "link-0"));
   assert.deepEqual([...linkQuery(mixed, subsetIndex, { visible: true }).forGene("a")], []);
   assert.ok(ids.includes("link-0")); assert.ok(ids.includes("link-1"));
-  assert.deepEqual(createLinkGroups(mixed), createLinkGroups([...mixed.values()]));
+  const expectedGroups = createLinkGroups([...mixed.values()]);
+  links.getAt = () => { throw new Error("grouping materialized an explicit link"); };
+  assert.deepEqual(createLinkGroups(mixed), expectedGroups);
+  delete links.getAt;
+  const availableGenes = new Set(["a", "b", "c", "d", "e", "f"]), availableLoci = new Set(["l0", "l1", "l2"]);
+  assert.deepEqual(mixed.identityExtent(availableGenes, availableLoci), [0.699999988079071, 1]);
   const opts = { geneForUid: (uid) => index.geneById.get(uid), locusForUid: (uid) => {
     const locus = index.locusById.get(uid); return locus && { ...locus, clusterUid: clusters.find((c) => c.loci.includes(locus)).uid };
   }, groupForGene: () => 0, bestOnly: true, threshold: 0 };
@@ -378,6 +383,10 @@ test("mixed links share chart indexes, filtering, grouping, edits and snapshots"
   const visible = createLinkVisibility(mixed, opts, mixed, index);
   for (const uid of ids) assert.equal(visible.has(uid), expected.has(uid));
   const factor = ids.find((uid) => uid.startsWith("factorised:"));
+  assert.equal(mixed.withUpdates([{ uid: factor, changes: { hidden: true } }]).links, links);
+  assert.equal(mixed.withUpdates([{ uid: "link-0", changes: { hidden: true } }]).matches, matches);
+  assert.equal(mixed.withDeleted([factor]).links, links);
+  assert.equal(mixed.withDeleted(["link-0"]).matches, matches);
   const result = applyChartOperations(data, index, [{ type: "links.delete", ids: [factor, "link-1"] }]);
   assert.equal(query.has(factor), true);
   assert.ok([...query.forClusters("c0", "c1")].some(({ uid }) => uid === factor));

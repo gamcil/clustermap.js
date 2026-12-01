@@ -181,6 +181,24 @@ export class CompactLinkStore {
       ...clonePlainValue(this.#extras?.get(physical)?.fields), ...this.#overrides.get(physical) };
   }
   get(uid) { const position = this.order(uid); return position === undefined ? undefined : this.getAt(position); }
+  forEachGroupConnection(visit, join, availableGenes = null) {
+    for (let i = 0; i < this.size; i++) {
+      const query = this.queryAt(i), target = this.targetAt(i);
+      if (query === undefined || target === undefined || availableGenes && (!availableGenes.has(query) || !availableGenes.has(target))) continue;
+      visit(query); visit(target); join(query, target);
+    }
+  }
+  identityExtent(availableGenes, availableLoci) {
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i < this.size; i++) {
+      const query = this.queryAt(i), target = this.targetAt(i);
+      if (!(query === undefined ? availableLoci.has(this.queryLocusAt(i)) : availableGenes.has(query)) ||
+          !(target === undefined ? availableLoci.has(this.targetLocusAt(i)) : availableGenes.has(target))) continue;
+      const value = Number(this.identityAt(i));
+      if (Number.isFinite(value)) { min = Math.min(min, value); max = Math.max(max, value); }
+    }
+    return min === Infinity ? null : [min, max];
+  }
   // A deterministic checksum catches an accidentally mismatched base on load.
   // It is not a cryptographic integrity or authenticity guarantee.
   get fingerprint() {
