@@ -1213,16 +1213,18 @@ export default function clusterMap() {
     applyConfiguration(_);
     return my;
   };
-  const dataViews = new WeakMap();
-  const dataReadView = (data, index) => {
+  const dataViews = new WeakMap(), visibleDataViews = new WeakMap();
+  const dataReadView = (data, index, visible = false) => {
     if (!data) return data;
-    let cached = dataViews.get(data);
-    if (!cached || cached.links !== data.links || cached.genes !== index.linksByGeneId || cached.pairs !== index.linksByClusterPair) {
-      const links = data.links, query = linkQuery(links, index);
-      cached = { links, genes: index.linksByGeneId, pairs: index.linksByClusterPair,
+    const views = visible ? visibleDataViews : dataViews;
+    let cached = views.get(data);
+    if (!cached || cached.links !== data.links || cached.genes !== index.linksByGeneId || cached.pairs !== index.linksByClusterPair ||
+        cached.geneById !== index.geneById || cached.locusById !== index.locusById) {
+      const links = data.links, query = linkQuery(links, index, { visible });
+      cached = { links, genes: index.linksByGeneId, pairs: index.linksByClusterPair, geneById: index.geneById, locusById: index.locusById,
         view: new Proxy(data, { get: (target, key, receiver) =>
           key === "links" ? query : Reflect.get(target, key, receiver) }) };
-      dataViews.set(data, cached);
+      views.set(data, cached);
     }
     return cached.view;
   };
@@ -1238,7 +1240,7 @@ export default function clusterMap() {
     emitHistoryChange();
     return my;
   };
-  my.visibleData = () => dataReadView(plotData, plotIndex);
+  my.visibleData = () => dataReadView(plotData, plotIndex, true);
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
     if (!container) return null;

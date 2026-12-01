@@ -366,6 +366,9 @@ test("mixed links share chart indexes, filtering, grouping, edits and snapshots"
   assert.deepEqual([...query.forClusters("c1", "c0")].map(({ uid }) => uid), ids);
   assert.deepEqual([...query.forGene("a")], index.linksByGeneId.get("a"));
   assert.deepEqual([...query.forClusters("missing", "c0")], []);
+  const subsetIndex = createChartIndex({ ...data, clusters: [clusters[0]] });
+  assert.ok([...linkQuery(mixed, subsetIndex).forGene("a")].some(({ uid }) => uid === "link-0"));
+  assert.deepEqual([...linkQuery(mixed, subsetIndex, { visible: true }).forGene("a")], []);
   assert.ok(ids.includes("link-0")); assert.ok(ids.includes("link-1"));
   assert.deepEqual(createLinkGroups(mixed), createLinkGroups([...mixed.values()]));
   const opts = { geneForUid: (uid) => index.geneById.get(uid), locusForUid: (uid) => {

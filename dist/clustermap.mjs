@@ -5770,13 +5770,20 @@ class MixedLinkStore {
 // A query captures both the link store and its index, so an older chart view
 // continues to describe the links it was created with after a later edit.
 const sources = new WeakMap();
-function linkQuery(source, index) {
+function linkQuery(source, index, { visible = false } = {}) {
   const genes = index.linksByGeneId, pairs = index.linksByClusterPair;
+  const geneById = index.geneById, locusById = index.locusById;
+  const present = (endpoint) => endpoint.kind === "span"
+    ? locusById.has(endpoint.locusId) : geneById.has(endpointGeneId(endpoint));
   const query = {
     get: (uid) => source.get(uid),
     has: (uid) => source.has(uid),
     values: () => source.values(),
-    forGene: (uid) => genes.records(uid),
+    *forGene(uid) {
+      for (const link of genes.records(uid)) {
+        if (!visible || present(link.query) && present(link.target)) yield link;
+      }
+    },
     forClusters: (left, right) => pairs.records(clusterPairKey(left, right)),
   };
   // Position access lets the editor sort explicit columns without creating a
@@ -19286,16 +19293,18 @@ function clusterMap() {
     applyConfiguration(_);
     return my;
   };
-  const dataViews = new WeakMap();
-  const dataReadView = (data, index) => {
+  const dataViews = new WeakMap(), visibleDataViews = new WeakMap();
+  const dataReadView = (data, index, visible = false) => {
     if (!data) return data;
-    let cached = dataViews.get(data);
-    if (!cached || cached.links !== data.links || cached.genes !== index.linksByGeneId || cached.pairs !== index.linksByClusterPair) {
-      const links = data.links, query = linkQuery(links, index);
-      cached = { links, genes: index.linksByGeneId, pairs: index.linksByClusterPair,
+    const views = visible ? visibleDataViews : dataViews;
+    let cached = views.get(data);
+    if (!cached || cached.links !== data.links || cached.genes !== index.linksByGeneId || cached.pairs !== index.linksByClusterPair ||
+        cached.geneById !== index.geneById || cached.locusById !== index.locusById) {
+      const links = data.links, query = linkQuery(links, index, { visible });
+      cached = { links, genes: index.linksByGeneId, pairs: index.linksByClusterPair, geneById: index.geneById, locusById: index.locusById,
         view: new Proxy(data, { get: (target, key, receiver) =>
           key === "links" ? query : Reflect.get(target, key, receiver) }) };
-      dataViews.set(data, cached);
+      views.set(data, cached);
     }
     return cached.view;
   };
@@ -19311,7 +19320,7 @@ function clusterMap() {
     emitHistoryChange();
     return my;
   };
-  my.visibleData = () => dataReadView(plotData, plotIndex);
+  my.visibleData = () => dataReadView(plotData, plotIndex, true);
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
     if (!container) return null;

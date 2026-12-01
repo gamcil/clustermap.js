@@ -341,17 +341,23 @@ test("factorised and coordinate-span links coexist through edits and compact res
     const matches = new FactorisedMatches({ genes: ["a", "b", "c"], geneClusterRanks: new Uint32Array([0, 1, 2]),
       setOffsets: new Uint32Array([0, 3]), setGenes: new Uint32Array([0, 1, 2]),
       querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
-    const links = new CompactLinkStore({ genes: [], query: new Uint32Array([0]), target: new Uint32Array([1]),
-      identity: new Float32Array([0.8]), similarity: new Float32Array([0.9]), spans: {
-        loci: ["l-a", "l-b"], kinds: new Uint8Array([3]), orientation: new Int8Array([-1]),
-        queryStart: new Float64Array([5]), queryEnd: new Float64Array([15]),
-        targetStart: new Float64Array([20]), targetEnd: new Float64Array([30]) } });
+    const links = new CompactLinkStore({ genes: ["a", "b"], query: new Uint32Array([0, 0]), target: new Uint32Array([1, 1]),
+      identity: new Float32Array([0.8, 0.8]), similarity: new Float32Array([0.9, 0.9]), spans: {
+        loci: ["l-a", "l-b"], kinds: new Uint8Array([3, 0]), orientation: new Int8Array([-1, 0]),
+        queryStart: new Float64Array([5, 0]), queryEnd: new Float64Array([15, 0]),
+        targetStart: new Float64Array([20, 0]), targetEnd: new Float64Array([30, 0]) } });
     const base = new MixedLinkStore({ matches, links });
     const chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
     d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
     const query = chart.data().links;
     const queryInterface = query.has("link-0") && query.get("link-0").uid === "link-0" &&
       [...query.values()].some((link) => link.uid === "link-0");
+    chart.remove({ clusters: ["b"] });
+    const visibleGeneLinks = [...chart.visibleData().links.forGene("a")];
+    const fullGeneLinks = [...chart.data().links.forGene("a")];
+    const visibleScope = !visibleGeneLinks.some(({ uid }) => uid === "link-1") &&
+      fullGeneLinks.some(({ uid }) => uid === "link-1");
+    chart.undo();
     const count = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
       .filter((path) => path.getAttribute("d")).length;
     const initial = count();
@@ -364,9 +370,9 @@ test("factorised and coordinate-span links coexist through edits and compact res
     const direct = [...new DOMParser().parseFromString(second.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
       .filter((path) => path.getAttribute("d")).length;
     second.destroy(); secondHost.remove(); chart.destroy(); host.remove();
-    return { initial, deleted, reopened, direct, queryInterface };
+    return { initial, deleted, reopened, direct, queryInterface, visibleScope };
   });
-  expect(result).toEqual({ initial: 3, deleted: 2, reopened: 2, direct: 2, queryInterface: true });
+  expect(result).toEqual({ initial: 4, deleted: 3, reopened: 3, direct: 3, queryInterface: true, visibleScope: true });
 });
 
 test("SVG drag previews reveal newly adjacent factorised links", async ({ page }) => {
