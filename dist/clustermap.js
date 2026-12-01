@@ -16831,13 +16831,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       ],
     });
     let bindGroup = createBindGroup();
-    let linkBuffer = null;
-    let linkEdgeBuffer = null;
-    let trackBuffer = null;
-    let geneBuffer = null;
-    let geneEdgeBuffer = null;
-    let linkCount = 0;
-    let linkEdgeCount = 0;
+    const geometryBuffers = { links: [], linkEdges: [], tracks: [], genes: [], geneEdges: [] };
     let previewLinkCount = 0;
     let previewLinksActive = false;
     let linkIndicesCulled = false;
@@ -16845,9 +16839,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let linkRecordIndexByUid = new Map();
     let clusterPreviewIndexCache = new Map();
     let uploadedPreviewRecords = null;
-    let trackCount = 0;
-    let geneCount = 0;
-    let geneEdgeCount = 0;
     let scene = null;
     let preview = null;
     let geometry = null, geometryConfig = null, animationBaseScene = null;
@@ -17137,30 +17128,40 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       device.queue.writeBuffer(locusTransformBuffer, 0, transforms);
     };
 
-    const bufferForName = (name) => ({
-      links: linkBuffer,
-      linkEdges: linkEdgeBuffer,
-      tracks: trackBuffer,
-      genes: geneBuffer,
-      geneEdges: geneEdgeBuffer,
-    })[name];
     const write = (name, range, values) => {
-      const buffer = bufferForName(name);
-      if (!buffer || !range || range.length !== values.length) return;
-      device.queue.writeBuffer(buffer, range.offset * 4, values.buffer, values.byteOffset, values.byteLength);
+      if (!range || range.length !== values.length) return;
+      for (const chunk of geometryBuffers[name]) {
+        const start = Math.max(range.offset, chunk.offset), end = Math.min(range.offset + range.length, chunk.offset + chunk.length);
+        if (start < end) device.queue.writeBuffer(chunk.buffer, (start - chunk.offset) * 4, values.subarray(start - range.offset, end - range.offset));
+      }
     };
     const uploadGeometry = (nextGeometry) => {
-      const { data } = nextGeometry;
-      linkBuffer = bufferFor(device, linkBuffer, data.links);
-      linkEdgeBuffer = bufferFor(device, linkEdgeBuffer, data.linkEdges);
-      trackBuffer = bufferFor(device, trackBuffer, data.tracks);
-      geneBuffer = bufferFor(device, geneBuffer, data.genes);
-      geneEdgeBuffer = bufferFor(device, geneEdgeBuffer, data.geneEdges);
-      linkCount = data.links.length / 7;
-      linkEdgeCount = data.linkEdges.length / 10;
-      trackCount = data.tracks.length / 10;
-      geneCount = data.genes.length / 7;
-      geneEdgeCount = data.geneEdges.length / 10;
+      for (const [name, data] of Object.entries(nextGeometry.data)) {
+        // Triangle buffers must split on a whole triangle; stroke buffers split
+        // on a whole instance. Both remain in the original painter order.
+        const alignment = name === "links" || name === "genes" ? 21 : 10;
+        const limit = device.limits?.maxBufferSize ?? Infinity;
+        const chunkLength = Number.isFinite(limit) ? Math.floor(limit / (alignment * 4)) * alignment : data.length;
+        if (data.length && !chunkLength) throw new RangeError(`WebGPU ${name} geometry exceeds the device buffer limit.`);
+        const previous = geometryBuffers[name], chunks = [];
+        for (let offset = 0; offset < data.length; offset += chunkLength) {
+          const values = data.subarray(offset, Math.min(offset + chunkLength, data.length));
+          chunks.push({ offset, length: values.length, buffer: bufferFor(device, previous[chunks.length]?.buffer, values) });
+        }
+        for (let i = chunks.length; i < previous.length; i++) previous[i].buffer.destroy();
+        geometryBuffers[name] = chunks;
+      }
+    };
+    const drawGeometry = (pass, name, ranges, stride, strokes = false) => {
+      for (const chunk of geometryBuffers[name]) {
+        pass.setVertexBuffer(0, chunk.buffer);
+        for (const [first, last] of ranges || [[chunk.offset, chunk.offset + chunk.length]]) {
+          const start = Math.max(first, chunk.offset), end = Math.min(last, chunk.offset + chunk.length);
+          if (start >= end) continue;
+          if (strokes) pass.draw(6, (end - start) / stride, 0, (start - chunk.offset) / stride);
+          else pass.draw((end - start) / stride, 1, (start - chunk.offset) / stride);
+        }
+      }
     };
     const visibleDrawRanges = (kind, fields, ids) => {
       const rangesByField = Object.fromEntries(fields.map((field) => [field, []]));
@@ -17548,10 +17549,8 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
               pass.setBindGroup(0, bindGroup);
               pass.draw(60, previewLinkCount);
             }
-          } else if (linkBuffer) {
-            pass.setVertexBuffer(0, linkBuffer);
-            if (linkDrawRanges) for (const [first, end] of linkDrawRanges.links) pass.draw((end - first) / 7, 1, first / 7);
-            else pass.draw(linkCount);
+          } else {
+            drawGeometry(pass, "links", linkDrawRanges?.links, 7);
           }
           if (previewLinksActive) {
             if (previewLinkCount) {
@@ -17559,38 +17558,21 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
               pass.setBindGroup(0, bindGroup);
               pass.draw(132, previewLinkCount);
             }
-          } else if (linkEdgeBuffer) {
+          } else if (geometryBuffers.linkEdges.length) {
             pass.setPipeline(strokePipeline);
             pass.setBindGroup(0, bindGroup);
-            pass.setVertexBuffer(0, linkEdgeBuffer);
-            if (linkDrawRanges) {
-              for (const [first, end] of linkDrawRanges.linkEdges) pass.draw(6, (end - first) / 10, 0, first / 10);
-            } else pass.draw(6, linkEdgeCount);
+            drawGeometry(pass, "linkEdges", linkDrawRanges?.linkEdges, 10, true);
           }
         }
         pass.setPipeline(strokePipeline);
         pass.setBindGroup(0, bindGroup);
-        if (trackBuffer) {
-          pass.setVertexBuffer(0, trackBuffer);
-          if (trackDrawRanges) {
-            for (const [first, end] of trackDrawRanges.tracks) pass.draw(6, (end - first) / 10, 0, first / 10);
-          } else pass.draw(6, trackCount);
-        }
+        drawGeometry(pass, "tracks", trackDrawRanges?.tracks, 10, true);
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, bindGroup);
-        if (geneBuffer) {
-          pass.setVertexBuffer(0, geneBuffer);
-          if (geneDrawRanges) for (const [first, end] of geneDrawRanges.genes) pass.draw((end - first) / 7, 1, first / 7);
-          else pass.draw(geneCount);
-        }
+        drawGeometry(pass, "genes", geneDrawRanges?.genes, 7);
         pass.setPipeline(strokePipeline);
         pass.setBindGroup(0, bindGroup);
-        if (geneEdgeBuffer) {
-          pass.setVertexBuffer(0, geneEdgeBuffer);
-          if (geneDrawRanges) {
-            for (const [first, end] of geneDrawRanges.geneEdges) pass.draw(6, (end - first) / 10, 0, first / 10);
-          } else pass.draw(6, geneEdgeCount);
-        }
+        drawGeometry(pass, "geneEdges", geneDrawRanges?.geneEdges, 10, true);
         if (annotationCount || annotationKeyCount) {
           const ranges = annotationDrawRanges(nextPreview, worldViewport(camera, { width, height }));
           if (ranges.background.length || ranges.cells.length || ranges.keys.length) {
@@ -17620,14 +17602,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         destroyed = true;
         device.removeEventListener?.("uncapturederror", deviceError);
         context.unconfigure?.();
-        linkBuffer?.destroy();
-        linkEdgeBuffer?.destroy();
+        for (const chunks of Object.values(geometryBuffers)) for (const chunk of chunks) chunk.buffer.destroy();
         linkRecordBuffer.destroy();
         previewLinkRecordBuffer.destroy();
         linkIndexBuffer.destroy();
-        trackBuffer?.destroy();
-        geneBuffer?.destroy();
-        geneEdgeBuffer?.destroy();
         annotationBuffer?.destroy();
         annotationKeyBuffer?.destroy();
         clusterOffsetBuffer.destroy();

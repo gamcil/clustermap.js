@@ -5,7 +5,7 @@ import { createWebGpuRenderer } from "../../src/renderers/webgpu.js";
 import { normalizeChartData } from "../../src/data/normalize.mjs";
 import { createChartIndex } from "../../src/data/index.mjs";
 import { createChartRuntime } from "../../src/chart/runtime.js";
-import { createClusterDragPreview, createLocusOffsetsPreview, createLocusFlipPreview, createLocusFlipTransition,
+import { createClusterDragPreview, createLocusOffsetsPreview, createLocusFlipPreview, createLocusFlipTransition, createLocusTrimPreview,
   locusFlipTransitionFrame, linkGeometryForPreview, interpolateScene } from "../../src/scene/preview.mjs";
 import { createLargeTestingData } from "../../fixtures/synthetic.mjs";
 import { annotationOffsetForPreview, annotationPanelsForFrame } from "../../src/annotations/model.mjs";
@@ -103,6 +103,43 @@ test("WebGPU rejects oversized link storage before creating an invalid buffer", 
     camera: { x: 0, y: 0, k: 1 }, width: 800, height: 400, pixelRatio: 1 }),
   /link records buffer requires 256 bytes, exceeding maxStorageBufferBindingSize 64/);
   assert.equal(buffers.some((buffer) => (buffer.usage & GPUBufferUsage.STORAGE) && buffer.size > 64), false);
+});
+
+test("WebGPU splits vertex geometry at device limits while preserving draws and updates", async (t) => {
+  const standard = await gpuHarness(t), limited = await gpuHarness(t, undefined,
+    { maxBufferSize: 4096, maxStorageBufferBindingSize: 4096 });
+  const data = normalizeChartData(createLargeTestingData({ clusterCount: 4, genesPerCluster: 4 }));
+  const runtime = createChartRuntime(), state = createChartState(data);
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state);
+  const scene = runtime.updateScene(data), options = { nextScene: scene, scales: runtime.scales, config: runtime.renderConfig,
+    camera: { x: 0, y: 0, k: 1 }, width: 2000, height: 1000, pixelRatio: 1 };
+  const totals = (draws) => draws.reduce((result, draw) => {
+    result[draw.entryPoint] = (result[draw.entryPoint] || 0) + draw.args[0] * (draw.args[1] ?? 1);
+    return result;
+  }, {});
+  standard.renderer.render(options); limited.renderer.render(options);
+  assert.deepEqual(totals(limited.draws), totals(standard.draws));
+  const vertices = limited.buffers.filter((buffer) => buffer.usage & GPUBufferUsage.VERTEX);
+  assert.ok(vertices.length > 5, "large geometry spans multiple buffers");
+  assert.ok(vertices.every((buffer) => buffer.size <= 4096));
+  standard.draws.length = limited.draws.length = 0;
+  const cropped = { ...options, width: 100, height: 25 };
+  standard.renderer.render(cropped); limited.renderer.render(cropped);
+  assert.deepEqual(totals(limited.draws), totals(standard.draws), "culled ranges cross buffers correctly");
+  const locus = data.clusters[0].loci[0];
+  const preview = createLocusOffsetsPreview(scene, new Map([[locus.uid, scene.loci.get(locus.uid).localX + 10]]),
+    { alignLabels: runtime.renderConfig.cluster.alignLabels });
+  standard.draws.length = limited.draws.length = 0;
+  standard.renderer.render({ ...options, preview }); limited.renderer.render({ ...options, preview });
+  assert.deepEqual(totals(limited.draws), totals(standard.draws));
+  standard.renderer.render(options); limited.renderer.render(options);
+  const display = scene.loci.get(locus.uid);
+  const trim = createLocusTrimPreview(scene, locus.uid, { start: display.state.start + 5, end: display.state.end },
+    { localXFor: (uid) => scene.loci.get(uid).localX, scaleX: runtime.scales.x, alignLabels: false });
+  standard.draws.length = limited.draws.length = 0;
+  standard.renderer.render({ ...options, preview: trim }); limited.renderer.render({ ...options, preview: trim });
+  assert.deepEqual(totals(limited.draws), totals(standard.draws), "trim updates work across buffer boundaries");
+  standard.renderer.render(options); limited.renderer.render(options);
 });
 
 test("WebGPU builds nonadjacent link records only for row previews", async (t) => {
