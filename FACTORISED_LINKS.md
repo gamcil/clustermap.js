@@ -31,7 +31,7 @@ The example match implies `gene-a` → `gene-b`; `gene-c` → `gene-b` is not el
 
 `new FactorisedMatches(input)` copies the typed columns and gene dictionary. `FactorisedMatches.fromTransferred(input)` validates first, then transfers the column buffers into the source; all caller views of those buffers become detached. Use this when Clinker can give up ownership. A Rust-to-JavaScript copy may still occur before worker transfer. Do not mutate arrays owned by the source.
 
-Individual link IDs are deterministic strings encoding the ordered gene-ID pair. Prefer IDs returned from the chart or `linksForClusters()` over constructing strings. `chart.data().links` is a `FactorisedMatches` source for this input, not an array. `get(uid)` and `has(uid)` look up an individual link. `linksForClusters(a, b)` accepts **original numeric cluster ranks**, yields eligible links in analysis order, and does not depend on display order. `values()` streams all links and can take considerable time for large inputs; it does not retain the expanded result.
+Individual link IDs are deterministic strings encoding the ordered gene-ID pair. Prefer IDs returned from the chart over constructing strings. `chart.data().links` exposes `get(uid)`, `has(uid)`, `values()`, `forGene(geneId)` and `forClusters(clusterA, clusterB)` for every link representation. Cluster queries use chart cluster IDs and stream eligible links in analysis order. On the underlying `FactorisedMatches` base, `linksForClusters(a, b)` instead accepts original numeric cluster ranks. `values()` streams all links and can take considerable time for large inputs; it does not retain the expanded result.
 
 To include explicit gene or coordinate-span links in the same figure, combine the two unedited sources:
 

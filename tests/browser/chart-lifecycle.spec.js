@@ -4,9 +4,10 @@ for (const renderer of ["svg", "canvas"]) {
   test(`label alignment and tree guides reuse link data with ${renderer}`, async ({ page }) => {
     await page.goto(`http://127.0.0.1:8080/demo/?fixture=burnettii&test=1&renderer=${renderer}`);
     await page.waitForFunction(() => Boolean(window.__demoChart));
-    const result = await page.evaluate((renderer) => {
-      const chart = window.__demoChart, links = chart.data().links;
-      const store = links, identityAt = store.identityAt; let iterations = 0;
+    const result = await page.evaluate(async (renderer) => {
+      const chart = window.__demoChart;
+      const { CompactLinkStore } = await import("/dist/clustermap.mjs");
+      const store = CompactLinkStore.prototype, identityAt = store.identityAt; let iterations = 0;
       store.identityAt = function (position) { iterations++; return identityAt.call(this, position); };
       chart.clearHistory();
       chart.config({ cluster: { alignLabels: true, labelAlignment: "left" } });
@@ -22,7 +23,7 @@ for (const renderer of ["svg", "canvas"]) {
       const beforeFilterChange = iterations;
       chart.config({ link: { threshold: 0.95 } });
       const afterFilterChange = iterations;
-      delete store.identityAt;
+      store.identityAt = identityAt;
       return { beforeFilterChange, afterFilterChange, anchor, shown, guides, undone, redone, canUndo };
     }, renderer);
     expect(result.beforeFilterChange).toBe(0);
@@ -247,24 +248,33 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
       querySet: new Uint32Array([0]), targetSet: new Uint32Array([0]), identity: new Float32Array([1]), similarity: new Float32Array([1]) });
     const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
     d3.select(host).datum({ clusters, links: base, groups: [] }).call(chart);
-    const readBase = chart.data().links === base;
+    const readBase = chart.data().links.has([...base.values()][0].uid);
     let unsupportedProject = false;
     try { chart.exportProject(); } catch (error) { unsupportedProject = /original link base/.test(error.message); }
     const count = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("path.geneLink")]
       .filter((path) => path.getAttribute("d")).length;
     const initial = count();
     const uid = [...base.linksForClusters(0, 1)][0].uid;
-    const queryInterface = chart.data().links.has(uid) && chart.data().links.get(uid).uid === uid &&
-      [...chart.data().links.values()].some((link) => link.uid === uid);
+    const view = chart.data().links;
+    const queryInterface = view.has(uid) && view.get(uid).uid === uid &&
+      [...view.values()].some((link) => link.uid === uid) &&
+      [...view.forClusters("a", "b")].some((link) => link.uid === uid) &&
+      [...view.forGene("a")].some((link) => link.uid === uid);
+    chart.remove({ clusters: ["b"] });
+    const visibleScope = [...chart.visibleData().links.forClusters("a", "b")].length === 0 &&
+      [...chart.data().links.forClusters("a", "b")].some((link) => link.uid === uid);
+    chart.undo();
     chart.patch([{ type: "links.update", ids: [uid], changes: { label: "edited" } }]);
     chart.patch([{ type: "links.delete", ids: [uid] }]);
+    const retainedScope = [...view.forClusters("a", "b")].some((link) => link.uid === uid) &&
+      ![...chart.data().links.forClusters("a", "b")].some((link) => link.uid === uid);
     const deleted = count(); chart.undo(); const restored = count();
     const snapshot = JSON.parse(await chart.exportProjectBlob({ base }).text());
     const objectSnapshot = chart.exportProject({ base });
     chart.loadProject(snapshot, { base });
     const reopened = count();
     chart.destroy(); host.remove();
-    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, queryInterface, unsupportedProject,
+    return { initial, deleted, restored, reopened, edits: snapshot.linkEdits, readBase, queryInterface, visibleScope, retainedScope, unsupportedProject,
       sameFormat: snapshot.format === "clinker-project" && objectSnapshot.format === snapshot.format &&
         JSON.stringify(objectSnapshot.linkEdits) === JSON.stringify(snapshot.linkEdits) && !("links" in snapshot.data) };
   }, renderer);
@@ -275,6 +285,8 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
   expect(result.edits.updates).toHaveLength(1);
   expect(result.readBase).toBe(true);
   expect(result.queryInterface).toBe(true);
+  expect(result.visibleScope).toBe(true);
+  expect(result.retainedScope).toBe(true);
   expect(result.unsupportedProject).toBe(true);
   expect(result.sameFormat).toBe(true);
 });
@@ -414,15 +426,15 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
   test(`fitFigure frames bounds without rebuilding with ${renderer}`, async ({ page }) => {
     await page.goto("http://127.0.0.1:8080/demo/?fixture=burnettii&test=1");
     await page.waitForFunction(() => Boolean(window.__demoChart));
-    const result = await page.evaluate((renderer) => {
+    const result = await page.evaluate(async (renderer) => {
       const chart = window.__demoChart;
+      const { CompactLinkStore } = await import("/dist/clustermap.mjs");
       chart.config({ plot: { renderer, minZoom: 0.01, maxZoom: 10, transitionDuration: 0 } });
       const bounds = chart.figureBounds();
       const surface = document.querySelector(renderer === "svg" ? "svg.clusterMap" : "canvas.clusterMapCanvas");
       const viewport = surface.getBoundingClientRect();
-      const links = chart.data().links;
       let iterations = 0;
-      const store = links, queryAt = store.queryAt;
+      const store = CompactLinkStore.prototype, queryAt = store.queryAt;
       store.queryAt = function (position) { iterations++; return queryAt.call(this, position); };
       const history = [chart.canUndo(), chart.canRedo()];
       const returned = chart.fitFigure({ padding: 20, minimumReadableScale: 0 }) === chart;
@@ -430,7 +442,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const afterHistory = [chart.canUndo(), chart.canRedo()];
       let rejected = false;
       try { chart.fitFigure({ padding: -1 }); } catch (error) { rejected = error instanceof TypeError; }
-      delete store.queryAt;
+      store.queryAt = queryAt;
       return { bounds, viewport: { width: viewport.width, height: viewport.height }, camera,
         history, afterHistory, iterations, returned, rejected };
     }, renderer);
@@ -453,6 +465,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
         import("/src/chart/chart.js"),
         fetch("/fixtures/testing.json").then((response) => response.json()),
       ]);
+      const { CompactLinkStore } = await import("/src/data/linkStore.mjs");
       const host = document.querySelector(".chart-host");
       host.replaceChildren();
       const chart = clusterMap().config({ plot: { renderer, transitionDuration: 0 } });
@@ -460,7 +473,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.config({ plot: { minZoom: 0.2 } });
       const links = chart.data().links;
       let iterations = 0;
-      const store = links, queryAt = store.queryAt;
+      const store = CompactLinkStore.prototype, queryAt = store.queryAt;
       store.queryAt = function (position) { iterations++; return queryAt.call(this, position); };
       const history = [chart.canUndo(), chart.canRedo()];
       const next = { x: 37, y: 52, k: 1.25 };
@@ -473,7 +486,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const transform = d3.zoomTransform(surface);
       let rejected = false;
       try { chart.camera({ x: 0, y: 0, k: 0 }); } catch (error) { rejected = error instanceof TypeError; }
-      delete store.queryAt;
+      store.queryAt = queryAt;
       return { returned, stateCamera, history, afterHistory, iterations, rejected,
         transform: { x: transform.x, y: transform.y, k: transform.k } };
     }, renderer);
@@ -603,11 +616,15 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     chart.undo();
     const mixedUndo = JSON.stringify(chart.exportProject()) === JSON.stringify(compactRoundTrip);
     chart.loadProject(JSON.parse(JSON.stringify(project)));
-    const roundTrip = chart.exportProject(); chart.destroy(); host.remove();
+    const roundTrip = chart.exportProject();
+    chart.data(chart.data());
+    const queryInput = chart.data().links.has("link-0");
+    chart.destroy(); host.remove();
     return { queryInterface, initial, edited, oldView: oldView ?? null, deleted, restored, undone: undone ?? null,
-      visible, project, blob, roundTrip, compact, expectedCompact, compactRoundTrip, wrongRejected, unchangedAfterReject, mixedUndo };
+      visible, project, blob, roundTrip, compact, expectedCompact, compactRoundTrip, wrongRejected, unchangedAfterReject, mixedUndo, queryInput };
   }, renderer);
   expect(result.queryInterface).toBe(true);
+  expect(result.queryInput).toBe(true);
   expect(result.initial).toEqual(["link-0", "link-1"]);
   expect(result.edited).toBe(true);
   expect(result.oldView).toBe(null);

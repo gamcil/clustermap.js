@@ -10,6 +10,10 @@ function linkIndexView(map, current, records) {
     has: (key) => map.has(key),
     get: (key) => { const entry = map.get(key); return entry && Array.from(entry.values,
       (position) => records ? current.getAt(position) : current.uidAt(position)); },
+    *records(key) {
+      const entry = map.get(key);
+      if (entry) for (const position of entry.values) yield current.getAt(position);
+    },
     keys: () => map.keys(),
     *positionLists() { for (const entry of map.values()) yield entry.values; },
     withStore: (next) => linkIndexView(map, next, records),
@@ -108,6 +112,7 @@ export function createChartIndex(data) {
         const a = left.get(key), b = right.get(key);
         return a && b ? [...a, ...b] : a || b;
       },
+      *records(key) { yield* left.records(key); yield* right.records(key); },
       withStore: (next) => merge(name, left.withStore(next.matches), right.withStore(next.links)),
     });
     return { linksByGeneId: merge("linksByGeneId"), linksByLocusId: merge("linksByLocusId"), linksByClusterPair: merge("linksByClusterPair") };

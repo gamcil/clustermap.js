@@ -554,7 +554,14 @@ allocate them. Ownership transfer also transfers all span-column buffers.
 `data().links` and `visibleData().links` expose the same lazy link lookup for
 all input forms. Use `links.get(uid)`, `links.has(uid)` or `links.values()`;
 the latter returns an iterator rather than expanding the table. To create an
-array explicitly, use `[...links.values()]`. Use `chart.patch()` to edit links,
+array explicitly, use `[...links.values()]`. `links.forGene(geneId)` and
+`links.forClusters(clusterA, clusterB)` also return iterators, restricted to the
+requested gene or unordered pair of cluster IDs. Coordinate-span links are
+included in cluster-pair queries, and gene queries include gene endpoints.
+Scoped queries from `visibleData()` use the currently visible hierarchy.
+For factorised and mixed links, `values()` still streams the complete source.
+Use
+`chart.patch()` to edit links,
 `chart.exportProject()` for an owned object snapshot, or `exportProjectBlob()`
 to serialize without expanding the full table at once. The data editor pages
 large link sets. Explicit links support search and sort across the whole table;

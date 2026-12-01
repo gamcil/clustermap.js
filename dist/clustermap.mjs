@@ -5767,6 +5767,32 @@ class MixedLinkStore {
   }
 }
 
+// A query captures both the link store and its index, so an older chart view
+// continues to describe the links it was created with after a later edit.
+const sources = new WeakMap();
+function linkQuery(source, index) {
+  const genes = index.linksByGeneId, pairs = index.linksByClusterPair;
+  const query = {
+    get: (uid) => source.get(uid),
+    has: (uid) => source.has(uid),
+    values: () => source.values(),
+    forGene: (uid) => genes.records(uid),
+    forClusters: (left, right) => pairs.records(clusterPairKey(left, right)),
+  };
+  // Position access lets the editor sort explicit columns without creating a
+  // record for every row. Factorised sources intentionally remain streaming.
+  if (typeof source.getAt === "function") {
+    query.size = source.size;
+    for (const name of ["getAt", "queryAt", "targetAt", "endpointAt", "identityAt", "labelAt"]) {
+      query[name] = (...args) => source[name](...args);
+    }
+  }
+  sources.set(query, source);
+  return Object.freeze(query);
+}
+
+function linkQuerySource(value) { return sources.get(value) || value; }
+
 // Serialize synchronously so the chart cannot change between chunks. The Blob
 // owns its bytes; no chart-owned objects escape after this function returns.
 function projectChunks(project, chunkSize = 1024 * 1024) {
@@ -10216,6 +10242,7 @@ function factorisedLinkIndex(source, clusters) {
       },
     };
     const byGene = {
+      records: (uid) => adapter.linksForGene(uid),
       get: (uid) => {
         const links = [...adapter.linksForGene(uid)];
         return links.length ? links : undefined;
@@ -10223,18 +10250,19 @@ function factorisedLinkIndex(source, clusters) {
       withStore: (next) => rebind(next).linksByGeneId,
     };
     const byPair = {
-      get: (key) => {
+      *records(key) {
         if (typeof key !== "string") return;
         let pair;
         try { pair = JSON.parse(key); } catch { return; }
-        if (!Array.isArray(pair) || pair.length !== 2) return;
-        const [left, right] = pair;
-        const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
+        if (Array.isArray(pair) && pair.length === 2) yield* adapter.linksForClusters(...pair);
+      },
+      get: (key) => {
+        const links = [...byPair.records(key)].map((link) => link.uid);
         return links.length ? links : undefined;
       },
       withStore: (next) => rebind(next).linksByClusterPair,
     };
-    const byLocus = { get: () => undefined, withStore: () => byLocus };
+    const byLocus = { get: () => undefined, *records() {}, withStore: () => byLocus };
     return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
   }
   return views(source);
@@ -10246,6 +10274,10 @@ function linkIndexView(map, current, records) {
     has: (key) => map.has(key),
     get: (key) => { const entry = map.get(key); return entry && Array.from(entry.values,
       (position) => records ? current.getAt(position) : current.uidAt(position)); },
+    *records(key) {
+      const entry = map.get(key);
+      if (entry) for (const position of entry.values) yield current.getAt(position);
+    },
     keys: () => map.keys(),
     *positionLists() { for (const entry of map.values()) yield entry.values; },
     withStore: (next) => linkIndexView(map, next, records),
@@ -10344,6 +10376,7 @@ function createChartIndex(data) {
         const a = left.get(key), b = right.get(key);
         return a && b ? [...a, ...b] : a || b;
       },
+      *records(key) { yield* left.records(key); yield* right.records(key); },
       withStore: (next) => merge(name, left.withStore(next.matches), right.withStore(next.links)),
     });
     return { linksByGeneId: merge("linksByGeneId"), linksByLocusId: merge("linksByLocusId"), linksByClusterPair: merge("linksByClusterPair") };
@@ -10679,6 +10712,7 @@ function validateRecords(data) {
 }
 
 function normalizeChartData(data, treeConfig = {}) {
+  if (isPlainObject(data)) data = { ...data, links: linkQuerySource(data.links) };
   validateRecordIds(data);
   validateRecords(data);
   const source = clonePlainValue({ ...data, links: [] });
@@ -18191,7 +18225,7 @@ function clusterMap() {
   let sceneCommit = null;
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
   const model = createChartModel();
-  let plotData = null;
+  let plotData = null, plotIndex = null;
   let plotDataDirty = true;
   const displayClusterOrder = () => {
     const ids = new Set(plotData.clusters.map((cluster) => cluster.uid));
@@ -18546,7 +18580,7 @@ function clusterMap() {
   function emitChange(change) {
     for (const listener of [...changeListeners]) {
       try {
-        listener({ ...change, data: model.data,
+        listener({ ...change, data: dataReadView(model.data, model.index),
           ...(change.config ? { config: clonePlainValue(change.config) } : {}) });
       }
       catch (error) {
@@ -19044,7 +19078,8 @@ function clusterMap() {
     }
     if (plotDataDirty) {
       plotData = visibleChartData(model.data, chartState);
-      runtime.setChartIndex(plotData === model.data ? model.index : createChartIndex(plotData));
+      plotIndex = plotData === model.data ? model.index : createChartIndex(plotData);
+      runtime.setChartIndex(plotIndex);
       plotDataDirty = false;
     }
     plotSelection.ids = selectionIds(plotSelection.kind, plotSelection.ids);
@@ -19252,19 +19287,20 @@ function clusterMap() {
     return my;
   };
   const dataViews = new WeakMap();
-  const dataReadView = (data) => {
+  const dataReadView = (data, index) => {
     if (!data) return data;
     let cached = dataViews.get(data);
-    if (!cached || cached.links !== data.links) {
-      const links = data.links;
-      cached = { links, view: new Proxy(data, { get: (target, key, receiver) =>
-        key === "links" ? links : Reflect.get(target, key, receiver) }) };
+    if (!cached || cached.links !== data.links || cached.genes !== index.linksByGeneId || cached.pairs !== index.linksByClusterPair) {
+      const links = data.links, query = linkQuery(links, index);
+      cached = { links, genes: index.linksByGeneId, pairs: index.linksByClusterPair,
+        view: new Proxy(data, { get: (target, key, receiver) =>
+          key === "links" ? query : Reflect.get(target, key, receiver) }) };
       dataViews.set(data, cached);
     }
     return cached.view;
   };
   my.data = function (data) {
-    if (!arguments.length) return dataReadView(model.data);
+    if (!arguments.length) return dataReadView(model.data, model.index);
     if (!container) throw new Error("Cannot replace chart data before the chart is mounted.");
     const prepared = prepareData(normalizeChartData(data, runtime.config.tree));
     installData(prepared);
@@ -19275,7 +19311,7 @@ function clusterMap() {
     emitHistoryChange();
     return my;
   };
-  my.visibleData = () => dataReadView(plotData);
+  my.visibleData = () => dataReadView(plotData, plotIndex);
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
     if (!container) return null;
@@ -19690,7 +19726,7 @@ function clusterMap() {
       .interrupt()
       .remove();
     container = null;
-    plotData = null;
+    plotData = plotIndex = null;
     plotDataDirty = true;
     figureMeasurementContext = null;
     zoom = null;

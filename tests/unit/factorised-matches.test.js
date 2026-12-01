@@ -22,6 +22,7 @@ import { createChartRuntime } from "../../src/chart/runtime.js";
 import { visibleChartData } from "../../src/data/visibility.mjs";
 import { CompactLinkStore } from "../../src/data/linkStore.mjs";
 import { MixedLinkStore } from "../../src/data/mixedLinkStore.mjs";
+import { linkQuery } from "../../src/data/linkQuery.mjs";
 
 function fixture() {
   return {
@@ -352,7 +353,19 @@ test("mixed links share chart indexes, filtering, grouping, edits and snapshots"
   const clusters = [["c0", ["a", "b"]], ["c1", ["c", "d"]], ["c2", ["e", "f"]]]
     .map(([uid, genes], i) => ({ uid, loci: [{ uid: `l${i}`, genes: genes.map((uid) => ({ uid, clusterUid: `c${i}` })) }] }));
   const data = { clusters, links: mixed, groups: [] }, index = createChartIndex(data);
+  const explicitIndex = createChartIndex({ ...data, links });
+  let reads = 0;
+  const getAt = links.getAt.bind(links);
+  links.getAt = (position) => { reads++; return getAt(position); };
+  const first = linkQuery(links, explicitIndex).forClusters("c0", "c1").next();
+  assert.equal(first.value.uid, "link-0");
+  assert.equal(reads, 1, "scoped iteration materializes only consumed links");
+  delete links.getAt;
   const ids = index.linksByClusterPair.get(clusterPairKey("c0", "c1"));
+  const query = linkQuery(mixed, index);
+  assert.deepEqual([...query.forClusters("c1", "c0")].map(({ uid }) => uid), ids);
+  assert.deepEqual([...query.forGene("a")], index.linksByGeneId.get("a"));
+  assert.deepEqual([...query.forClusters("missing", "c0")], []);
   assert.ok(ids.includes("link-0")); assert.ok(ids.includes("link-1"));
   assert.deepEqual(createLinkGroups(mixed), createLinkGroups([...mixed.values()]));
   const opts = { geneForUid: (uid) => index.geneById.get(uid), locusForUid: (uid) => {
@@ -363,6 +376,9 @@ test("mixed links share chart indexes, filtering, grouping, edits and snapshots"
   for (const uid of ids) assert.equal(visible.has(uid), expected.has(uid));
   const factor = ids.find((uid) => uid.startsWith("factorised:"));
   const result = applyChartOperations(data, index, [{ type: "links.delete", ids: [factor, "link-1"] }]);
+  assert.equal(query.has(factor), true);
+  assert.ok([...query.forClusters("c0", "c1")].some(({ uid }) => uid === factor));
+  assert.equal([...linkQuery(data.links, index).forClusters("c0", "c1")].some(({ uid }) => uid === factor), false);
   assert.equal(index.linkById.has(factor), false); assert.equal(index.linkById.has("link-1"), false);
   const snapshot = data.links.snapshotEdits();
   assert.equal(mixed.applyEdits(snapshot).has("link-1"), false);

@@ -1,4 +1,5 @@
 import { CompactLinkStore, linkStoreFromRecords } from "./linkStore.mjs";
+import { linkQuerySource } from "./linkQuery.mjs";
 import { FactorisedMatches } from "./factorisedMatches.mjs";
 import { MixedLinkStore } from "./mixedLinkStore.mjs";
 import { validateTreePresentation } from "../tree/model.mjs";
@@ -113,6 +114,7 @@ function validateRecords(data) {
 }
 
 export function normalizeChartData(data, treeConfig = {}) {
+  if (isPlainObject(data)) data = { ...data, links: linkQuerySource(data.links) };
   validateRecordIds(data);
   validateRecords(data);
   const source = clonePlainValue({ ...data, links: [] });

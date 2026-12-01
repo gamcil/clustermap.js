@@ -1,6 +1,7 @@
 import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
+import { linkQuery } from "../data/linkQuery.mjs";
 import { projectBlob, projectObject } from "./projectBlob.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
@@ -151,7 +152,7 @@ export default function clusterMap() {
   let sceneCommit = null;
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
   const model = createChartModel();
-  let plotData = null;
+  let plotData = null, plotIndex = null;
   let plotDataDirty = true;
   const displayClusterOrder = () => {
     const ids = new Set(plotData.clusters.map((cluster) => cluster.uid));
@@ -506,7 +507,7 @@ export default function clusterMap() {
   function emitChange(change) {
     for (const listener of [...changeListeners]) {
       try {
-        listener({ ...change, data: model.data,
+        listener({ ...change, data: dataReadView(model.data, model.index),
           ...(change.config ? { config: clonePlainValue(change.config) } : {}) });
       }
       catch (error) {
@@ -1004,7 +1005,8 @@ export default function clusterMap() {
     }
     if (plotDataDirty) {
       plotData = visibleChartData(model.data, chartState);
-      runtime.setChartIndex(plotData === model.data ? model.index : createChartIndex(plotData));
+      plotIndex = plotData === model.data ? model.index : createChartIndex(plotData);
+      runtime.setChartIndex(plotIndex);
       plotDataDirty = false;
     }
     plotSelection.ids = selectionIds(plotSelection.kind, plotSelection.ids);
@@ -1212,19 +1214,20 @@ export default function clusterMap() {
     return my;
   };
   const dataViews = new WeakMap();
-  const dataReadView = (data) => {
+  const dataReadView = (data, index) => {
     if (!data) return data;
     let cached = dataViews.get(data);
-    if (!cached || cached.links !== data.links) {
-      const links = data.links;
-      cached = { links, view: new Proxy(data, { get: (target, key, receiver) =>
-        key === "links" ? links : Reflect.get(target, key, receiver) }) };
+    if (!cached || cached.links !== data.links || cached.genes !== index.linksByGeneId || cached.pairs !== index.linksByClusterPair) {
+      const links = data.links, query = linkQuery(links, index);
+      cached = { links, genes: index.linksByGeneId, pairs: index.linksByClusterPair,
+        view: new Proxy(data, { get: (target, key, receiver) =>
+          key === "links" ? query : Reflect.get(target, key, receiver) }) };
       dataViews.set(data, cached);
     }
     return cached.view;
   };
   my.data = function (data) {
-    if (!arguments.length) return dataReadView(model.data);
+    if (!arguments.length) return dataReadView(model.data, model.index);
     if (!container) throw new Error("Cannot replace chart data before the chart is mounted.");
     const prepared = prepareData(normalizeChartData(data, runtime.config.tree));
     installData(prepared);
@@ -1235,7 +1238,7 @@ export default function clusterMap() {
     emitHistoryChange();
     return my;
   };
-  my.visibleData = () => dataReadView(plotData);
+  my.visibleData = () => dataReadView(plotData, plotIndex);
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
     if (!container) return null;
@@ -1650,7 +1653,7 @@ export default function clusterMap() {
       .interrupt()
       .remove();
     container = null;
-    plotData = null;
+    plotData = plotIndex = null;
     plotDataDirty = true;
     figureMeasurementContext = null;
     zoom = null;

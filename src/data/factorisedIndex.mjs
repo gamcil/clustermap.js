@@ -26,6 +26,7 @@ export function factorisedLinkIndex(source, clusters) {
       },
     };
     const byGene = {
+      records: (uid) => adapter.linksForGene(uid),
       get: (uid) => {
         const links = [...adapter.linksForGene(uid)];
         return links.length ? links : undefined;
@@ -33,18 +34,19 @@ export function factorisedLinkIndex(source, clusters) {
       withStore: (next) => rebind(next).linksByGeneId,
     };
     const byPair = {
-      get: (key) => {
+      *records(key) {
         if (typeof key !== "string") return;
         let pair;
         try { pair = JSON.parse(key); } catch { return; }
-        if (!Array.isArray(pair) || pair.length !== 2) return;
-        const [left, right] = pair;
-        const links = [...adapter.linksForClusters(left, right)].map((link) => link.uid);
+        if (Array.isArray(pair) && pair.length === 2) yield* adapter.linksForClusters(...pair);
+      },
+      get: (key) => {
+        const links = [...byPair.records(key)].map((link) => link.uid);
         return links.length ? links : undefined;
       },
       withStore: (next) => rebind(next).linksByClusterPair,
     };
-    const byLocus = { get: () => undefined, withStore: () => byLocus };
+    const byLocus = { get: () => undefined, *records() {}, withStore: () => byLocus };
     return { ...adapter, linksByGeneId: byGene, linksByClusterPair: byPair, linksByLocusId: byLocus };
   }
   return views(source);
