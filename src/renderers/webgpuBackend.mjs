@@ -1,6 +1,5 @@
 import { createWebGpuRenderer } from "./webgpu.js";
 import { renderCanvas } from "./canvas.js";
-import { createClusterLabelCache } from "./clusterLabelCache.mjs";
 
 const overlayLayers = ["tree", "trimIndicators", "geneLabels", "linkLabels", "clusterLabels", "annotationLabels", "chrome"];
 
@@ -14,7 +13,6 @@ export function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
   let latestPaint = null;
   let generation = 0;
   let status = { state: "idle", reason: null };
-  const clusterLabelCache = createClusterLabelCache();
   const setStatus = (state, reason = null) => {
     if (status.state === state && status.reason === reason) return;
     status = { state, reason };
@@ -24,7 +22,6 @@ export function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
   const release = () => {
     generation += 1;
     renderer?.destroy();
-    clusterLabelCache.destroy();
     renderer = canvas = initialization = null;
     unavailable = false;
   };
@@ -106,7 +103,7 @@ export function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
       if (unavailable) {
         return fallback();
       }
-      if (request.overlayCanvas) paintOverlay({ ...request, canvas: request.overlayCanvas, layers: overlayLayers, clusterLabelCache });
+      if (request.overlayCanvas) paintOverlay({ ...request, canvas: request.overlayCanvas, layers: overlayLayers });
       if (renderer && canvas === targetCanvas) {
         draw();
         return;

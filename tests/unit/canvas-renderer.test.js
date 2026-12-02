@@ -613,32 +613,3 @@ test("Canvas culls offscreen cluster labels while preserving dragged and full-sc
   assert.ok(paint({ fullScene: true, camera: { x: 0, y: 0, k: 0.1 }, pixelRatio: 1 }).length > 0,
     "readable labels remain available at larger scales");
 });
-
-test("Canvas label cache is used only for stable, unselected scenes", () => {
-  const calls = [];
-  const context = new Proxy({ measureText: (text) => ({ width: String(text).length * 8 }) }, {
-    get: (target, key) => key in target ? target[key] : (...args) => calls.push([key, ...args]),
-  });
-  const canvas = { width: 0, height: 0, getContext: () => context,
-    getBoundingClientRect: () => ({ width: 200, height: 100 }) };
-  const data = normalizeChartData(createLargeTestingData({ clusterCount: 3, genesPerCluster: 2 }));
-  const runtime = createChartRuntime(); runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(createChartState(data));
-  const scene = runtime.updateScene(data), cache = { paints: 0, clears: 0,
-    paint({ draw }) { this.paints++; draw(context); return true; }, clear() { this.clears++; } };
-  const options = { canvas, scene, config: runtime.renderConfig, scales: runtime.scales,
-    camera: { x: 0, y: 0, k: 1 }, layers: ["clusterLabels"], clusterLabelCache: cache };
-  renderCanvas(options);
-  assert.equal(cache.paints, 1);
-  assert.ok(calls.some(([name]) => name === "fillText"));
-  renderCanvas({ ...options, highlightClusterIds: new Set([data.clusters[0].uid]) });
-  renderCanvas({ ...options, preview: { type: "cluster-drag", clusterOffsets: new Map() } });
-  renderCanvas({ ...options, previousScene: scene });
-  assert.equal(cache.paints, 1);
-  assert.equal(cache.clears, 3);
-  const second = [...scene.clusters.values()][1];
-  calls.length = 0;
-  cache.paint = ({ draw }) => { draw(context, [second.y - 7, second.y - 6]); return true; };
-  renderCanvas(options);
-  assert.ok(calls.some(([method, value]) => method === "fillText" && value === second.source.name),
-    "redraw candidates include antialiased ink just outside nominal label bounds");
-});

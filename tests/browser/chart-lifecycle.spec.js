@@ -1,47 +1,5 @@
 import { test, expect } from "@playwright/test";
 
-test("cached cluster labels match Canvas across pans and fall back when invalidated", async ({ page }) => {
-  await page.goto("http://127.0.0.1:8080/demo/?test=1");
-  const result = await page.evaluate(async () => {
-    const { createClusterLabelCache } = await import("/src/renderers/clusterLabelCache.mjs");
-    const cache = createClusterLabelCache(), scene = {}, config = {};
-    const canvas = () => { const element = document.createElement("canvas"); element.width = 640; element.height = 320; return element; };
-    const cached = canvas(), direct = canvas(), a = cached.getContext("2d"), b = direct.getContext("2d");
-    const labels = Array.from({ length: 100 }, (_, i) => ({ y: i * 7, name: `Genome ${i}`, details: `Contig ${i}:1-500` }));
-    let calls = 0;
-    const draw = (ctx, dirty) => {
-      ctx.fillStyle = "black"; ctx.textAlign = "end";
-      for (const label of labels) {
-        const top = (label.y - 4) * 2 + camera.y * 2, bottom = (label.y + 22) * 2 + camera.y * 2;
-        if (dirty && (top > dirty[1] || bottom < dirty[0])) continue;
-        ctx.font = "bold 12px sans-serif"; ctx.textBaseline = "alphabetic"; ctx.fillText(label.name, 250, label.y + 8);
-        ctx.font = "10px sans-serif"; ctx.textBaseline = "top"; ctx.fillText(label.details, 250, label.y + 12); calls += 2;
-      }
-    };
-    let camera = { x: 0, y: 0, k: 1 }, mismatches = 0, hits = 0, incrementalCalls = 0;
-    for (let step = 0; step < 8; step++) {
-      camera = { ...camera, x: step > 4 ? 0.5 : 0, y: -step * 2 };
-      for (const ctx of [a, b]) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, 640, 320); ctx.setTransform(2, 0, 0, 2, camera.x * 2, camera.y * 2); }
-      calls = 0;
-      const hit = cache.paint({ canvas: cached, context: a, scene, config, camera, pixelRatio: 2, width: 320, height: 160, draw });
-      if (!hit) draw(a); else { hits++; if (step > 1) incrementalCalls += calls; }
-      draw(b);
-      const left = a.getImageData(0, 0, 640, 320).data, right = b.getImageData(0, 0, 640, 320).data;
-      for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) mismatches++;
-    }
-    camera = { ...camera, x: camera.x + 0.1 };
-    const fractional = cache.paint({ canvas: cached, context: a, scene, config, camera, pixelRatio: 2, width: 320, height: 160, draw });
-    const oversized = cache.paint({ canvas: cached, context: a, scene, config, camera, pixelRatio: 2, width: 5000, height: 5000, draw });
-    cache.destroy();
-    return { mismatches, hits, incrementalCalls, fractional, oversized };
-  });
-  expect(result.mismatches).toBe(0);
-  expect(result.hits).toBe(7);
-  expect(result.incrementalCalls).toBeLessThan(6 * 200);
-  expect(result.fractional).toBe(false);
-  expect(result.oversized).toBe(false);
-});
-
 for (const renderer of ["svg", "canvas"]) {
   test(`label alignment and tree guides reuse link data with ${renderer}`, async ({ page }) => {
     await page.goto(`http://127.0.0.1:8080/demo/?fixture=burnettii&test=1&renderer=${renderer}`);
