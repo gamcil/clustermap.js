@@ -7681,9 +7681,15 @@ function queryViewportOrdered(index, viewport) {
     if (cached[0] !== match) { cached.pop(); cached.unshift(match); }
     return match.ids;
   }
-  const ids = [...queryViewport(index, viewport)].sort(
-    (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
-  );
+  const columns = Math.floor(viewport.maxX / index.cellWidth) - Math.floor(viewport.minX / index.cellWidth) + 1;
+  const rows = Math.floor(viewport.maxY / index.cellHeight) - Math.floor(viewport.minY / index.cellHeight) + 1;
+  // Broad views cover many grid cells and most records. Scan the cached
+  // painter order once instead of deduplicating and sorting the matches.
+  const ids = columns * rows > index.boundsById.size / 3
+    ? allIndexedIds(index).filter((id) => intersects(index.boundsById.get(id), viewport))
+    : [...queryViewport(index, viewport)].sort(
+        (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
+      );
   cached.unshift({ bounds: { ...viewport }, ids });
   if (cached.length > 2) cached.pop();
   viewportCache.set(index, cached);

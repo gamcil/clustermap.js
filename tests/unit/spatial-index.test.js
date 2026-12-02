@@ -13,6 +13,19 @@ test("sparse spatial indexes preserve tuple painter order through patches", asyn
   assert.throws(() => patchSpatialIndex(index, [["invalid", bounds, [0, NaN]]]), /painter order/);
 });
 
+test("broad viewport scans preserve painter order and crossing bounds after edits", async () => {
+  const { createSpatialIndex, patchSpatialIndex, queryViewportOrdered } = await import("../../src/scene/spatialIndex.mjs");
+  const index = createSpatialIndex([
+    ["later", { minX: 0, maxX: 5, minY: 0, maxY: 5 }, [2, 0]],
+    ["crossing", { minX: -20, maxX: 20, minY: 0, maxY: 5 }, [0, 1]],
+    ["outside", { minX: 200, maxX: 210, minY: 0, maxY: 5 }, [1, 0]],
+  ], { cellWidth: 5, cellHeight: 5, sparseOrder: true });
+  const view = { minX: 0, maxX: 50, minY: -5, maxY: 10 };
+  assert.deepEqual(queryViewportOrdered(index, view), ["crossing", "later"]);
+  const moved = patchSpatialIndex(index, [["outside", { minX: 5, maxX: 10, minY: 0, maxY: 5 }, [1, 0]]]);
+  assert.deepEqual(queryViewportOrdered(moved, view), ["crossing", "outside", "later"]);
+});
+
 test("sparse painter order tracks only bounded records and restores original order", async () => {
   const { createSpatialIndex, patchSpatialIndex, queryViewportOrdered, allIndexedIds } = await import("../../src/scene/spatialIndex.mjs");
   const box = { minX: 0, maxX: 10, minY: 0, maxY: 10 };
