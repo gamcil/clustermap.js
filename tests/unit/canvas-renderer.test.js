@@ -635,4 +635,10 @@ test("Canvas label cache is used only for stable, unselected scenes", () => {
   renderCanvas({ ...options, previousScene: scene });
   assert.equal(cache.paints, 1);
   assert.equal(cache.clears, 3);
+  const second = [...scene.clusters.values()][1];
+  calls.length = 0;
+  cache.paint = ({ draw }) => { draw(context, [second.y - 7, second.y - 6]); return true; };
+  renderCanvas(options);
+  assert.ok(calls.some(([method, value]) => method === "fillText" && value === second.source.name),
+    "redraw candidates include antialiased ink just outside nominal label bounds");
 });

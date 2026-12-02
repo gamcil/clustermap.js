@@ -13133,8 +13133,10 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         const top = cluster.y + offsetY + clusterLabel.top;
         const bottom = cluster.y + offsetY + Math.max(clusterLabel.bottom, 12 + config.cluster.lociFontSize);
         if (labelViewport && (top > labelViewport.maxY || bottom < labelViewport.minY)) continue;
-        if (dirtyY && ((top * camera.k + camera.y) * pixelRatio > dirtyY[1] ||
-            (bottom * camera.k + camera.y) * pixelRatio < dirtyY[0])) continue;
+        // Glyph ink and antialiasing can extend slightly beyond nominal font
+        // bounds; include a small device-pixel margin at the clipped edge.
+        if (dirtyY && ((top * camera.k + camera.y) * pixelRatio > dirtyY[1] + 4 ||
+            (bottom * camera.k + camera.y) * pixelRatio < dirtyY[0] - 4)) continue;
         drawClusterInfo(target, cluster, config, {
           selected: highlightClusterIds?.has(cluster.source.uid),
           x: clusterLabelOffsetForPreview(preview, cluster.source.uid),
