@@ -18117,6 +18117,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
   function automaticGroups(data) { return data?.config?.updateGroups !== false; }
 
+  // Group operations replace membership arrays, so history can share them while
+  // keeping the mutable group records independent of subsequent edits.
+  function copyGroups(groups) { return groups.map((group) => ({ ...group })); }
+
   function refreshGroups(data, index, derive = automaticGroups(data)) {
     if (derive) {
       // Deleted genes retain their links, but dangling endpoints cannot group.
@@ -18158,11 +18162,12 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       },
       peek(direction) { return stacks(direction)[0].at(-1); },
       completeReplay(direction) { const [source, target] = stacks(direction); target.push(source.pop()); },
-      applyPatch(operations, currentState, treeConfig, { record = true, automaticGroups: restoreAutomatic, state = null } = {}) {
+      applyPatch(operations, currentState, treeConfig, { record = true, automaticGroups: restoreAutomatic, state = null, groups = null } = {}) {
         const impact = operationEffects(operations);
         // In-place edits invalidate the cached biological defaults.
         if (!impact.presentationOnly) snapshots.reset();
         const groupsAutomaticBefore = automaticGroups(data);
+        const groupsBefore = record && impact.reindex === "data" && groupsAutomaticBefore ? copyGroups(data.groups) : null;
         const undoState = record && impact.captureState ? snapshots.serialize(currentState, data) : null;
         const result = applyChartOperations(data, index, operations, treeConfig);
         const restoringAutomatic = restoreAutomatic !== undefined && restoreAutomatic !== automaticGroups(data);
@@ -18172,7 +18177,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         let stateChanged = false, nextState = currentState;
         if (!result.effects.presentationOnly || restoringAutomatic) {
           if (result.effects.reindex === "data" && !result.indexPrepared) index = createChartIndex(data);
-          if (result.effects.reindex || refreshAutomatic) {
+          if (groups) {
+            data.groups = copyGroups(groups);
+            refreshGroups(data, index, false);
+          } else if (result.effects.reindex || refreshAutomatic) {
             refreshGroups(data, index, groupsAutomaticAfter && (result.effects.reindex === "data" || refreshAutomatic));
           }
           if (result.effects.rebuildState) {
@@ -18185,7 +18193,9 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         return { ...result, state: nextState, stateChanged, restoringAutomatic,
           refilterLinks: result.effects.refilterLinks || restoreAutomatic !== undefined,
           history: record ? { kind: "patch", undo: result.inverse, redo: result.operations,
-            groupsAutomaticBefore, groupsAutomaticAfter, ...(undoState ? { undoState } : {}) } : null };
+            groupsAutomaticBefore, groupsAutomaticAfter,
+            ...(groupsBefore && groupsAutomaticAfter ? { undoGroups: groupsBefore, redoGroups: copyGroups(data.groups) } : {}),
+            ...(undoState ? { undoState } : {}) } : null };
       },
     };
   }
@@ -18669,10 +18679,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         event: { type: "state.change", state: after } }), { render: false });
     }
 
-    function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null } = {}) {
+    function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
       const sourceScene = runtime.getScene();
       sceneCommit = null;
-      const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state });
+      const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state, groups });
       if (result.refilterLinks) runtime.invalidateLinkFilter();
       plotDataDirty = true;
       if (result.stateChanged) {
@@ -19606,6 +19616,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       if (change.kind === "patch") {
         event = applyPatch(value, { record: false, notify: false,
           automaticGroups: direction === "undo" ? change.groupsAutomaticBefore : change.groupsAutomaticAfter,
+          groups: direction === "undo" ? change.undoGroups : change.redoGroups,
           state: direction === "undo" ? change.undoState : change.redoState });
       } else if (change.kind === "config") {
         event = applyConfiguration(value, { record: false, notify: false });

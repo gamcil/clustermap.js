@@ -6,6 +6,10 @@ import { chartStateFromSnapshot, createChartStateSerializer } from "./snapshot.m
 
 function automaticGroups(data) { return data?.config?.updateGroups !== false; }
 
+// Group operations replace membership arrays, so history can share them while
+// keeping the mutable group records independent of subsequent edits.
+function copyGroups(groups) { return groups.map((group) => ({ ...group })); }
+
 function refreshGroups(data, index, derive = automaticGroups(data)) {
   if (derive) {
     // Deleted genes retain their links, but dangling endpoints cannot group.
@@ -47,11 +51,12 @@ export function createChartModel() {
     },
     peek(direction) { return stacks(direction)[0].at(-1); },
     completeReplay(direction) { const [source, target] = stacks(direction); target.push(source.pop()); },
-    applyPatch(operations, currentState, treeConfig, { record = true, automaticGroups: restoreAutomatic, state = null } = {}) {
+    applyPatch(operations, currentState, treeConfig, { record = true, automaticGroups: restoreAutomatic, state = null, groups = null } = {}) {
       const impact = operationEffects(operations);
       // In-place edits invalidate the cached biological defaults.
       if (!impact.presentationOnly) snapshots.reset();
       const groupsAutomaticBefore = automaticGroups(data);
+      const groupsBefore = record && impact.reindex === "data" && groupsAutomaticBefore ? copyGroups(data.groups) : null;
       const undoState = record && impact.captureState ? snapshots.serialize(currentState, data) : null;
       const result = applyChartOperations(data, index, operations, treeConfig);
       const restoringAutomatic = restoreAutomatic !== undefined && restoreAutomatic !== automaticGroups(data);
@@ -61,7 +66,10 @@ export function createChartModel() {
       let stateChanged = false, nextState = currentState;
       if (!result.effects.presentationOnly || restoringAutomatic) {
         if (result.effects.reindex === "data" && !result.indexPrepared) index = createChartIndex(data);
-        if (result.effects.reindex || refreshAutomatic) {
+        if (groups) {
+          data.groups = copyGroups(groups);
+          refreshGroups(data, index, false);
+        } else if (result.effects.reindex || refreshAutomatic) {
           refreshGroups(data, index, groupsAutomaticAfter && (result.effects.reindex === "data" || refreshAutomatic));
         }
         if (result.effects.rebuildState) {
@@ -74,7 +82,9 @@ export function createChartModel() {
       return { ...result, state: nextState, stateChanged, restoringAutomatic,
         refilterLinks: result.effects.refilterLinks || restoreAutomatic !== undefined,
         history: record ? { kind: "patch", undo: result.inverse, redo: result.operations,
-          groupsAutomaticBefore, groupsAutomaticAfter, ...(undoState ? { undoState } : {}) } : null };
+          groupsAutomaticBefore, groupsAutomaticAfter,
+          ...(groupsBefore && groupsAutomaticAfter ? { undoGroups: groupsBefore, redoGroups: copyGroups(data.groups) } : {}),
+          ...(undoState ? { undoState } : {}) } : null };
     },
   };
 }

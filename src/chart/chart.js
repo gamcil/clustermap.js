@@ -562,10 +562,10 @@ export default function clusterMap() {
       event: { type: "state.change", state: after } }), { render: false });
   }
 
-  function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null } = {}) {
+  function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
     const sourceScene = runtime.getScene();
     sceneCommit = null;
-    const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state });
+    const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state, groups });
     if (result.refilterLinks) runtime.invalidateLinkFilter();
     plotDataDirty = true;
     if (result.stateChanged) {
@@ -1499,6 +1499,7 @@ export default function clusterMap() {
     if (change.kind === "patch") {
       event = applyPatch(value, { record: false, notify: false,
         automaticGroups: direction === "undo" ? change.groupsAutomaticBefore : change.groupsAutomaticAfter,
+        groups: direction === "undo" ? change.undoGroups : change.redoGroups,
         state: direction === "undo" ? change.undoState : change.redoState });
     } else if (change.kind === "config") {
       event = applyConfiguration(value, { record: false, notify: false });

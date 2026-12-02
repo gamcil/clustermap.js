@@ -327,7 +327,8 @@ test("initial supplied groups are preserved and later link edits still regroup",
       querySet: new Uint32Array([0, 1]), targetSet: new Uint32Array([1, 2]),
       identity: new Float32Array([1, 1]), similarity: new Float32Array([1, 1]) });
     const makeHost = () => { const node = document.createElement("div"); node.style.cssText = "width:800px;height:400px"; document.body.append(node); return node; };
-    const host = makeHost(), emptyHost = makeHost(), chart = ClusterMap(), empty = ClusterMap();
+    const host = makeHost(), emptyHost = makeHost(), customHost = makeHost();
+    const chart = ClusterMap(), empty = ClusterMap(), custom = ClusterMap();
     const original = FactorisedMatches.prototype.forEachGroupConnection; let runs = 0;
     FactorisedMatches.prototype.forEachGroupConnection = function (...args) { runs++; return original.apply(this, args); };
     try {
@@ -339,10 +340,19 @@ test("initial supplied groups are preserved and later link edits still regroup",
       chart.undo(); const undone = chart.data().groups.find(({ uid }) => uid === "supplied")?.genes;
       const beforeEmpty = runs;
       d3.select(emptyHost).datum({ clusters, links: base, groups: [] }).call(empty);
-      return { initial, edited, undone, emptyRuns: runs - beforeEmpty, emptyGenes: empty.data().groups[0]?.genes };
+      const emptyRuns = runs - beforeEmpty, emptyGenes = empty.data().groups[0]?.genes;
+      const secondId = [...base.linksForClusters(1, 2)][0].uid;
+      d3.select(customHost).datum({ clusters, links: base.withDeleted([secondId]),
+        groups: [{ uid: "custom", label: "Original", genes: ["a", "b", "c"] }] }).call(custom);
+      custom.patch([{ type: "links.delete", ids: [uid] }]);
+      custom.patch([{ type: "groups.update", ids: ["custom"], changes: { label: "Changed" } }]);
+      custom.undo(); custom.undo();
+      const customUndo = { label: custom.data().groups[0].label, genes: custom.data().groups[0].genes };
+      custom.redo(); custom.undo(); const customRepeated = custom.data().groups[0].genes;
+      return { initial, edited, undone, emptyRuns, emptyGenes, customUndo, customRepeated };
     } finally {
       FactorisedMatches.prototype.forEachGroupConnection = original;
-      chart.destroy(); empty.destroy(); host.remove(); emptyHost.remove();
+      chart.destroy(); empty.destroy(); custom.destroy(); host.remove(); emptyHost.remove(); customHost.remove();
     }
   });
   expect(result.initial).toEqual({ runs: 0, groups: [{ uid: "supplied", label: "Supplied", genes: ["a", "b", "c"] }] });
@@ -351,6 +361,8 @@ test("initial supplied groups are preserved and later link edits still regroup",
   expect(result.undone).toEqual(["a", "b", "c"]);
   expect(result.emptyRuns).toBeGreaterThan(0);
   expect(result.emptyGenes).toEqual(["a", "b", "c"]);
+  expect(result.customUndo).toEqual({ label: "Original", genes: ["a", "b", "c"] });
+  expect(result.customRepeated).toEqual(["a", "b", "c"]);
 });
 
 test("project restore mounts saved groups directly and retains automatic grouping for edits", async ({ page }) => {
@@ -487,7 +499,7 @@ test("project restoration preserves saved groups and later link edits refresh au
   });
   expect(result.restored[0]).toMatchObject({ label: "Saved label", genes: ["a", "b"] });
   expect(result.edited[0]).toMatchObject({ label: "Saved label", genes: ["b", "c"] });
-  expect(result.undone[0]).toMatchObject({ label: "Saved label", genes: ["a", "b", "c"] });
+  expect(result.undone[0]).toMatchObject({ label: "Saved label", genes: ["a", "b"] });
 });
 
 for (const renderer of ["svg", "canvas", "webgpu"]) {
