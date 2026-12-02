@@ -9227,7 +9227,7 @@
 
   const sceneMetrics = new WeakMap();
   const treeLayouts = new WeakMap();
-  const textProperties = ["direction", "fontKerning", "fontStretch", "fontVariantCaps", "letterSpacing", "wordSpacing"];
+  const textProperties$1 = ["direction", "fontKerning", "fontStretch", "fontVariantCaps", "letterSpacing", "wordSpacing"];
 
   /** Share native text metrics across Canvas consumers without changing their context. */
   function measureCanvasText(context, scene, text, {
@@ -9236,7 +9236,7 @@
     let cache = sceneMetrics.get(scene);
     if (!cache) { cache = new Map(); sceneMetrics.set(scene, cache); }
     text = String(text);
-    const key = JSON.stringify([font, align, baseline, ...textProperties.map((name) => context[name]), text]);
+    const key = JSON.stringify([font, align, baseline, ...textProperties$1.map((name) => context[name]), text]);
     if (cache.has(key)) return cache.get(key);
     context.save();
     let metrics;
@@ -9445,7 +9445,7 @@
       !options.dragging && options.trackAnchor !== false;
     const cached = treeLayouts.get(context);
     if (settled && cached?.scene === scene && cached.tree === tree && cached.config === config &&
-        cached.textProperties.every((value, index) => value === context[textProperties[index]])) {
+        cached.textProperties.every((value, index) => value === context[textProperties$1[index]])) {
       return cached.layout;
     }
     treeLayouts.delete(context);
@@ -9458,7 +9458,7 @@
       measureLabel: (cluster, locusText) => clusterLabelWidth(cluster.source.name || "", locusText, config, measureText),
     });
     if (settled) treeLayouts.set(context, { scene, tree, config, layout,
-      textProperties: textProperties.map((name) => context[name]) });
+      textProperties: textProperties$1.map((name) => context[name]) });
     return layout;
   }
 
@@ -13003,6 +13003,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     highlightLinkIds = null,
     highlightLocusIds = null,
     highlightClusterIds = null,
+    clusterLabelCache = null,
   }) {
     config = figureConfig(config);
     const show = (layer) => layers.includes(layer);
@@ -13126,21 +13127,27 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       ? recordsFor(displayScene.clusters, null, "clusters", { ignoreOmit: true })
       : [];
     const clusterLabel = clusterLabelLayout(config);
-    for (const cluster of labelClusters) {
-      const offsetY = clusterOffsetForPreview(preview, cluster.source.uid);
-      if (labelViewport && (cluster.y + offsetY + clusterLabel.top > labelViewport.maxY ||
-          cluster.y + offsetY + Math.max(clusterLabel.bottom, 12 + config.cluster.lociFontSize) < labelViewport.minY)) continue;
-      drawClusterInfo(context, cluster, config, {
-        selected: highlightClusterIds?.has(cluster.source.uid),
-        x: clusterLabelOffsetForPreview(preview, cluster.source.uid),
-        y: offsetY,
-        locusText: clusterLabelTextForPreview(
-          preview,
-          cluster.source.uid,
-          cluster.info.locusText
-        ),
-      });
-    }
+    const drawClusterLabels = (target, dirtyY = null) => {
+      for (const cluster of labelClusters) {
+        const offsetY = clusterOffsetForPreview(preview, cluster.source.uid);
+        const top = cluster.y + offsetY + clusterLabel.top;
+        const bottom = cluster.y + offsetY + Math.max(clusterLabel.bottom, 12 + config.cluster.lociFontSize);
+        if (labelViewport && (top > labelViewport.maxY || bottom < labelViewport.minY)) continue;
+        if (dirtyY && ((top * camera.k + camera.y) * pixelRatio > dirtyY[1] ||
+            (bottom * camera.k + camera.y) * pixelRatio < dirtyY[0])) continue;
+        drawClusterInfo(target, cluster, config, {
+          selected: highlightClusterIds?.has(cluster.source.uid),
+          x: clusterLabelOffsetForPreview(preview, cluster.source.uid),
+          y: offsetY,
+          locusText: clusterLabelTextForPreview(preview, cluster.source.uid, cluster.info.locusText),
+        });
+      }
+    };
+    const cacheLabels = clusterLabelCache && labelClusters.length && !preview && !previousScene &&
+      !fullScene && !include && !omit && !highlightClusterIds?.size;
+    if (!cacheLabels) clusterLabelCache?.clear();
+    if (!cacheLabels || !clusterLabelCache.paint({ canvas, context, scene: displayScene, config, camera,
+      pixelRatio, width, height, draw: drawClusterLabels })) drawClusterLabels(context);
     if (show("tracks")) {
       for (const locus of loci) {
         drawLocusTrack(
@@ -17574,6 +17581,75 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
   }
 
+  // Two viewport-sized buffers are enough to shift a label layer during a pan.
+  const MAX_BYTES = 64 * 1024 * 1024;
+  const textProperties = ["direction", "fontKerning", "fontStretch", "fontVariantCaps", "letterSpacing", "wordSpacing"];
+
+  function createClusterLabelCache() {
+    let state = null, previous = null, fonts = null;
+    const clear = () => {
+      if (state) for (const canvas of state.buffers) { canvas.width = 0; canvas.height = 0; }
+      state = previous = null;
+    };
+    const setFonts = (next) => {
+      if (fonts === next) return;
+      fonts?.removeEventListener("loadingdone", clear);
+      fonts?.removeEventListener("loadingerror", clear);
+      fonts = next;
+      fonts?.addEventListener("loadingdone", clear);
+      fonts?.addEventListener("loadingerror", clear);
+    };
+    return {
+      clear,
+      destroy() { clear(); setFonts(null); },
+      paint({ canvas, context, scene, config, camera, pixelRatio, width, height, draw }) {
+        const doc = canvas.ownerDocument;
+        const w = Math.round(width * pixelRatio), h = Math.round(height * pixelRatio);
+        if (!doc || !w || !h || w * h * 8 > MAX_BYTES) { clear(); return false; }
+        setFonts(doc.fonts);
+        const properties = textProperties.map((name) => context[name]);
+        const frame = { doc, scene, config, k: camera.k, x: camera.x, y: camera.y, pixelRatio, w, h, properties };
+        const compatible = (before) => before && before.doc === doc && before.scene === scene && before.config === config &&
+          before.k === camera.k && before.pixelRatio === pixelRatio && before.w === w && before.h === h &&
+          properties.every((value, i) => value === before.properties[i]);
+        if (!compatible(previous)) { clear(); previous = frame; return false; }
+        const deltaX = (camera.x - previous.x) * pixelRatio, deltaY = (camera.y - previous.y) * pixelRatio;
+        const dx = Math.round(deltaX), dy = Math.round(deltaY);
+        if (Math.abs(deltaX - dx) > 1e-6 || Math.abs(deltaY - dy) > 1e-6 ||
+            Math.abs(dx) >= w || Math.abs(dy) >= h) { clear(); previous = frame; return false; }
+        if (!state) {
+          if (!dx && !dy) { previous = frame; return false; }
+          const buffers = [doc.createElement("canvas"), doc.createElement("canvas")];
+          for (const buffer of buffers) { buffer.width = w; buffer.height = h; }
+          const target = buffers[0].getContext("2d");
+          if (!target) { clear(); previous = frame; return false; }
+          textProperties.forEach((name, i) => { if (properties[i] !== undefined) target[name] = properties[i]; });
+          target.setTransform(pixelRatio * camera.k, 0, 0, pixelRatio * camera.k, pixelRatio * camera.x, pixelRatio * camera.y);
+          draw(target);
+          state = { buffers, current: 0 };
+        } else if (dx || dy) {
+          const source = state.buffers[state.current], next = 1 - state.current, target = state.buffers[next].getContext("2d");
+          target.setTransform(1, 0, 0, 1, 0, 0);
+          target.clearRect(0, 0, w, h);
+          target.drawImage(source, Math.round(dx), Math.round(dy));
+          target.save(); target.beginPath();
+          if (dx > 0) target.rect(0, 0, dx, h); else if (dx < 0) target.rect(w + dx, 0, -dx, h);
+          if (dy > 0) target.rect(0, 0, w, dy); else if (dy < 0) target.rect(0, h + dy, w, -dy);
+          target.clip();
+          textProperties.forEach((name, i) => { if (properties[i] !== undefined) target[name] = properties[i]; });
+          target.setTransform(pixelRatio * camera.k, 0, 0, pixelRatio * camera.k, pixelRatio * camera.x, pixelRatio * camera.y);
+          draw(target, dx ? null : dy > 0 ? [0, dy] : [h + dy, h]);
+          target.restore();
+          state.current = next;
+        }
+        context.save(); context.setTransform(1, 0, 0, 1, 0, 0);
+        context.drawImage(state.buffers[state.current], 0, 0); context.restore();
+        previous = frame;
+        return true;
+      },
+    };
+  }
+
   const overlayLayers = ["tree", "trimIndicators", "geneLabels", "linkLabels", "clusterLabels", "annotationLabels", "chrome"];
 
   function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
@@ -17586,6 +17662,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let latestPaint = null;
     let generation = 0;
     let status = { state: "idle", reason: null };
+    const clusterLabelCache = createClusterLabelCache();
     const setStatus = (state, reason = null) => {
       if (status.state === state && status.reason === reason) return;
       status = { state, reason };
@@ -17595,6 +17672,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     const release = () => {
       generation += 1;
       renderer?.destroy();
+      clusterLabelCache.destroy();
       renderer = canvas = initialization = null;
       unavailable = false;
     };
@@ -17676,7 +17754,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         if (unavailable) {
           return fallback();
         }
-        if (request.overlayCanvas) paintOverlay({ ...request, canvas: request.overlayCanvas, layers: overlayLayers });
+        if (request.overlayCanvas) paintOverlay({ ...request, canvas: request.overlayCanvas, layers: overlayLayers, clusterLabelCache });
         if (renderer && canvas === targetCanvas) {
           draw();
           return;

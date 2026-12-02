@@ -532,6 +532,7 @@ export function renderCanvas({
   highlightLinkIds = null,
   highlightLocusIds = null,
   highlightClusterIds = null,
+  clusterLabelCache = null,
 }) {
   config = figureConfig(config);
   const show = (layer) => layers.includes(layer);
@@ -655,21 +656,27 @@ export function renderCanvas({
     ? recordsFor(displayScene.clusters, null, "clusters", { ignoreOmit: true })
     : [];
   const clusterLabel = clusterLabelLayout(config);
-  for (const cluster of labelClusters) {
-    const offsetY = clusterOffsetForPreview(preview, cluster.source.uid);
-    if (labelViewport && (cluster.y + offsetY + clusterLabel.top > labelViewport.maxY ||
-        cluster.y + offsetY + Math.max(clusterLabel.bottom, 12 + config.cluster.lociFontSize) < labelViewport.minY)) continue;
-    drawClusterInfo(context, cluster, config, {
-      selected: highlightClusterIds?.has(cluster.source.uid),
-      x: clusterLabelOffsetForPreview(preview, cluster.source.uid),
-      y: offsetY,
-      locusText: clusterLabelTextForPreview(
-        preview,
-        cluster.source.uid,
-        cluster.info.locusText
-      ),
-    });
-  }
+  const drawClusterLabels = (target, dirtyY = null) => {
+    for (const cluster of labelClusters) {
+      const offsetY = clusterOffsetForPreview(preview, cluster.source.uid);
+      const top = cluster.y + offsetY + clusterLabel.top;
+      const bottom = cluster.y + offsetY + Math.max(clusterLabel.bottom, 12 + config.cluster.lociFontSize);
+      if (labelViewport && (top > labelViewport.maxY || bottom < labelViewport.minY)) continue;
+      if (dirtyY && ((top * camera.k + camera.y) * pixelRatio > dirtyY[1] ||
+          (bottom * camera.k + camera.y) * pixelRatio < dirtyY[0])) continue;
+      drawClusterInfo(target, cluster, config, {
+        selected: highlightClusterIds?.has(cluster.source.uid),
+        x: clusterLabelOffsetForPreview(preview, cluster.source.uid),
+        y: offsetY,
+        locusText: clusterLabelTextForPreview(preview, cluster.source.uid, cluster.info.locusText),
+      });
+    }
+  };
+  const cacheLabels = clusterLabelCache && labelClusters.length && !preview && !previousScene &&
+    !fullScene && !include && !omit && !highlightClusterIds?.size;
+  if (!cacheLabels) clusterLabelCache?.clear();
+  if (!cacheLabels || !clusterLabelCache.paint({ canvas, context, scene: displayScene, config, camera,
+    pixelRatio, width, height, draw: drawClusterLabels })) drawClusterLabels(context);
   if (show("tracks")) {
     for (const locus of loci) {
       drawLocusTrack(
