@@ -27,7 +27,9 @@ export function createChartModel() {
     snapshots,
     prepare(nextData, previousState, state = null, { preserveGroups = false } = {}) {
       const nextIndex = createChartIndex(nextData);
-      refreshGroups(nextData, nextIndex, !preserveGroups && automaticGroups(nextData));
+      // Supplied groups are already authoritative at the input boundary.
+      // An empty input still requests automatic groups, except on restore.
+      refreshGroups(nextData, nextIndex, !preserveGroups && !nextData.groups?.length && automaticGroups(nextData));
       return { data: nextData, index: nextIndex, state: state || createChartState(nextData, previousState) };
     },
     install(prepared) {

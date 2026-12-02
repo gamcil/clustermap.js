@@ -315,6 +315,44 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`factorised links rende
   expect(result.sameFormat).toBe(true);
 });
 
+test("initial supplied groups are preserved and later link edits still regroup", async ({ page }) => {
+  await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });
+  const result = await page.evaluate(async () => {
+    const { ClusterMap, FactorisedMatches } = await import("/dist/clustermap.mjs");
+    const clusters = ["a", "b", "c"].map((uid) => ({ uid, loci: [{ uid: `l-${uid}`, start: 0, end: 100,
+      genes: [{ uid, start: 10, end: 30, strand: 1 }] }] }));
+    const base = new FactorisedMatches({ genes: ["a", "b", "c"], geneClusterRanks: new Uint32Array([0, 1, 2]),
+      setOffsets: new Uint32Array([0, 1, 2, 3]), setGenes: new Uint32Array([0, 1, 2]),
+      querySet: new Uint32Array([0, 1]), targetSet: new Uint32Array([1, 2]),
+      identity: new Float32Array([1, 1]), similarity: new Float32Array([1, 1]) });
+    const makeHost = () => { const node = document.createElement("div"); node.style.cssText = "width:800px;height:400px"; document.body.append(node); return node; };
+    const host = makeHost(), emptyHost = makeHost(), chart = ClusterMap(), empty = ClusterMap();
+    const original = FactorisedMatches.prototype.forEachGroupConnection; let runs = 0;
+    FactorisedMatches.prototype.forEachGroupConnection = function (...args) { runs++; return original.apply(this, args); };
+    try {
+      d3.select(host).datum({ clusters, links: base, groups: [{ uid: "supplied", label: "Supplied", genes: ["a", "b", "c"] }] }).call(chart);
+      const initial = { runs, groups: chart.data().groups.map(({ uid, label, genes }) => ({ uid, label, genes })) };
+      const uid = [...base.linksForClusters(0, 1)][0].uid;
+      chart.patch([{ type: "links.delete", ids: [uid] }]);
+      const edited = { runs, genes: chart.data().groups.find(({ uid }) => uid === "supplied")?.genes };
+      chart.undo(); const undone = chart.data().groups.find(({ uid }) => uid === "supplied")?.genes;
+      const beforeEmpty = runs;
+      d3.select(emptyHost).datum({ clusters, links: base, groups: [] }).call(empty);
+      return { initial, edited, undone, emptyRuns: runs - beforeEmpty, emptyGenes: empty.data().groups[0]?.genes };
+    } finally {
+      FactorisedMatches.prototype.forEachGroupConnection = original;
+      chart.destroy(); empty.destroy(); host.remove(); emptyHost.remove();
+    }
+  });
+  expect(result.initial).toEqual({ runs: 0, groups: [{ uid: "supplied", label: "Supplied", genes: ["a", "b", "c"] }] });
+  expect(result.edited.runs).toBeGreaterThan(0);
+  expect(result.edited.genes).toEqual(["b", "c"]);
+  expect(result.undone).toEqual(["a", "b", "c"]);
+  expect(result.emptyRuns).toBeGreaterThan(0);
+  expect(result.emptyGenes).toEqual(["a", "b", "c"]);
+});
+
 test("project restore mounts saved groups directly and retains automatic grouping for edits", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
   await page.addScriptTag({ url: "/node_modules/d3/dist/d3.min.js" });

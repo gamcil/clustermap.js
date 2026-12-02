@@ -642,6 +642,9 @@ Group operations are `groups.create` (`group`, optional `geneIds`),
 `groups.assignGenes` (`groupId`, `geneIds`), `groups.unassignGenes` (`geneIds`)
 and `groups.reorder` (`ids`, containing every group exactly once).
 Membership is exclusive. Structural group edits disable automatic regrouping.
+On initial mount, non-empty supplied groups are preserved. If groups are absent
+or empty and automatic grouping is enabled, clustermap derives them from the
+links. Later structural gene or link edits also recalculate automatic groups.
 
 Tree styling and ordering APIs are documented in [TREE_SCHEMA.md](TREE_SCHEMA.md);
 annotation operations are in [ANNOTATION_SCHEMA.md](ANNOTATION_SCHEMA.md).
