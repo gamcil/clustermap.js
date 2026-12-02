@@ -768,6 +768,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   const geometryBuffers = { tracks: [], genes: [], geneEdges: [] };
   let previewLinkCount = 0;
   let linkIndicesCulled = false;
+  let culledLinkIds = null;
   let retainedClusterGeometry = false;
   let linkRecordIndexByUid = new Map();
   let linkRecordValues = new Float32Array(0);
@@ -982,13 +983,14 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     bindGroup = createBindGroup();
   };
 
-  const uploadPreviewLinkIndices = (values, culled = false) => {
+  const uploadPreviewLinkIndices = (values, culled = false, ids = null) => {
     const resized = resizeStorageBuffer(linkIndexBuffer, linkIndexCapacity, values);
     linkIndexBuffer = resized.buffer;
     linkIndexCapacity = resized.capacity;
     if (values.byteLength) device.queue.writeBuffer(linkIndexBuffer, 0, values);
     previewLinkCount = values.length;
     linkIndicesCulled = culled;
+    culledLinkIds = ids;
     // Recreating a bind group per pointer frame costs more than the tiny
     // index upload. It is needed only if the backing buffer grew.
     if (resized.resized) bindGroup = createBindGroup();
@@ -1500,10 +1502,11 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         ? visibleDrawRanges("loci", ["tracks"], visibleRecords.loci) : null;
       const geneDrawRanges = shouldCull
         ? visibleDrawRanges("genes", ["genes", "geneEdges"], visibleRecords.genes) : null;
-      if (!nextPreview && !animatedFrame && (shouldCull || linkIndicesCulled)) {
+      if (!nextPreview && !animatedFrame &&
+          (shouldCull ? visibleRecords.links !== culledLinkIds : linkIndicesCulled)) {
         // Retained ribbons use an instance-index buffer instead of vertex
         // ranges. Restore the full list when the camera shows everything.
-        uploadPreviewLinkIndices(visibleLinkIndices(visibleRecords?.links), shouldCull);
+        uploadPreviewLinkIndices(visibleLinkIndices(visibleRecords?.links), shouldCull, visibleRecords?.links ?? null);
       }
       const pass = encoder.beginRenderPass({
         colorAttachments: [{

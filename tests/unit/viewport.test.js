@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSpatialIndex } from "../../src/scene/spatialIndex.mjs";
+import { createSpatialIndex, patchSpatialIndex, queryViewportOrdered } from "../../src/scene/spatialIndex.mjs";
 import { sceneRecordsInViewport } from "../../src/scene/viewport.mjs";
 
 test("fully visible biological geometry skips queries even when decorations are offscreen", () => {
@@ -12,6 +12,19 @@ test("fully visible biological geometry skips queries even when decorations are 
     }),
   };
   assert.equal(sceneRecordsInViewport(scene, { ...scene.bounds }), null);
+});
+
+test("viewport results are reused for recent bounds and replaced indexes are fresh", () => {
+  const index = createSpatialIndex([["a", { minX: 0, maxX: 10, minY: 0, maxY: 10 }]]);
+  const first = { minX: 0, maxX: 20, minY: 0, maxY: 20 };
+  const second = { minX: -5, maxX: 15, minY: 0, maxY: 20 };
+  const result = queryViewportOrdered(index, first);
+  queryViewportOrdered(index, second);
+  assert.strictEqual(queryViewportOrdered(index, { ...first }), result);
+  const changed = patchSpatialIndex(index, [["a", { minX: 100, maxX: 110, minY: 0, maxY: 10 }]]);
+  assert.deepEqual(queryViewportOrdered(changed, first), []);
+  first.minX = 50; first.maxX = 60;
+  assert.deepEqual(queryViewportOrdered(index, first), []);
 });
 
 test("partially visible biological geometry still culls in painter order", () => {

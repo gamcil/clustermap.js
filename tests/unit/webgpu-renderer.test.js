@@ -644,6 +644,9 @@ test("WebGPU culls retained geometry after moves and reorders and restores links
       "the selected ranges belong to the moved row, not its old on-screen neighbour");
     assert.deepEqual(submittedLinks(), expectedRowLinks, "crossing links remain visible even with an offscreen endpoint");
     assert.ok(!writes.some((buffer) => buffer.usage & GPUBufferUsage.VERTEX), "panning does not regenerate geometry");
+    render({ camera: { x: -cluster.x, y: -cluster.y, k: 1 }, width: 100, height: 22 });
+    assert.deepEqual(submittedLinks(), expectedRowLinks);
+    assert.ok(!writes.includes(linkIndexBuffer()), "a repeated culled view reuses its link index");
 
     render(farAway);
     assert.equal(draws.length, 0, "an empty viewport submits no biological geometry");

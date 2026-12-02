@@ -7673,15 +7673,27 @@
     return matches;
   }
 
-  /**
-   * Return viewport candidates in the order they were added to the index. This
-   * preserves deterministic painter order while allowing a renderer to visit
-   * only visible records.
-   */
+  // Indexes are replaced on scene changes. Keep the last two viewports per
+  // index so the WebGPU surface and its Canvas overlay can share recent work.
+  const viewportCache = new WeakMap();
+
+  /** Return read-only viewport candidates in painter order. */
   function queryViewportOrdered(index, viewport) {
-    return [...queryViewport(index, viewport)].sort(
+    if (!validBounds(viewport)) return [];
+    const cached = viewportCache.get(index) || [];
+    const match = cached.find(({ bounds }) => bounds.minX === viewport.minX && bounds.maxX === viewport.maxX &&
+      bounds.minY === viewport.minY && bounds.maxY === viewport.maxY);
+    if (match) {
+      if (cached[0] !== match) { cached.pop(); cached.unshift(match); }
+      return match.ids;
+    }
+    const ids = [...queryViewport(index, viewport)].sort(
       (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
     );
+    cached.unshift({ bounds: { ...viewport }, ids });
+    if (cached.length > 2) cached.pop();
+    viewportCache.set(index, cached);
+    return ids;
   }
 
   // Scene indexes are replaced, not mutated, when geometry changes. Cache the
@@ -16742,6 +16754,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     const geometryBuffers = { tracks: [], genes: [], geneEdges: [] };
     let previewLinkCount = 0;
     let linkIndicesCulled = false;
+    let culledLinkIds = null;
     let retainedClusterGeometry = false;
     let linkRecordIndexByUid = new Map();
     let linkRecordValues = new Float32Array(0);
@@ -16956,13 +16969,14 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       bindGroup = createBindGroup();
     };
 
-    const uploadPreviewLinkIndices = (values, culled = false) => {
+    const uploadPreviewLinkIndices = (values, culled = false, ids = null) => {
       const resized = resizeStorageBuffer(linkIndexBuffer, linkIndexCapacity, values);
       linkIndexBuffer = resized.buffer;
       linkIndexCapacity = resized.capacity;
       if (values.byteLength) device.queue.writeBuffer(linkIndexBuffer, 0, values);
       previewLinkCount = values.length;
       linkIndicesCulled = culled;
+      culledLinkIds = ids;
       // Recreating a bind group per pointer frame costs more than the tiny
       // index upload. It is needed only if the backing buffer grew.
       if (resized.resized) bindGroup = createBindGroup();
@@ -17474,10 +17488,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           ? visibleDrawRanges("loci", ["tracks"], visibleRecords.loci) : null;
         const geneDrawRanges = shouldCull
           ? visibleDrawRanges("genes", ["genes", "geneEdges"], visibleRecords.genes) : null;
-        if (!nextPreview && !animatedFrame && (shouldCull || linkIndicesCulled)) {
+        if (!nextPreview && !animatedFrame &&
+            (shouldCull ? visibleRecords.links !== culledLinkIds : linkIndicesCulled)) {
           // Retained ribbons use an instance-index buffer instead of vertex
           // ranges. Restore the full list when the camera shows everything.
-          uploadPreviewLinkIndices(visibleLinkIndices(visibleRecords?.links), shouldCull);
+          uploadPreviewLinkIndices(visibleLinkIndices(visibleRecords?.links), shouldCull, visibleRecords?.links ?? null);
         }
         const pass = encoder.beginRenderPass({
           colorAttachments: [{

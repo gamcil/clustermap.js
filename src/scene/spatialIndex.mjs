@@ -133,15 +133,27 @@ export function queryViewport(index, viewport) {
   return matches;
 }
 
-/**
- * Return viewport candidates in the order they were added to the index. This
- * preserves deterministic painter order while allowing a renderer to visit
- * only visible records.
- */
+// Indexes are replaced on scene changes. Keep the last two viewports per
+// index so the WebGPU surface and its Canvas overlay can share recent work.
+const viewportCache = new WeakMap();
+
+/** Return read-only viewport candidates in painter order. */
 export function queryViewportOrdered(index, viewport) {
-  return [...queryViewport(index, viewport)].sort(
+  if (!validBounds(viewport)) return [];
+  const cached = viewportCache.get(index) || [];
+  const match = cached.find(({ bounds }) => bounds.minX === viewport.minX && bounds.maxX === viewport.maxX &&
+    bounds.minY === viewport.minY && bounds.maxY === viewport.maxY);
+  if (match) {
+    if (cached[0] !== match) { cached.pop(); cached.unshift(match); }
+    return match.ids;
+  }
+  const ids = [...queryViewport(index, viewport)].sort(
     (left, right) => comparePainterOrder(index.orderById.get(left), index.orderById.get(right))
   );
+  cached.unshift({ bounds: { ...viewport }, ids });
+  if (cached.length > 2) cached.pop();
+  viewportCache.set(index, cached);
+  return ids;
 }
 
 // Scene indexes are replaced, not mutated, when geometry changes. Cache the
