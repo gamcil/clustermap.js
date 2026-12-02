@@ -514,7 +514,12 @@ export function buildScene(
   const lazyLinks = Boolean(clusterOrder && linkIndexes?.linksByClusterPair && linkIndexes?.linkById?.order);
   const sources = lazyLinks ? (function* () {
     for (let i = 1; i < clusterOrder.length; i++) {
-      for (const uid of linksByClusterPair.get(clusterPairKey(clusterOrder[i - 1], clusterOrder[i])) || []) {
+      const key = clusterPairKey(clusterOrder[i - 1], clusterOrder[i]);
+      if (linksByClusterPair.records) {
+        for (const source of linksByClusterPair.records(key)) {
+          yield [linkIndexes.linkById.order(source.uid), source];
+        }
+      } else for (const uid of linksByClusterPair.get(key) || []) {
         const source = linkIndexes.linkById.get(uid);
         if (source) yield [linkIndexes.linkById.order(uid), source];
       }
