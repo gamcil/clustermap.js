@@ -9,6 +9,8 @@ test("configuration effects separate presentation, geometry and link filtering",
     { presentationOnly: true, clusterLabels: true, refilterLinks: false });
   assert.deepEqual(effects({ cluster: { spacing: 70 } }),
     { presentationOnly: false, clusterLabels: false, refilterLinks: false });
+  assert.deepEqual(effects({ plot: { minimap: { show: true, width: 300, height: 200, margin: 8, showLinks: true } } }),
+    { presentationOnly: true, clusterLabels: false, refilterLinks: false });
   assert.deepEqual(effects({ link: { threshold: 0.7 } }),
     { presentationOnly: false, clusterLabels: false, refilterLinks: true });
   assert.deepEqual(effects({ link: { bestOnly: true }, tree: { show: false } }),

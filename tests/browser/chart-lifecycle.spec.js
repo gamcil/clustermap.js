@@ -36,6 +36,30 @@ for (const renderer of ["svg", "canvas"]) {
   });
 }
 
+for (const renderer of ["canvas", "webgpu"]) {
+  test(`minimap configuration retains biological geometry with ${renderer}`, async ({ page }) => {
+    await page.goto(`http://127.0.0.1:8080/demo/?test=1&renderer=${renderer}`);
+    await page.waitForFunction(() => Boolean(window.__demoChart));
+    const result = await page.evaluate(async () => {
+      const chart = window.__demoChart;
+      chart.config({ plot: { transitionDuration: 0, minimap: { show: false } } });
+      chart.clearHistory();
+      const { CompactLinkStore } = await import("/dist/clustermap.mjs");
+      const getAt = CompactLinkStore.prototype.getAt; let reads = 0;
+      CompactLinkStore.prototype.getAt = function (...args) { reads++; return getAt.apply(this, args); };
+      try {
+        chart.config({ plot: { minimap: { show: true, width: 250, height: 120, margin: 8, showLinks: true } } });
+        const shown = chart.config().plot.minimap.show;
+        const visible = getComputedStyle(document.querySelector("canvas.clusterMapMinimap")).display !== "none";
+        chart.undo(); const undone = chart.config().plot.minimap.show;
+        chart.redo(); const redone = chart.config().plot.minimap.show;
+        return { reads, shown, visible, undone, redone };
+      } finally { CompactLinkStore.prototype.getAt = getAt; }
+    });
+    expect(result).toEqual({ reads: 0, shown: true, visible: true, undone: false, redone: true });
+  });
+}
+
 test("link edits invalidate filtering before later geometry-only configuration changes", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
   await page.waitForFunction(() => Boolean(window.__demoChart));
