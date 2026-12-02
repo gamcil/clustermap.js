@@ -136,10 +136,40 @@ test("WebGPU splits vertex geometry at device limits while preserving draws and 
   const display = scene.loci.get(locus.uid);
   const trim = createLocusTrimPreview(scene, locus.uid, { start: display.state.start + 5, end: display.state.end },
     { localXFor: (uid) => scene.loci.get(uid).localX, scaleX: runtime.scales.x, alignLabels: false });
+  const linkBuffer = standard.getBindings().find((entry) => entry.binding === 2).resource.buffer;
+  const beforeTrim = linkBuffer.data.slice();
   standard.draws.length = limited.draws.length = 0;
   standard.renderer.render({ ...options, preview: trim }); limited.renderer.render({ ...options, preview: trim });
   assert.deepEqual(totals(limited.draws), totals(standard.draws), "trim updates work across buffer boundaries");
+  assert.ok(standard.draws.some(({ entryPoint }) => entryPoint === "linkFillVertex"), "trim uses compact link records");
+  const indexBuffer = standard.getBindings().find((entry) => entry.binding === 3).resource.buffer;
+  standard.writes.length = 0;
+  const nextTrim = createLocusTrimPreview(scene, locus.uid, { start: display.state.start + 10, end: display.state.end },
+    { localXFor: (uid) => scene.loci.get(uid).localX, scaleX: runtime.scales.x, alignLabels: false });
+  standard.renderer.render({ ...options, preview: nextTrim });
+  assert.ok(!standard.writes.includes(indexBuffer), "subsequent trim frames reuse the link index");
   standard.renderer.render(options); limited.renderer.render(options);
+  assert.deepEqual(linkBuffer.data, beforeTrim, "ending the trim restores retained link records");
+});
+
+test("WebGPU trim hides and restores compact link records", async (t) => {
+  const gpu = await gpuHarness(t);
+  const data = normalizeChartData(createLargeTestingData({ clusterCount: 2, genesPerCluster: 2 }));
+  const runtime = createChartRuntime();
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(createChartState(data));
+  const scene = runtime.updateScene(data), options = { nextScene: scene, scales: runtime.scales, config: runtime.renderConfig,
+    camera: { x: 0, y: 0, k: 1 }, width: 1000, height: 500, pixelRatio: 1 };
+  gpu.renderer.render(options);
+  const buffer = gpu.getBindings().find((entry) => entry.binding === 2).resource.buffer;
+  const original = buffer.data.slice();
+  const locus = data.clusters[0].loci[0], display = scene.loci.get(locus.uid);
+  const preview = createLocusTrimPreview(scene, locus.uid, { start: 701, end: display.state.end },
+    { localXFor: (uid) => scene.loci.get(uid).localX, scaleX: runtime.scales.x, alignLabels: false });
+  gpu.renderer.render({ ...options, preview });
+  const values = new Float32Array(buffer.data.buffer);
+  assert.equal([values[11], values[27]].filter((alpha) => alpha > 0).length, 1);
+  gpu.renderer.render(options);
+  assert.deepEqual(buffer.data, original);
 });
 
 test("WebGPU builds nonadjacent link records only for row previews", async (t) => {

@@ -16849,6 +16849,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   let preview = null;
   let geometry = null, geometryConfig = null, animationBaseScene = null;
   let patchedRecords = null;
+  let trimLinks = null;
   let configured = false;
   let annotationBuffer = null, annotationKeyBuffer = null;
   let annotationCount = 0, annotationKeyCount = 0;
@@ -17002,6 +17003,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   };
 
   const uploadLinkRecords = (records) => {
+    trimLinks = null;
     const resized = resizeStorageBuffer(linkRecordBuffer, linkRecordCapacity, records.values);
     linkRecordBuffer = resized.buffer;
     linkRecordCapacity = resized.capacity;
@@ -17224,15 +17226,26 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   };
   const restorePreview = (records) => {
     if (!records || !geometry) return;
-    for (const kind of ["links", "genes", "loci"]) for (const uid of records[kind]) {
+    const kinds = preview?.type === "locus-trim" ? ["genes", "loci"] : ["links", "genes", "loci"];
+    for (const kind of kinds) for (const uid of records[kind]) {
       for (const [name, range] of Object.entries(geometry.ranges[kind].get(uid) || {})) {
         write(name, range, geometry.data[name].subarray(range.offset, range.offset + range.length));
       }
     }
   };
+  const uploadTrimLinks = (indices) => {
+    flushRanges(indices.map((index) => ({ offset: index * 16, length: 16 })), (start, end) =>
+      device.queue.writeBuffer(linkRecordBuffer, start * 4, linkRecordValues.subarray(start, end)));
+  };
+  const finishTrimLinks = () => {
+    if (!trimLinks) return;
+    for (const [index, values] of trimLinks.backups) linkRecordValues.set(values, index * 16);
+    uploadTrimLinks([...trimLinks.backups.keys()]);
+    trimLinks = null;
+  };
   const applyPreview = (nextPreview, scales, config, viewport) => {
-    // Translations and flips compose with retained cluster offsets. Trimming
-    // still needs direct geometry in the current scene coordinates.
+    if (trimLinks && (nextPreview?.type !== "locus-trim" || nextPreview.locusUid !== trimLinks.locusUid)) finishTrimLinks();
+    // Trimming still updates gene and track geometry in scene coordinates.
     if (retainedClusterGeometry && nextPreview?.type === "locus-trim") {
       geometry = buildGeometry(scene, scales, config);
       uploadGeometry(geometry);
@@ -17269,8 +17282,35 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       previewLinksActive = true;
       return;
     }
-    previewLinksActive = false;
-    for (const uid of patchedRecords.links) {
+    previewLinksActive = nextPreview?.type === "locus-trim";
+    if (previewLinksActive) {
+      if (!trimLinks) {
+        trimLinks = { locusUid: nextPreview.locusUid, backups: new Map() };
+        const hidden = [];
+        for (const [uid, index] of linkRecordIndexByUid) if (!scene.links.get(uid)?.visible) {
+          const offset = index * 16;
+          trimLinks.backups.set(index, linkRecordValues.slice(offset, offset + 16));
+          linkRecordValues[offset + 11] = linkRecordValues[offset + 15] = 0;
+          hidden.push(index);
+        }
+        uploadTrimLinks(hidden);
+        uploadPreviewLinkIndices(Uint32Array.from({ length: linkRecordIndexByUid.size }, (_, index) => index));
+      }
+      const changed = [];
+      for (const uid of patchedRecords.links) {
+        const index = linkRecordIndexByUid.get(uid), link = scene.links.get(uid);
+        if (index === undefined || !link) continue;
+        const offset = index * 16;
+        if (!trimLinks.backups.has(index)) trimLinks.backups.set(index, linkRecordValues.slice(offset, offset + 16));
+        linkRecordValues.set(trimLinks.backups.get(index), offset);
+        const { visible, anchors } = linkGeometryForPreview(scene, link, nextPreview, config);
+        if (visible && anchors) {
+          linkRecordValues.set([anchors[0], anchors[1], anchors[2], 0, anchors[3], anchors[4], anchors[5], 0], offset);
+        } else linkRecordValues[offset + 11] = linkRecordValues[offset + 15] = 0;
+        changed.push(index);
+      }
+      uploadTrimLinks(changed);
+    } else for (const uid of patchedRecords.links) {
       const ranges = geometry.ranges.links.get(uid);
       const link = scene.links.get(uid);
       if (!ranges || !link) continue;
@@ -17307,6 +17347,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
 
   // Retain translated geometry; only re-upload loci whose local geometry changed.
   const adoptScene = (nextScene, sourceScene, { scales, config }) => {
+    finishTrimLinks();
     // Animation frames retain the source vertices and apply temporary row
     // transforms. Adopt from that source when the transition completes.
     if (animationBaseScene && animationBaseScene === sourceScene && scene !== sourceScene) {
