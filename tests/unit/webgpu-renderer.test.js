@@ -91,6 +91,24 @@ test("WebGPU stores span endpoints and respects alignment orientation", async (t
   assert.ok(Math.abs(values[5] - target[0]) < 1e-4);
 });
 
+test("WebGPU draws compact links for each line and ribbon style", async (t) => {
+  const gpu = await gpuHarness(t);
+  const data = normalizeChartData(createLargeTestingData({ clusterCount: 2, genesPerCluster: 2 }));
+  const runtime = createChartRuntime();
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(createChartState(data));
+  const scene = runtime.updateScene(data);
+  for (const [asLine, straight, fillVertices, edgeVertices] of [
+    [false, false, 60, 132], [false, true, 6, 24], [true, false, 0, 60], [true, true, 0, 6],
+  ]) {
+    gpu.draws.length = 0;
+    const config = { ...runtime.renderConfig, link: { ...runtime.renderConfig.link, asLine, straight } };
+    gpu.renderer.render({ nextScene: scene, scales: runtime.scales, config,
+      camera: { x: 0, y: 0, k: 1 }, width: 1000, height: 500, pixelRatio: 1 });
+    assert.equal(gpu.draws.find(({ entryPoint }) => entryPoint === "linkFillVertex")?.args[0] || 0, fillVertices);
+    assert.equal(gpu.draws.find(({ entryPoint }) => entryPoint === "linkEdgeVertex")?.args[0], edgeVertices);
+  }
+});
+
 test("WebGPU rejects oversized link storage before creating an invalid buffer", async (t) => {
   const { renderer, buffers } = await gpuHarness(t, undefined,
     { maxStorageBufferBindingSize: 64, maxBufferSize: 1000000 });
@@ -107,7 +125,7 @@ test("WebGPU rejects oversized link storage before creating an invalid buffer", 
 
 test("WebGPU splits vertex geometry at device limits while preserving draws and updates", async (t) => {
   const standard = await gpuHarness(t), limited = await gpuHarness(t, undefined,
-    { maxBufferSize: 4096, maxStorageBufferBindingSize: 4096 });
+    { maxBufferSize: 2048, maxStorageBufferBindingSize: 4096 });
   const data = normalizeChartData(createLargeTestingData({ clusterCount: 4, genesPerCluster: 4 }));
   const runtime = createChartRuntime(), state = createChartState(data);
   runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state);
@@ -121,7 +139,7 @@ test("WebGPU splits vertex geometry at device limits while preserving draws and 
   assert.deepEqual(totals(limited.draws), totals(standard.draws));
   const vertices = limited.buffers.filter((buffer) => buffer.usage & GPUBufferUsage.VERTEX);
   assert.ok(vertices.length > 5, "large geometry spans multiple buffers");
-  assert.ok(vertices.every((buffer) => buffer.size <= 4096));
+  assert.ok(vertices.every((buffer) => buffer.size <= 2048));
   standard.draws.length = limited.draws.length = 0;
   const cropped = { ...options, width: 100, height: 25 };
   standard.renderer.render(cropped); limited.renderer.render(cropped);
@@ -349,17 +367,18 @@ test("WebGPU hides links without hiding genes and releases emptied geometry", as
     camera: { x: 0, y: 0, k: 1 }, width: 1500, height: 400, pixelRatio: 1 });
   render();
   const fills = draws.filter((draw) => draw.entryPoint === "vertexMain");
-  assert.equal(fills.length, 2, "links and genes both draw initially");
-  const linkBuffer = fills[0].buffer, geneBuffer = fills[1].buffer;
+  assert.equal(fills.length, 1, "genes use vertex geometry");
+  assert.ok(draws.some(({ entryPoint }) => entryPoint === "linkFillVertex"), "links use compact records");
+  const geneBuffer = fills[0].buffer;
   options.config = { ...options.config, link: { ...options.config.link, show: false } };
   draws.length = 0;
   render();
-  assert.equal(draws.some((draw) => draw.buffer === linkBuffer), false);
+  assert.equal(draws.some((draw) => draw.entryPoint === "linkFillVertex"), false);
   assert.equal(draws.some((draw) => draw.buffer === geneBuffer), true);
   options.config = { ...options.config, link: { ...options.config.link, show: true } };
   draws.length = 0;
   render();
-  assert.equal(draws.some((draw) => draw.buffer === linkBuffer), true);
+  assert.equal(draws.some((draw) => draw.entryPoint === "linkFillVertex"), true);
   const oldGeometry = buffers.filter((buffer) => buffer.usage & GPUBufferUsage.VERTEX);
   // Replacing the scene with empty collections must release every old vertex buffer.
   scene = { ...scene, genes: new Map(), links: new Map(), loci: new Map(), clusters: new Map() };
@@ -542,7 +561,7 @@ test("WebGPU adopts shared scene changes without reallocating geometry", async (
 });
 
 test("WebGPU batches changed geometry across buffers and matches a full rebuild", async (t) => {
-  const limits = { maxBufferSize: 4096, maxStorageBufferBindingSize: 4096 };
+  const limits = { maxBufferSize: 2048, maxStorageBufferBindingSize: 4096 };
   const retained = await gpuHarness(t, undefined, limits), rebuilt = await gpuHarness(t, undefined, limits);
   const raw = createLargeTestingData({ clusterCount: 4, genesPerCluster: 4 });
   for (const cluster of raw.clusters) for (const locus of cluster.loci) for (const gene of locus.genes) gene.strand = 1;

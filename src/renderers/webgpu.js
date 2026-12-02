@@ -6,10 +6,9 @@ import { color } from "d3-color";
 import { sameCoordinate } from "../utils/values.mjs";
 import { worldViewport } from "../scene/camera.mjs";
 import { sceneRecordsInViewport } from "../scene/viewport.mjs";
-import { allIndexedIds } from "../scene/spatialIndex.mjs";
 import { comparePainterOrder } from "../scene/painterOrder.mjs";
 import { figureConfig } from "../ui/theme.mjs";
-import { sampleLinkGeometry, clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint } from "../links/layout.mjs";
+import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint } from "../links/layout.mjs";
 import { linkColours } from "../links/style.mjs";
 import {
   clusterPreviewInViewport,
@@ -252,7 +251,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
   let segment = vertexIndex / 6u;
   let corner = vertexIndex % 6u;
   let start = f32(segment) / 10.0;
-  let end = f32(segment + 1u) / 10.0;
+  let end = select(f32(segment + 1u) / 10.0, 1.0, camera.linkStyle.y > 0.5);
   var edge = 0u;
   var amount = start;
   if (corner == 1u || corner == 3u) {
@@ -271,15 +270,20 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
   @builtin(instance_index) instanceIndex: u32
 ) -> VertexOutput {
   let link = linkRecords.values[linkIndices.values[instanceIndex]];
-  let segment = vertexIndex / 6u;
+  var segment = vertexIndex / 6u;
   let corner = vertexIndex % 6u;
+  if (camera.linkStyle.y > 0.5 && camera.linkStyle.x <= 0.5) {
+    if (segment == 1u) { segment = 10u; }
+    else if (segment == 2u) { segment = 20u; }
+    else if (segment == 3u) { segment = 21u; }
+  }
   if (camera.linkStyle.x > 0.5) {
     if (segment >= 10u) {
       return projectWorld(linkCentrePoint(link, 0.0), vec4f(link.stroke.rgb, 0.0));
     }
     return projectStroke(
       linkCentrePoint(link, f32(segment) / 10.0),
-      linkCentrePoint(link, f32(segment + 1u) / 10.0),
+      linkCentrePoint(link, select(f32(segment + 1u) / 10.0, 1.0, camera.linkStyle.y > 0.5)),
       camera.linkStyle.z,
       corner,
       link.stroke,
@@ -288,7 +292,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
   if (segment < 10u) {
     return projectStroke(
       ribbonPoint(link, 0u, f32(segment) / 10.0),
-      ribbonPoint(link, 0u, f32(segment + 1u) / 10.0),
+      ribbonPoint(link, 0u, select(f32(segment + 1u) / 10.0, 1.0, camera.linkStyle.y > 0.5)),
       camera.linkStyle.z,
       corner,
       link.stroke,
@@ -297,7 +301,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
   if (segment < 20u) {
     return projectStroke(
       ribbonPoint(link, 1u, f32(segment - 10u) / 10.0),
-      ribbonPoint(link, 1u, f32(segment - 9u) / 10.0),
+      ribbonPoint(link, 1u, select(f32(segment - 9u) / 10.0, 1.0, camera.linkStyle.y > 0.5)),
       camera.linkStyle.z,
       corner,
       link.stroke,
@@ -362,35 +366,6 @@ function pushGene(
   }
 }
 
-function pushLink(vertices, edges, link, colour, stroke, {
-  visible = link.visible,
-  anchors = link.anchors,
-  segments = 10,
-  asLine = false,
-  straight = false,
-  strokeWidth = 1,
-} = {}) {
-  if (!visible || !anchors) return;
-  const geometry = sampleLinkGeometry(anchors, { asLine, straight, segments });
-  const strokeSegment = (first, second) => pushStrokeSegment(
-    edges, first, second, stroke, 0, strokeWidth
-  );
-  if (asLine) {
-    for (let index = 1; index < geometry.line.length; index += 1) {
-      strokeSegment(geometry.line[index - 1], geometry.line[index]);
-    }
-    return;
-  }
-  for (let index = 0; index < geometry.upper.length - 1; index += 1) {
-    pushTriangle(vertices, geometry.upper[index], geometry.upper[index + 1], geometry.lower[index], colour);
-    pushTriangle(vertices, geometry.upper[index + 1], geometry.lower[index + 1], geometry.lower[index], colour);
-    strokeSegment(geometry.upper[index], geometry.upper[index + 1]);
-    strokeSegment(geometry.lower[index], geometry.lower[index + 1]);
-  }
-  strokeSegment(geometry.upper[0], geometry.lower[0]);
-  strokeSegment(geometry.upper.at(-1), geometry.lower.at(-1));
-}
-
 // A committed trim can make a gene or link invisible in the retained scene.
 // Keep its GPU range while the containing locus remains trimmed: a later
 // handle drag may expand the boundary and must be able to reveal it without a
@@ -399,12 +374,6 @@ function locusCanChangeTrimVisibility(locus) {
   return (
     locus?.state?.start > locus?.source?.start ||
     locus?.state?.end < locus?.source?.end
-  );
-}
-
-function linkCanChangeTrimVisibility(scene, link) {
-  return [link.source.query, link.source.target].some((endpoint) =>
-    locusCanChangeTrimVisibility(endpointLocus(endpoint, scene))
   );
 }
 
@@ -428,27 +397,6 @@ function geneVertices(gene, scales, preview = null, clusterSlot = 0, strokeWidth
     strokeWidth
   );
   return { genes: new Float32Array(fill), geneEdges: new Float32Array(edge) };
-}
-
-function linkVertices(scene, link, scales, config, preview = null) {
-  const fill = [];
-  const edge = [];
-  const { visible, anchors } = linkGeometryForPreview(scene, link, preview, config);
-  const colours = linkColours(link.source, scales, config);
-  const colour = rgba(colours.fill), stroke = rgba(colours.stroke);
-  const opacity = link.opacity ?? 1;
-  colour[3] *= opacity;
-  stroke[3] *= opacity;
-  pushLink(fill, edge, link, visible ? colour : transparent(colour), visible ? stroke : transparent(stroke), {
-    // Keeping retained link records at a constant vertex count lets a trim
-    // preview toggle visibility by alpha alone.
-    visible: true,
-    anchors,
-    asLine: config.link.asLine,
-    straight: config.link.straight,
-    strokeWidth: config.link.strokeWidth,
-  });
-  return { links: new Float32Array(fill), linkEdges: new Float32Array(edge) };
 }
 
 function linkEndpointForGpu(gene, clusterSlot, offsetX = 0, offsetY = 0) {
@@ -593,9 +541,9 @@ function translateVertices(values, offsetX, offsetY, stride) {
 }
 
 function buildGeometry(scene, scales, config) {
-  const links = geometryBuffer(), genes = geometryBuffer(), linkEdges = geometryBuffer();
+  const genes = geometryBuffer();
   const geneEdges = geometryBuffer(), tracks = geometryBuffer();
-  const ranges = { links: new Map(), genes: new Map(), loci: new Map() };
+  const ranges = { genes: new Map(), loci: new Map() };
   const slots = new Map(
     [...scene.clusters.keys()].map((uid, index) => [uid, index + 1])
   );
@@ -605,18 +553,6 @@ function buildGeometry(scene, scales, config) {
   let nextSlot = slots.size + 1;
   for (const uid of scene.loci.keys()) {
     locusSlots.set(uid, nextSlot++);
-  }
-  for (const link of sceneLinkCandidates(scene)) {
-    if (link.allowed === false && !link.visible) continue;
-    // Normally an invisible link has no reason to consume a GPU range. The
-    // exception is a link hidden solely by a committed trim: it can reappear
-    // during an expanding trim preview.
-    if (!link.visible && !linkCanChangeTrimVisibility(scene, link)) continue;
-    const vertices = linkVertices(scene, link, scales, config);
-    ranges.links.set(link.source.uid, {
-      links: links.append(vertices.links),
-      linkEdges: linkEdges.append(vertices.linkEdges),
-    });
   }
   for (const gene of scene.genes.values()) {
     // Retain hidden genes belonging to committed trims so a later drag can
@@ -642,8 +578,6 @@ function buildGeometry(scene, scales, config) {
   }
   return {
     data: {
-      links: links.finish(),
-      linkEdges: linkEdges.finish(),
       tracks: tracks.finish(),
       genes: genes.finish(),
       geneEdges: geneEdges.finish(),
@@ -831,9 +765,8 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     ],
   });
   let bindGroup = createBindGroup();
-  const geometryBuffers = { links: [], linkEdges: [], tracks: [], genes: [], geneEdges: [] };
+  const geometryBuffers = { tracks: [], genes: [], geneEdges: [] };
   let previewLinkCount = 0;
-  let previewLinksActive = false;
   let linkIndicesCulled = false;
   let retainedClusterGeometry = false;
   let linkRecordIndexByUid = new Map();
@@ -1156,7 +1089,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     for (const [name, data] of Object.entries(nextGeometry.data)) {
       // Triangle buffers must split on a whole triangle; stroke buffers split
       // on a whole instance. Both remain in the original painter order.
-      const alignment = name === "links" || name === "genes" ? 21 : 10;
+      const alignment = name === "genes" ? 21 : 10;
       const limit = device.limits?.maxBufferSize ?? Infinity;
       const chunkLength = Number.isFinite(limit) ? Math.floor(limit / (alignment * 4)) * alignment : data.length;
       if (data.length && !chunkLength) throw new RangeError(`WebGPU ${name} geometry exceeds the device buffer limit.`);
@@ -1201,8 +1134,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     }
     return rangesByField;
   };
-  const visibleLinkIndices = (ids = scene.animationLinkIds ??
-    (scene.index?.links?.boundsById ? allIndexedIds(scene.index.links) : scene.links.keys())) => {
+  const visibleLinkIndices = (ids = scene.animationLinkIds ?? linkRecordIndexByUid.keys()) => {
     const indices = [];
     for (const uid of ids) {
       const link = scene.links.get(uid);
@@ -1215,13 +1147,12 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   const resetRetainedClusterGeometry = () => {
     retainedClusterGeometry = false;
     clusterBaseOffsets.fill(0);
-    previewLinksActive = false;
     linkIndicesCulled = false;
     annotationPanels = null;
   };
   const restorePreview = (records) => {
     if (!records || !geometry) return;
-    const kinds = preview?.type === "locus-trim" ? ["genes", "loci"] : ["links", "genes", "loci"];
+    const kinds = ["genes", "loci"];
     for (const kind of kinds) for (const uid of records[kind]) {
       for (const [name, range] of Object.entries(geometry.ranges[kind].get(uid) || {})) {
         write(name, range, geometry.data[name].subarray(range.offset, range.offset + range.length));
@@ -1257,28 +1188,24 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     if (isLocusTransformPreview(nextPreview)) {
       // Reuse retained polygons and shader-generated ribbons. No per-gene or
       // per-link vertices are generated/uploaded while dragging or flipping.
-      if (!previewLinksActive || preview?.type === "cluster-drag" || patchedRecords || linkIndicesCulled) {
+      if (preview?.type === "cluster-drag" || patchedRecords || linkIndicesCulled) {
         uploadPreviewLinkIndices(visibleLinkIndices());
       }
-      previewLinksActive = true;
       patchedRecords = null;
       return;
     }
     patchedRecords = recordsForPreview(scene, nextPreview);
     if (!patchedRecords || !geometry) {
-      previewLinksActive = retainedClusterGeometry;
-      if (previewLinksActive) uploadPreviewLinkIndices(visibleLinkIndices());
+      uploadPreviewLinkIndices(visibleLinkIndices());
       return;
     }
     if (patchedRecords.clusterOffsets) {
       const selected = clusterPreviewLinkRecords(nextPreview, viewport, scales, config);
       uploadClusterPreviewRecords(selected.records);
       uploadPreviewLinkIndices(selected.indices);
-      previewLinksActive = true;
       return;
     }
-    previewLinksActive = nextPreview?.type === "locus-trim";
-    if (previewLinksActive) {
+    if (nextPreview?.type === "locus-trim") {
       if (!trimLinks) {
         trimLinks = { locusUid: nextPreview.locusUid, backups: new Map() };
         const hidden = [];
@@ -1305,13 +1232,6 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         changed.push(index);
       }
       uploadTrimLinks(changed);
-    } else for (const uid of patchedRecords.links) {
-      const ranges = geometry.ranges.links.get(uid);
-      const link = scene.links.get(uid);
-      if (!ranges || !link) continue;
-      const vertices = linkVertices(scene, link, scales, config, nextPreview);
-      write("links", ranges.links, vertices.links);
-      write("linkEdges", ranges.linkEdges, vertices.linkEdges);
     }
     for (const uid of patchedRecords.genes) {
       const ranges = geometry.ranges.genes.get(uid);
@@ -1388,8 +1308,6 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     for (const link of incidentLinks) {
       if (!link.visible) continue;
       if (!linkRecordIndexByUid.has(link.source.uid)) return false;
-      const ranges = geometry.ranges.links.get(link.source.uid);
-      if (!retainedClusterGeometry && !ranges?.links.length && !ranges?.linkEdges.length) return false;
     }
     for (const [uid, dx, dy] of offsets) {
       const slot = geometry.clusterSlots.get(uid);
@@ -1400,7 +1318,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       const slot = geometry.clusterSlots.get(uid);
       return slot === undefined ? 0 : clusterBaseOffsets[slot * 2 + axis];
     };
-    const dirty = { links: [], linkEdges: [], genes: [], geneEdges: [], tracks: [] };
+    const dirty = { genes: [], geneEdges: [], tracks: [] };
     const dirtyLinkRecords = [];
     const commit = (name, range, values) => {
       if (!range) return;
@@ -1423,15 +1341,8 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       const ranges = geometry.ranges.loci.get(uid);
       commit("tracks", ranges?.tracks, translateVertices(trackVertices(locus, config, null, geometry.locusSlots.get(uid)), x, y, 10));
     }
-    // Both regular ribbons and the retained cluster-movement path must see the
-    // new endpoints. Only links incident to edited loci need replacing.
+    // Only links incident to edited loci need new endpoint records.
     for (const link of incidentLinks) {
-      const ranges = geometry.ranges.links.get(link.source.uid);
-      if (ranges && !retainedClusterGeometry) {
-        const vertices = linkVertices(nextScene, link, scales, config);
-        commit("links", ranges.links, vertices.links);
-        commit("linkEdges", ranges.linkEdges, vertices.linkEdges);
-      }
       const index = linkRecordIndexByUid.get(link.source.uid);
       if (index === undefined) continue;
       const record = linkRecordForGpu(nextScene, link, scales, config, geometry.locusSlots,
@@ -1462,8 +1373,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     uploadedPreviewRecords = null;
     updateClusterOffsets(null);
     updateLocusTransforms(null);
-    previewLinksActive = retainedClusterGeometry;
-    if (previewLinksActive) uploadPreviewLinkIndices(visibleLinkIndices());
+    uploadPreviewLinkIndices(visibleLinkIndices());
     return true;
   };
 
@@ -1490,7 +1400,6 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     updateClusterOffsets({ type: "cluster-translation", clusterOffsets: offsets });
     animationBaseScene = base;
     scene = frame;
-    previewLinksActive = true;
     return true;
   };
 
@@ -1541,7 +1450,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         updateLocusTransforms(null);
         preview = null;
         patchedRecords = null;
-        previewLinksActive = false;
+        uploadPreviewLinkIndices(visibleLinkIndices());
       }
       if (preview !== nextPreview) {
         applyPreview(nextPreview, scales, config, worldViewport(camera, { width, height }));
@@ -1587,13 +1496,11 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       }
       const visibleRecords = cullViewport ? sceneRecordsInViewport(scene, cullViewport) : null;
       const shouldCull = Boolean(cullViewport && visibleRecords);
-      const linkDrawRanges = shouldCull && !previewLinksActive
-        ? visibleDrawRanges("links", ["links", "linkEdges"], visibleRecords.links) : null;
       const trackDrawRanges = shouldCull
         ? visibleDrawRanges("loci", ["tracks"], visibleRecords.loci) : null;
       const geneDrawRanges = shouldCull
         ? visibleDrawRanges("genes", ["genes", "geneEdges"], visibleRecords.genes) : null;
-      if (previewLinksActive && !nextPreview && !animatedFrame && (shouldCull || linkIndicesCulled)) {
+      if (!nextPreview && !animatedFrame && (shouldCull || linkIndicesCulled)) {
         // Retained ribbons use an instance-index buffer instead of vertex
         // ranges. Restore the full list when the camera shows everything.
         uploadPreviewLinkIndices(visibleLinkIndices(visibleRecords?.links), shouldCull);
@@ -1609,25 +1516,15 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, bindGroup);
       if (config.link.show !== false) {
-        if (previewLinksActive) {
-          if (previewLinkCount) {
+        if (previewLinkCount) {
+          if (!config.link.asLine) {
             pass.setPipeline(linkPipeline);
             pass.setBindGroup(0, bindGroup);
-            pass.draw(60, previewLinkCount);
+            pass.draw(config.link.straight ? 6 : 60, previewLinkCount);
           }
-        } else {
-          drawGeometry(pass, "links", linkDrawRanges?.links, 7);
-        }
-        if (previewLinksActive) {
-          if (previewLinkCount) {
-            pass.setPipeline(linkLinePipeline);
-            pass.setBindGroup(0, bindGroup);
-            pass.draw(132, previewLinkCount);
-          }
-        } else if (geometryBuffers.linkEdges.length) {
-          pass.setPipeline(strokePipeline);
+          pass.setPipeline(linkLinePipeline);
           pass.setBindGroup(0, bindGroup);
-          drawGeometry(pass, "linkEdges", linkDrawRanges?.linkEdges, 10, true);
+          pass.draw(config.link.straight ? (config.link.asLine ? 6 : 24) : (config.link.asLine ? 60 : 132), previewLinkCount);
         }
       }
       pass.setPipeline(strokePipeline);
