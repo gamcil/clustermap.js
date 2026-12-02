@@ -16472,7 +16472,8 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     ];
   }
 
-  function linkRecordForGpu(scene, link, scales, config, locusSlots, clusterOffsetX = () => 0, clusterOffsetY = () => 0) {
+  function linkRecordForGpu(scene, link, scales, config, locusSlots, clusterOffsetX = () => 0, clusterOffsetY = () => 0,
+    values = new Float32Array(16), offset = 0) {
     const query = endpointLocus(link.source.query, scene), target = endpointLocus(link.source.target, scene);
     if (!query || !target) return null;
     const endpoint = (source, locus, reverse = false) => {
@@ -16494,12 +16495,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     const fill = rgba(colours.fill), stroke = rgba(colours.stroke);
     fill[3] *= link.opacity ?? 1;
     stroke[3] *= link.opacity ?? 1;
-    return new Float32Array([
-      ...queryValues,
-      ...targetValues,
-      ...fill,
-      ...stroke,
-    ]);
+    values.set(queryValues, offset);
+    values.set(targetValues, offset + 4);
+    values.set(fill, offset + 8);
+    values.set(stroke, offset + 12);
+    return values;
   }
 
   function sceneLinkCandidates(scene) {
@@ -16548,9 +16548,8 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     checkBufferSize(device, retained.length * 16 * 4, "link records", true);
     const values = new Float32Array(retained.length * 16), indexByUid = new Map();
     for (const link of retained) {
-      const record = linkRecordForGpu(scene, link, scales, config, locusSlots, offsetX, offsetY);
+      const record = linkRecordForGpu(scene, link, scales, config, locusSlots, offsetX, offsetY, values, indexByUid.size * 16);
       if (!record) continue;
-      values.set(record, indexByUid.size * 16);
       indexByUid.set(link.source.uid, indexByUid.size);
     }
     return { values, indexByUid };
