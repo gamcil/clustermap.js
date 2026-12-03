@@ -8835,7 +8835,12 @@ function buildScene(
   const lazyLinks = Boolean(clusterOrder && linkIndexes?.linksByClusterPair && linkIndexes?.linkById?.order);
   const sources = lazyLinks ? (function* () {
     for (let i = 1; i < clusterOrder.length; i++) {
-      for (const uid of linksByClusterPair.get(clusterPairKey(clusterOrder[i - 1], clusterOrder[i])) || []) {
+      const key = clusterPairKey(clusterOrder[i - 1], clusterOrder[i]);
+      if (linksByClusterPair.records) {
+        for (const source of linksByClusterPair.records(key)) {
+          yield [linkIndexes.linkById.order(source.uid), source];
+        }
+      } else for (const uid of linksByClusterPair.get(key) || []) {
         const source = linkIndexes.linkById.get(uid);
         if (source) yield [linkIndexes.linkById.order(uid), source];
       }
@@ -16308,19 +16313,11 @@ function rgba(value, fallback = [0.6, 0.6, 0.6, 1]) {
     : fallback;
 }
 
-function pushVertex(vertices, x, y, colour, clusterSlot = 0) {
-  vertices.push(x, y, ...colour, clusterSlot);
-}
-
-function pushTriangle(vertices, first, second, third, colour, clusterSlot = 0) {
-  pushVertex(vertices, first[0], first[1], colour, clusterSlot);
-  pushVertex(vertices, second[0], second[1], colour, clusterSlot);
-  pushVertex(vertices, third[0], third[1], colour, clusterSlot);
-}
-
 function pushStrokeSegment(vertices, first, second, colour, clusterSlot, width) {
   vertices.push(...first, ...second, ...colour, clusterSlot, width);
 }
+
+const GENE_TRIANGLE_INDICES = [0, 1, 6, 1, 5, 6, 1, 2, 5, 2, 4, 5, 2, 3, 4];
 
 function pushGene(
   vertices,
@@ -16333,22 +16330,16 @@ function pushGene(
   strokeWidth = 1
 ) {
   if (points.length !== 14) return;
-  const point = (index) => [points[index * 2], points[index * 2 + 1]];
   // The seven-point gene arrow is concave at its shaft/arrow junction. This
   // fixed triangulation matches the Canvas/SVG polygon without a general
   // triangulation dependency.
-  for (const triangle of [[0, 1, 6], [1, 5, 6], [1, 2, 5], [2, 4, 5], [2, 3, 4]]) {
-    pushTriangle(vertices, point(triangle[0]), point(triangle[1]), point(triangle[2]), colour, clusterSlot);
+  for (const index of GENE_TRIANGLE_INDICES) {
+    vertices.push(points[index * 2], points[index * 2 + 1], ...colour, clusterSlot);
   }
   for (let index = 0; index < 7; index += 1) {
-    pushStrokeSegment(
-      edges,
-      point(index),
-      point((index + 1) % 7),
-      stroke,
-      clusterSlot,
-      strokeWidth
-    );
+    const next = (index + 1) % 7;
+    edges.push(points[index * 2], points[index * 2 + 1], points[next * 2], points[next * 2 + 1],
+      ...stroke, clusterSlot, strokeWidth);
   }
 }
 
