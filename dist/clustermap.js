@@ -8646,20 +8646,25 @@
     };
   }
 
-  function createClusterLayout(cluster, options, loci, genes) {
+  function createClusterLayout(cluster, options, loci) {
     const clusterLayout = { source: cluster, x: options.clusterOffset(cluster.uid),
       y: options.clusterPosition(cluster.uid), loci: [] };
     for (const locus of cluster.loci) {
       const locusLayout = createLocusLayout(locus, clusterLayout, options);
       loci.set(locus.uid, locusLayout);
       clusterLayout.loci.push(locusLayout);
-      for (const gene of locus.genes) {
+    }
+    return clusterLayout;
+  }
+
+  function populateClusterGenes(cluster, options, genes) {
+    for (const locusLayout of cluster.loci) {
+      for (const gene of locusLayout.source.genes) {
         const geneLayout = createGeneLayout(gene, locusLayout, options);
         genes.set(gene.uid, geneLayout);
         locusLayout.genes.push(geneLayout);
       }
     }
-    return clusterLayout;
   }
 
   function* linkSourcesForPair(left, right, linksByClusterPair, linkById) {
@@ -8826,7 +8831,9 @@
     const rowOptions = { scaleX, getLocusState, getGeneState, locusOffset, shape, label,
       geneMidpoint, clusterSpacing, clusterOffset, clusterPosition };
     for (const cluster of data.clusters) {
-      clusters.set(cluster.uid, createClusterLayout(cluster, rowOptions, loci, genes));
+      const clusterLayout = createClusterLayout(cluster, rowOptions, loci);
+      populateClusterGenes(clusterLayout, rowOptions, genes);
+      clusters.set(cluster.uid, clusterLayout);
     }
 
     const arrangedTrimIndicators = arrangeTrimIndicators(loci.values(), new Map(), trimIndicatorStyle);
