@@ -8640,6 +8640,38 @@ function createGeneLayout(gene, locusLayout, { scaleX, getGeneState, shape, labe
   };
 }
 
+function createClusterLayout(cluster, options, loci, genes) {
+  const clusterLayout = { source: cluster, x: options.clusterOffset(cluster.uid),
+    y: options.clusterPosition(cluster.uid), loci: [] };
+  for (const locus of cluster.loci) {
+    const locusLayout = createLocusLayout(locus, clusterLayout, options);
+    loci.set(locus.uid, locusLayout);
+    clusterLayout.loci.push(locusLayout);
+    for (const gene of locus.genes) {
+      const geneLayout = createGeneLayout(gene, locusLayout, options);
+      genes.set(gene.uid, geneLayout);
+      locusLayout.genes.push(geneLayout);
+    }
+  }
+  return clusterLayout;
+}
+
+function* linkSourcesForPair(left, right, linksByClusterPair, linkById) {
+  const key = clusterPairKey(left, right);
+  if (linksByClusterPair.records) {
+    for (const source of linksByClusterPair.records(key)) yield [linkById.order(source.uid), source];
+  } else for (const uid of linksByClusterPair.get(key) || []) {
+    const source = linkById.get(uid);
+    if (source) yield [linkById.order(uid), source];
+  }
+}
+
+function* adjacentLinkSources(clusterOrder, linksByClusterPair, linkById) {
+  for (let i = 1; i < clusterOrder.length; i++) {
+    yield* linkSourcesForPair(clusterOrder[i - 1], clusterOrder[i], linksByClusterPair, linkById);
+  }
+}
+
 function createLinkLayout(source, order, {
   genes, loci, areClustersAdjacent, scaleX, scaleGenes = true, link, linkVisible = () => true,
 }) {
@@ -8785,37 +8817,10 @@ function buildScene(
   const linksByLocus = linkIndexes?.linksByLocusId || new Map();
   areClustersAdjacent = adjacencyForOrder(clusterOrder, areClustersAdjacent);
   const geneMidpoint = shape.tipHeight + shape.bodyHeight / 2;
-
+  const rowOptions = { scaleX, getLocusState, getGeneState, locusOffset, shape, label,
+    geneMidpoint, clusterSpacing, clusterOffset, clusterPosition };
   for (const cluster of data.clusters) {
-    const x = clusterOffset(cluster.uid);
-    const y = clusterPosition(cluster.uid);
-    const clusterLayout = { source: cluster, x, y, loci: [] };
-    clusters.set(cluster.uid, clusterLayout);
-
-    for (const locus of cluster.loci) {
-      const locusLayout = createLocusLayout(locus, clusterLayout, {
-        scaleX,
-        getLocusState,
-        getGeneState,
-        locusOffset,
-        shape,
-        geneMidpoint,
-        clusterSpacing,
-      });
-      loci.set(locus.uid, locusLayout);
-      clusterLayout.loci.push(locusLayout);
-
-      for (const gene of locus.genes) {
-        const geneLayout = createGeneLayout(gene, locusLayout, {
-          scaleX,
-          getGeneState,
-          shape,
-          label,
-        });
-        genes.set(gene.uid, geneLayout);
-        locusLayout.genes.push(geneLayout);
-      }
-    }
+    clusters.set(cluster.uid, createClusterLayout(cluster, rowOptions, loci, genes));
   }
 
   const arrangedTrimIndicators = arrangeTrimIndicators(loci.values(), new Map(), trimIndicatorStyle);
@@ -8833,19 +8838,8 @@ function buildScene(
   }
 
   const lazyLinks = Boolean(clusterOrder && linkIndexes?.linksByClusterPair && linkIndexes?.linkById?.order);
-  const sources = lazyLinks ? (function* () {
-    for (let i = 1; i < clusterOrder.length; i++) {
-      const key = clusterPairKey(clusterOrder[i - 1], clusterOrder[i]);
-      if (linksByClusterPair.records) {
-        for (const source of linksByClusterPair.records(key)) {
-          yield [linkIndexes.linkById.order(source.uid), source];
-        }
-      } else for (const uid of linksByClusterPair.get(key) || []) {
-        const source = linkIndexes.linkById.get(uid);
-        if (source) yield [linkIndexes.linkById.order(uid), source];
-      }
-    }
-  })() : data.links.entries();
+  const sources = lazyLinks
+    ? adjacentLinkSources(clusterOrder, linksByClusterPair, linkIndexes.linkById) : data.links.entries();
   for (const [order, source] of sources) {
     const linkLayout = createLinkLayout(source, order, {
       genes, loci, areClustersAdjacent, scaleX, scaleGenes, link, linkVisible,
