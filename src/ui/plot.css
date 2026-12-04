@@ -24,6 +24,7 @@
 .cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }
 .cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }
 .cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }
-.cm-plot-settings-toolbar button { position:absolute; pointer-events:auto; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; }
+.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }
+.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }
 .cm-plot-settings-toolbar button[hidden] { display:none; }
 .cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }

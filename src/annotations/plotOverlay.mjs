@@ -107,6 +107,7 @@ export function createPlotOverlay({ container, chart }) {
   win.addEventListener("click", outside); win.addEventListener("keydown", escape);
   const detach = () => { if (surface) { surface.removeEventListener("pointermove", move); surface.removeEventListener("pointerleave", leave); surface.removeEventListener("wheel", gesture); surface.removeEventListener("pointerdown", gesture); } };
   return {
+    get isOpen() { return Boolean(active); },
     update(next) {
       if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
       context = next; cache = null;

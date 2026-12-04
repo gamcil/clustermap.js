@@ -1,6 +1,6 @@
 import { i as installDataEditorStyle, a as installStyle, h as defineAnnotationDataForm, j as createAnnotationPanel, f as defineAnnotationEditor } from './editor/annotation-editor-9c5a7f57.mjs';
 import { i as createActionRunner, g as colourHex, k as createControls, n as classifyControl } from './editor/search-field-9dade32f.mjs';
-import { d as defineAppearancePanel } from './editor/appearance-panel-ca4c89f3.mjs';
+import { d as defineAppearancePanel } from './editor/appearance-panel-458074d9.mjs';
 
 /** Test world bounds after applying a preview translation. */
 
@@ -283,6 +283,7 @@ function createPlotOverlay({ container, chart }) {
   win.addEventListener("click", outside); win.addEventListener("keydown", escape);
   const detach = () => { if (surface) { surface.removeEventListener("pointermove", move); surface.removeEventListener("pointerleave", leave); surface.removeEventListener("wheel", gesture); surface.removeEventListener("pointerdown", gesture); } };
   return {
+    get isOpen() { return Boolean(active); },
     update(next) {
       if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
       context = next; cache = null;
