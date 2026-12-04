@@ -150,6 +150,12 @@ export function layoutTree({
     const y = cluster.y + clusterOffsetForPreview(preview, cluster.source.uid);
     return { top: y + labelLayout.top, bottom: y + labelLayout.bottom, start: labelStarts.get(cluster.source.uid) };
   }).sort((a, b) => a.top - b.top);
+  // Keep collapsed markers within the available row spacing, even in dense plots.
+  let rowGap = Infinity;
+  for (let i = 1; i < rows.length; i++) {
+    const gap = rows[i].top - rows[i - 1].top;
+    if (gap > 0) rowGap = Math.min(rowGap, gap);
+  }
   for (const label of annotations) {
     let low = 0, high = rows.length;
     while (low < high) {
@@ -193,7 +199,9 @@ export function layoutTree({
       if (leaves) {
         const rowCollapsed = Boolean(tree.presentation?.subtrees?.[node.uid]?.rowsCollapsed);
         const x2 = Math.max(rowCollapsed ? x + 8 : x, ...leaves.map((uid) => xs.get(uid)));
-        triangles.push({ uid: node.uid, x, x2, leaves, rowCollapsed, style: presentation.stems.get(node.uid) });
+        triangles.push({ uid: node.uid, x, x2, leaves, rowCollapsed,
+          halfHeight: rowCollapsed ? Math.max(0, Math.min(10, rowGap / 2 - 1, 5 + 2 * Math.log2(leaves.length / 2))) : 0,
+          style: presentation.stems.get(node.uid) });
         if (config.tree.leafGuide?.show) for (const uid of leaves) {
           const end = labelStarts.get(treeNodes.get(uid).cluster) - labelClearance;
           if (end - x2 > 1e-9) guides.push({ uid, nodeUid: uid, x1: x2, x2: end });
@@ -272,8 +280,8 @@ function positionTreeLayout(layout, ys) {
     })),
     nodes: layout.nodes.map((node) => ({ ...node, y: ys.get(node.uid) })),
     triangles: layout.triangles.map((triangle) => ({ ...triangle, y: ys.get(triangle.uid),
-      y1: Math.min(...triangle.leaves.map((uid) => ys.get(uid))) - (triangle.rowCollapsed ? 6 : 0),
-      y2: Math.max(...triangle.leaves.map((uid) => ys.get(uid))) + (triangle.rowCollapsed ? 6 : 0) })),
+      y1: Math.min(...triangle.leaves.map((uid) => ys.get(uid))) - (triangle.halfHeight || 0),
+      y2: Math.max(...triangle.leaves.map((uid) => ys.get(uid))) + (triangle.halfHeight || 0) })),
     guides: layout.guides.map(line),
     supports: layout.supports.map((label) => ({ ...label, y: ys.get(label.uid) - 4 })),
     annotations: layout.annotations.map((label) => ({ ...label, y: ys.get(label.uid) + 6 })),

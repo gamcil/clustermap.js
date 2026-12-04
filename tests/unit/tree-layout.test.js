@@ -81,6 +81,26 @@ test("collapsed clades replace descendant marks and keep label clearance and hit
   assert.deepEqual(scene, before, "collapse leaves biological rows and labels untouched");
 });
 
+test("collapsed row markers grow with group size and fit dense rows", () => {
+  const { tree, scene, build } = example();
+  tree.presentation = { subtrees: { pair: { rowsCollapsed: true } } };
+  scene.clusters.get("b").y = scene.clusters.get("a").y;
+  const small = mark(build().triangles, "pair");
+  for (let i = 0; i < 4; i++) {
+    const uid = `extra${i}`;
+    tree.nodes.find((node) => node.uid === "pair").children.push(uid);
+    tree.nodes.push({ uid, cluster: uid });
+    scene.clusters.set(uid, { ...scene.clusters.get("a"), source: { uid, name: uid } });
+  }
+  const expandedTree = structuredClone(tree);
+  const large = mark(build({ tree: expandedTree }).triangles, "pair");
+  assert.ok(large.y2 - large.y1 > small.y2 - small.y1);
+  assert.ok(large.y2 - large.y1 <= 20);
+  scene.clusters.get("c").y = 12;
+  const dense = mark(build({ tree: expandedTree }).triangles, "pair");
+  assert.ok(dense.y2 - dense.y1 <= 10);
+});
+
 test("ancestor collapse retains nested settings and triangle spans follow interpolated rows", () => {
   const { tree, scene, config, build, reorderedScene } = example();
   tree.presentation = { subtrees: { root: { collapsed: true }, pair: { collapsed: true } },
