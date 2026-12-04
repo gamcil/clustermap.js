@@ -66,6 +66,7 @@ export function createPlotOverlay({ container, chart }) {
     closeButton.setAttribute("aria-label", "Close plot settings"); classifyControl(closeButton); closeButton.onclick = () => close(true);
     header.append(title, closeButton); menu.append(header);
     const appearance = doc.createElement("clinker-appearance-panel");
+    appearance.setAttribute("data-plot-popover", "");
     appearance.section = active.section; appearance.scopePrefix = active.prefix || null; appearance.chart = chart; menu.append(appearance);
     menu.hidden = false;
     const rect = menu.getBoundingClientRect();

@@ -106,6 +106,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     this.#subscribe(); this.#render();
   }
   connectedCallback() {
+    this.#tree.toggleAttribute("data-plot-popover", this.hasAttribute("data-plot-popover"));
     this.classList.add("cm-ui", "cm-data-ui");
     applyEditorTheme(this, this.#chart);
     this.#subscribe(); this.#render();

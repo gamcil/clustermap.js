@@ -1143,6 +1143,17 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       await page.mouse.click(position.x + position.width / 2, position.y + position.height / 2);
       const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
       await expect(dialog).toBeVisible();
+      const layout = await dialog.locator("clinker-appearance-panel").evaluate((panel) => {
+        const fieldset = panel.shadowRoot.querySelector("fieldset:not([hidden])");
+        const select = [...fieldset.querySelectorAll("select")].find((element) => element.getClientRects().length);
+        const tree = panel.shadowRoot.querySelector("clinker-tree-appearance");
+        return { border: getComputedStyle(fieldset).borderTopWidth,
+          selectWidth: select?.getBoundingClientRect().width ?? null,
+          treePopover: tree.hasAttribute("data-plot-popover") };
+      });
+      expect(layout.border).toBe("0px");
+      if (layout.selectWidth !== null) expect(layout.selectWidth).toBeGreaterThanOrEqual(120);
+      expect(layout.treePopover).toBe(true);
       const control = dialog.getByRole("spinbutton", { name: field, exact: true });
       await control.fill(value); await control.press("Tab");
       await expect(dialog).toBeVisible();

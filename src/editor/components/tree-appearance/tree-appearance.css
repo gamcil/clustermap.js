@@ -8,3 +8,5 @@ input[type=range] { width: 100%; }
 select { width: 132px; min-width: 0; }
 button[aria-pressed=true] { font-weight: 600; }
 p { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }
+:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }
+:host([data-plot-popover]) legend { padding:0 6px 0 0; }

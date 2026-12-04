@@ -37,4 +37,5 @@
 .cm-annotation-selection { margin-bottom:8px; }
 .cm-annotation-selection > label { margin-left:6px; }
 .cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }
+.cm-plot-edit-menu header { padding-bottom:6px; border-bottom:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }
 .cm-plot-edit-menu clinker-appearance-panel { display:block; }

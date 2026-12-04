@@ -16,3 +16,11 @@ select, input:not([type=checkbox]):not([type=color]) { width: 88px; min-width: 0
 details { margin-top: 8px; border-top: 1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); }
 .empty { grid-column: 1 / -1; padding: 16px; color: var(--cm-muted,var(--_cm-muted, #667386)); text-align: center; }
 .error { grid-column: 1 / -1; color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 0; }
+/* In a floating menu the dialog already supplies the section heading. */
+:host([data-plot-popover]) .settings { display:block; overflow:visible; padding:0; }
+:host([data-plot-popover]) fieldset { border:0; border-radius:0; padding:0; }
+:host([data-plot-popover]) fieldset > legend { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+:host([data-plot-popover]) label { margin:5px 0; }
+:host([data-plot-popover]) select { width:132px; max-width:55%; }
+:host([data-plot-popover]) input:not([type=checkbox]):not([type=color]) { width:88px; max-width:55%; }
+:host([data-plot-popover]) clinker-tree-appearance { margin-top:8px; }
