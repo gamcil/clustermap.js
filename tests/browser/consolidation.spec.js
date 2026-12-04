@@ -1277,12 +1277,28 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await expect(plotMenu.getByRole("checkbox", { name: "Show gene labels" })).toBeVisible();
     await expect(plotMenu.getByRole("checkbox", { name: "Show links" })).toBeVisible();
     await expect(plotMenu.getByRole("combobox", { name: "Label alignment" })).toHaveCount(0);
+    const scale = plotMenu.getByRole("spinbutton", { name: "Scale factor" });
+    await expect(scale).toBeVisible();
+    await expect(plotMenu.getByRole("checkbox", { name: "Scale genes" })).toBeVisible();
+    await scale.fill("18"); await scale.press("Tab");
+    expect(await page.evaluate(() => chart.config().plot.scaleFactor)).toBe(18);
+    const advanced = plotMenu.locator("summary:visible").filter({ hasText: "Advanced" });
+    await expect(advanced).toHaveCount(1);
+    await advanced.click();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Body height" })).toBeVisible();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Track stroke" })).toBeVisible();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Transition (ms)" })).toBeVisible();
+    await expect(plotMenu.getByRole("combobox", { name: "Renderer" })).toBeVisible();
+    await expect(plotMenu.getByRole("checkbox", { name: "Show minimap" })).toBeVisible();
+    await expect.poll(async () => { const rect = await plotMenu.boundingBox(); return rect.y + rect.height <= 942; }).toBe(true);
     await plotMenu.getByRole("spinbutton", { name: "Cluster spacing" }).fill("80");
     await plotMenu.getByRole("spinbutton", { name: "Cluster spacing" }).press("Tab");
     expect(await page.evaluate(() => chart.config().cluster.spacing)).toBe(80);
     await plotMenu.getByRole("button", { name: "Close plot settings" }).click();
     await page.evaluate(() => chart.undo());
     expect(await page.evaluate(() => chart.config().cluster.spacing)).not.toBe(80);
+    await page.evaluate(() => chart.undo());
+    expect(await page.evaluate(() => chart.config().plot.scaleFactor)).toBe(15);
   });
 
   test(`${renderer}: plot decorations expose direct appearance settings`, async ({ page }) => {

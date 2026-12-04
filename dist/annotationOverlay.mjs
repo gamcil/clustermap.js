@@ -1,6 +1,6 @@
 import { i as installDataEditorStyle, a as installStyle, h as defineAnnotationDataForm, j as createAnnotationPanel, f as defineAnnotationEditor } from './editor/annotation-editor-9c5a7f57.mjs';
 import { i as createActionRunner, g as colourHex, k as createControls, n as classifyControl } from './editor/search-field-9dade32f.mjs';
-import { d as defineAppearancePanel } from './editor/appearance-panel-458074d9.mjs';
+import { d as defineAppearancePanel } from './editor/appearance-panel-f4a7a52f.mjs';
 
 /** Test world bounds after applying a preview translation. */
 
@@ -194,8 +194,8 @@ const labelTarget = {
   description: "These settings apply to all cluster labels.",
 };
 const plotTarget = {
-  key: "plot", label: "Plot", sections: ["clusters-loci", "genes", "links"],
-  paths: ["cluster.spacing", "locus.", "gene.", "link."],
+  key: "plot", label: "Plot", sections: ["plot", "plot-navigation", "clusters-loci", "genes", "links"],
+  paths: ["plot.", "cluster.spacing", "locus.", "gene.", "link."],
   description: "These settings apply to all clusters in the figure.",
 };
 
@@ -212,14 +212,22 @@ function createPlotOverlay({ container, chart }) {
   classifyControl(edit); edit.setAttribute("aria-haspopup", "dialog"); frame.append(edit);
   const menu = make("div", "cm-ui cm-data-ui cm-popover cm-annotation-ui cm-plot-edit-menu");
   menu.hidden = true; menu.setAttribute("role", "dialog");
-  let context = null, surface = null, active = null, current = null, opener = null, cache = null, timer = null;
+  let context = null, surface = null, active = null, current = null, opener = null, anchor = null, cache = null, timer = null;
+  const positionMenu = () => {
+    if (!active || !anchor || menu.hidden) return;
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(anchor.right + 8, win.innerWidth - rect.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(anchor.top, win.innerHeight - rect.height - 8))}px`;
+  };
+  const menuObserver = win.ResizeObserver ? new win.ResizeObserver(positionMenu) : null;
+  menuObserver?.observe(menu);
   const hide = () => { clearTimeout(timer); timer = null; if (!active) { frame.hidden = true; current = null; } };
   const scheduleHide = () => { clearTimeout(timer); timer = setTimeout(hide, 250); };
   const close = (focus = false) => {
     const hadMenu = Boolean(active);
     active = null; menu.hidden = true; menu.replaceChildren(); frame.hidden = true; current = null;
     if (focus && hadMenu) (opener?.isConnected ? opener : surface)?.focus?.({ preventScroll: true });
-    opener = null;
+    opener = null; anchor = null;
   };
   const rects = () => {
     const scene = context.getScene(), camera = context.getCamera(), box = surface.getBoundingClientRect();
@@ -250,7 +258,7 @@ function createPlotOverlay({ container, chart }) {
   const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
   const openMenu = (target, button) => {
     if (!target) return;
-    active = target; opener = button; const anchor = button.getBoundingClientRect();
+    active = target; opener = button; anchor = button.getBoundingClientRect();
     menu.replaceChildren(); menu.setAttribute("aria-label", `${active.label} settings`);
     const header = doc.createElement("header"), title = doc.createElement("strong"), closeButton = doc.createElement("button");
     title.textContent = `${active.label} settings`; closeButton.type = "button"; closeButton.textContent = "×";
@@ -267,9 +275,7 @@ function createPlotOverlay({ container, chart }) {
     appearance.scopePaths = active.paths || null; appearance.scopePrefix = active.prefix || null;
     appearance.chart = chart; menu.append(appearance);
     menu.hidden = false;
-    const rect = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(anchor.right + 8, win.innerWidth - rect.width - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(anchor.top, win.innerHeight - rect.height - 8))}px`;
+    positionMenu();
     frame.hidden = true;
   };
   edit.onclick = () => openMenu(current, edit);
@@ -294,7 +300,7 @@ function createPlotOverlay({ container, chart }) {
     move,
     open(kind, button) { openMenu(kind === "labels" ? labelTarget : plotTarget, button); },
     refresh() { cache = null; if (!active) hide(); },
-    dispose() { clearTimeout(timer); detach(); win.removeEventListener("click", outside); win.removeEventListener("keydown", escape); menu.remove(); frame.remove(); },
+    dispose() { clearTimeout(timer); detach(); menuObserver?.disconnect(); win.removeEventListener("click", outside); win.removeEventListener("keydown", escape); menu.remove(); frame.remove(); },
   };
 }
 

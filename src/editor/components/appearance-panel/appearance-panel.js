@@ -28,6 +28,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
   #expanded = new Set();
   #sections;
   #navigation = 0;
+  #popoverAdvanced = null;
 
   constructor() {
     super();
@@ -52,6 +53,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
       const details = event.target.closest("summary")?.parentElement;
       if (!details || event.defaultPrevented || this.#filter) return;
       const key = details.dataset.appearanceSection;
+      if (!key) return;
       if (details.open) this.#expanded.delete(key); else this.#expanded.add(key);
     });
     root.addEventListener("change", (event) => {
@@ -115,11 +117,39 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     this.#subscribe(); this.#render();
   }
   connectedCallback() {
+    this.#preparePlotPopover();
     this.#tree.toggleAttribute("data-plot-popover", this.hasAttribute("data-plot-popover"));
     this.classList.add("cm-ui", "cm-data-ui");
     applyEditorTheme(this, this.#chart);
     this.#subscribe(); this.#render();
   }
+  #preparePlotPopover() {
+    if (!this.hasAttribute("data-multi-section") || this.#popoverAdvanced || !this.#scopeSections) return;
+    const root = this.shadowRoot, settings = root.querySelector(".settings"), empty = root.querySelector(".empty");
+    const details = this.ownerDocument.createElement("details"), summary = this.ownerDocument.createElement("summary");
+    details.className = "cm-popover-advanced"; summary.textContent = "Advanced"; details.append(summary);
+    const groups = [];
+    for (const key of this.#scopeSections) {
+      const section = this.#sections.find((entry) => entry.key === key);
+      if (!section) continue;
+      settings.insertBefore(section.box, empty);
+      const group = this.ownerDocument.createElement("div"), heading = this.ownerDocument.createElement("strong");
+      group.className = "cm-popover-advanced-group";
+      heading.textContent = section.box.querySelector("legend").textContent; group.append(heading);
+      const fields = [];
+      for (const field of section.fields) {
+        if (key === "plot-navigation" && ["plot.scaleFactor", "plot.scaleGenes"].includes(field.control.dataset.config)) {
+          section.box.insertBefore(field.row, section.details); field.advanced = false;
+        } else if (field.advanced || key === "plot-navigation") {
+          group.append(field.row); field.advanced = true; fields.push(field);
+        }
+      }
+      if (fields.length) { details.append(group); groups.push({ group, fields }); }
+    }
+    settings.insertBefore(details, empty);
+    this.#popoverAdvanced = { details, groups };
+  }
+
   disconnectedCallback() {
     this.#navigation++;
     this.#chart?.previewTreePresentation?.(null);
@@ -162,12 +192,17 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
         this.#syncField(control); row.hidden = Boolean((this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#scopePaths && !this.#scopePaths.some((path) => control.dataset.config === path || (path.endsWith(".") && control.dataset.config.startsWith(path)))) || (this.#filter && !search.includes(this.#filter)));
         row.classList.toggle("cm-appearance-match", Boolean(this.#filter && !row.hidden));
       }
-      box.hidden = Boolean((this.#section && box.dataset.appearanceSection !== this.#section) || (this.#scopeSections && !this.#scopeSections.includes(box.dataset.appearanceSection))) || fields.every(({ row }) => row.hidden);
+      const sectionFields = this.#popoverAdvanced ? fields.filter(({ advanced }) => !advanced) : fields;
+      box.hidden = Boolean((this.#section && box.dataset.appearanceSection !== this.#section) || (this.#scopeSections && !this.#scopeSections.includes(box.dataset.appearanceSection))) || sectionFields.every(({ row }) => row.hidden);
       if (!box.hidden) visible++;
       if (details) {
-        details.hidden = !fields.some(({ advanced, row }) => advanced && !row.hidden);
+        details.hidden = Boolean(this.#popoverAdvanced) || !fields.some(({ advanced, row }) => advanced && !row.hidden);
         details.open = Boolean(this.#filter) || this.#expanded.has(details.dataset.appearanceSection);
       }
+    }
+    if (this.#popoverAdvanced) {
+      for (const { group, fields } of this.#popoverAdvanced.groups) group.hidden = fields.every(({ row }) => row.hidden);
+      this.#popoverAdvanced.details.hidden = this.#popoverAdvanced.groups.every(({ group }) => group.hidden);
     }
     const empty = this.shadowRoot.querySelector(".empty");
     empty.hidden = visible > 0; empty.textContent = `No appearance settings match “${this.#filter}”.`;
