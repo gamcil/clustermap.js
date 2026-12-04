@@ -532,6 +532,7 @@ export function renderCanvas({
   highlightLinkIds = null,
   highlightLocusIds = null,
   highlightClusterIds = null,
+  trackOpacity = 1,
 }) {
   config = figureConfig(config);
   const show = (layer) => layers.includes(layer);
@@ -560,7 +561,7 @@ export function renderCanvas({
   }
   context.save();
   context.translate(camera.x, camera.y);
-  context.scale(camera.k, camera.k);
+  context.scale(camera.kx ?? camera.k, camera.ky ?? camera.k);
 
   // Animation and locus previews move geometry away from indexed bounds.
   // Use all candidates then; cluster drags have a preview-aware query below.
@@ -671,6 +672,8 @@ export function renderCanvas({
     });
   }
   if (show("tracks")) {
+    context.save();
+    context.globalAlpha *= trackOpacity;
     for (const locus of loci) {
       drawLocusTrack(
         context,
@@ -680,6 +683,7 @@ export function renderCanvas({
         locusGeometryForPreview(preview, locus)
       );
     }
+    context.restore();
   }
   if (showTrimIndicators) {
     for (const locus of loci) {

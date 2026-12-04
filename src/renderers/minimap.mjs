@@ -11,50 +11,42 @@ export function createMinimapProjection({ bounds, width, height, padding = 4 }) 
   const worldHeight = Math.max(1, bounds.maxY - bounds.minY);
   const availableWidth = Math.max(1, width - padding * 2);
   const availableHeight = Math.max(1, height - padding * 2);
-  const scale = Math.min(availableWidth / worldWidth, availableHeight / worldHeight);
-  const frame = {
-    x: (width - worldWidth * scale) / 2,
-    y: (height - worldHeight * scale) / 2,
-    width: worldWidth * scale,
-    height: worldHeight * scale,
-  };
+  const scaleX = availableWidth / worldWidth;
+  const scaleY = availableHeight / worldHeight;
+  const frame = { x: padding, y: padding, width: worldWidth * scaleX, height: worldHeight * scaleY };
   return {
-    bounds,
-    width,
-    height,
-    scale,
-    frame,
-    x: frame.x - bounds.minX * scale,
-    y: frame.y - bounds.minY * scale,
+    bounds, width, height, scaleX, scaleY, frame,
+    x: frame.x - bounds.minX * scaleX,
+    y: frame.y - bounds.minY * scaleY,
   };
 }
 
 /** Use track geometry when individual minimap rows are subpixel-sized. */
 export function minimapUsesTracksOnly(scene, options, projection, clusterSpacing) {
-  return Boolean(scene?.ensureRows && !options.showLinks && projection && projection.scale * clusterSpacing < 0.5);
+  return Boolean(scene?.ensureRows && !options.showLinks && projection && projection.scaleY * clusterSpacing < 0.5);
 }
 
 /** Return the main viewport rectangle in minimap screen coordinates. */
 export function minimapViewport(projection, camera, viewport) {
   if (!projection || !camera || !viewport) return null;
   const { minX, maxX, minY, maxY } = worldViewport(camera, viewport, 0);
-  const { scale, x, y, frame } = projection;
-  const left = clamp(x + minX * scale, frame.x, frame.x + frame.width);
-  const right = clamp(x + maxX * scale, frame.x, frame.x + frame.width);
-  const top = clamp(y + minY * scale, frame.y, frame.y + frame.height);
-  const bottom = clamp(y + maxY * scale, frame.y, frame.y + frame.height);
+  const { scaleX, scaleY, x, y, frame } = projection;
+  const left = clamp(x + minX * scaleX, frame.x, frame.x + frame.width);
+  const right = clamp(x + maxX * scaleX, frame.x, frame.x + frame.width);
+  const top = clamp(y + minY * scaleY, frame.y, frame.y + frame.height);
+  const bottom = clamp(y + maxY * scaleY, frame.y, frame.y + frame.height);
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** Centre the existing camera scale on a point selected in the minimap. */
 export function cameraForMinimapPoint(projection, point, viewport, camera) {
   const worldX = clamp(
-    (point.x - projection.x) / projection.scale,
+    (point.x - projection.x) / projection.scaleX,
     projection.bounds.minX,
     projection.bounds.maxX
   );
   const worldY = clamp(
-    (point.y - projection.y) / projection.scale,
+    (point.y - projection.y) / projection.scaleY,
     projection.bounds.minY,
     projection.bounds.maxY
   );
@@ -94,11 +86,16 @@ function renderCanvasMinimap({
   context.lineWidth = 1;
   context.strokeRect(frame.x, frame.y, frame.width, frame.height);
   const visible = minimapViewport(projection, camera, viewport);
-  if (visible) {
+  if (visible && visible.width > 0 && visible.height > 0) {
+    // Keep the indicator visible even when thousands of rows share a pixel.
+    const indicatorWidth = Math.min(frame.width, Math.max(3, visible.width));
+    const indicatorHeight = Math.min(frame.height, Math.max(3, visible.height));
+    const left = clamp(visible.x + (visible.width - indicatorWidth) / 2, frame.x, frame.x + frame.width - indicatorWidth);
+    const top = clamp(visible.y + (visible.height - indicatorHeight) / 2, frame.y, frame.y + frame.height - indicatorHeight);
     context.fillStyle = "rgba(30, 120, 255, 0.16)";
-    context.fillRect(visible.x, visible.y, visible.width, visible.height);
+    context.fillRect(left, top, indicatorWidth, indicatorHeight);
     context.strokeStyle = "rgb(30, 120, 255)";
-    context.strokeRect(visible.x, visible.y, visible.width, visible.height);
+    context.strokeRect(left, top, indicatorWidth, indicatorHeight);
   }
   return { width, height, pixelRatio, viewport: visible };
 }

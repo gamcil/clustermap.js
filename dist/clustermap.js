@@ -13127,6 +13127,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     highlightLinkIds = null,
     highlightLocusIds = null,
     highlightClusterIds = null,
+    trackOpacity = 1,
   }) {
     config = figureConfig(config);
     const show = (layer) => layers.includes(layer);
@@ -13155,7 +13156,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     }
     context.save();
     context.translate(camera.x, camera.y);
-    context.scale(camera.k, camera.k);
+    context.scale(camera.kx ?? camera.k, camera.ky ?? camera.k);
 
     // Animation and locus previews move geometry away from indexed bounds.
     // Use all candidates then; cluster drags have a preview-aware query below.
@@ -13266,6 +13267,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       });
     }
     if (show("tracks")) {
+      context.save();
+      context.globalAlpha *= trackOpacity;
       for (const locus of loci) {
         drawLocusTrack(
           context,
@@ -13275,6 +13278,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
           locusGeometryForPreview(preview, locus)
         );
       }
+      context.restore();
     }
     if (showTrimIndicators) {
       for (const locus of loci) {
@@ -14196,50 +14200,42 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const worldHeight = Math.max(1, bounds.maxY - bounds.minY);
     const availableWidth = Math.max(1, width - padding * 2);
     const availableHeight = Math.max(1, height - padding * 2);
-    const scale = Math.min(availableWidth / worldWidth, availableHeight / worldHeight);
-    const frame = {
-      x: (width - worldWidth * scale) / 2,
-      y: (height - worldHeight * scale) / 2,
-      width: worldWidth * scale,
-      height: worldHeight * scale,
-    };
+    const scaleX = availableWidth / worldWidth;
+    const scaleY = availableHeight / worldHeight;
+    const frame = { x: padding, y: padding, width: worldWidth * scaleX, height: worldHeight * scaleY };
     return {
-      bounds,
-      width,
-      height,
-      scale,
-      frame,
-      x: frame.x - bounds.minX * scale,
-      y: frame.y - bounds.minY * scale,
+      bounds, width, height, scaleX, scaleY, frame,
+      x: frame.x - bounds.minX * scaleX,
+      y: frame.y - bounds.minY * scaleY,
     };
   }
 
   /** Use track geometry when individual minimap rows are subpixel-sized. */
   function minimapUsesTracksOnly(scene, options, projection, clusterSpacing) {
-    return Boolean(scene?.ensureRows && !options.showLinks && projection && projection.scale * clusterSpacing < 0.5);
+    return Boolean(scene?.ensureRows && !options.showLinks && projection && projection.scaleY * clusterSpacing < 0.5);
   }
 
   /** Return the main viewport rectangle in minimap screen coordinates. */
   function minimapViewport(projection, camera, viewport) {
     if (!projection || !camera || !viewport) return null;
     const { minX, maxX, minY, maxY } = worldViewport(camera, viewport, 0);
-    const { scale, x, y, frame } = projection;
-    const left = clamp(x + minX * scale, frame.x, frame.x + frame.width);
-    const right = clamp(x + maxX * scale, frame.x, frame.x + frame.width);
-    const top = clamp(y + minY * scale, frame.y, frame.y + frame.height);
-    const bottom = clamp(y + maxY * scale, frame.y, frame.y + frame.height);
+    const { scaleX, scaleY, x, y, frame } = projection;
+    const left = clamp(x + minX * scaleX, frame.x, frame.x + frame.width);
+    const right = clamp(x + maxX * scaleX, frame.x, frame.x + frame.width);
+    const top = clamp(y + minY * scaleY, frame.y, frame.y + frame.height);
+    const bottom = clamp(y + maxY * scaleY, frame.y, frame.y + frame.height);
     return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
   /** Centre the existing camera scale on a point selected in the minimap. */
   function cameraForMinimapPoint(projection, point, viewport, camera) {
     const worldX = clamp(
-      (point.x - projection.x) / projection.scale,
+      (point.x - projection.x) / projection.scaleX,
       projection.bounds.minX,
       projection.bounds.maxX
     );
     const worldY = clamp(
-      (point.y - projection.y) / projection.scale,
+      (point.y - projection.y) / projection.scaleY,
       projection.bounds.minY,
       projection.bounds.maxY
     );
@@ -14279,11 +14275,16 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     context.lineWidth = 1;
     context.strokeRect(frame.x, frame.y, frame.width, frame.height);
     const visible = minimapViewport(projection, camera, viewport);
-    if (visible) {
+    if (visible && visible.width > 0 && visible.height > 0) {
+      // Keep the indicator visible even when thousands of rows share a pixel.
+      const indicatorWidth = Math.min(frame.width, Math.max(3, visible.width));
+      const indicatorHeight = Math.min(frame.height, Math.max(3, visible.height));
+      const left = clamp(visible.x + (visible.width - indicatorWidth) / 2, frame.x, frame.x + frame.width - indicatorWidth);
+      const top = clamp(visible.y + (visible.height - indicatorHeight) / 2, frame.y, frame.y + frame.height - indicatorHeight);
       context.fillStyle = "rgba(30, 120, 255, 0.16)";
-      context.fillRect(visible.x, visible.y, visible.width, visible.height);
+      context.fillRect(left, top, indicatorWidth, indicatorHeight);
       context.strokeStyle = "rgb(30, 120, 255)";
-      context.strokeRect(visible.x, visible.y, visible.width, visible.height);
+      context.strokeRect(left, top, indicatorWidth, indicatorHeight);
     }
     return { width, height, pixelRatio, viewport: visible };
   }
@@ -19185,12 +19186,18 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       // At less than half a pixel per row, tracks give a useful overview
       // without projecting every offscreen gene into the live scene.
       const tracksOnly = minimapUsesTracksOnly(scene, options, projection, runtime.config.cluster.spacing);
+      const pixelRatio = globalThis.devicePixelRatio || 1;
+      const config = tracksOnly ? { ...runtime.renderConfig, locus: { ...runtime.renderConfig.locus,
+        trackBar: { ...runtime.renderConfig.locus.trackBar,
+          stroke: Math.max(runtime.renderConfig.locus.trackBar.stroke, 1 / (projection.scaleY * pixelRatio)) } } }
+        : runtime.renderConfig;
       renderCanvas({ canvas, scene, tree: plotData.tree, treeTrackAnchor: false,
-        camera: { x: projection.x, y: projection.y, k: projection.scale },
-        config: runtime.renderConfig, scales: runtime.scales, dimensions: projection, fullScene: true,
+        camera: { x: projection.x, y: projection.y, k: projection.scaleY, kx: projection.scaleX, ky: projection.scaleY },
+        config, scales: runtime.scales, dimensions: projection, fullScene: true,
+        trackOpacity: tracksOnly ? Math.min(1, 2 * projection.frame.height * pixelRatio / scene.clusters.size) : 1,
         layers: CANVAS_LAYERS.filter((layer) => layer !== "geneLabels" && layer !== "chrome" &&
           (!tracksOnly || layer !== "genes") && (options.showLinks || layer !== "links" && layer !== "linkLabels")),
-        pixelRatio: globalThis.devicePixelRatio || 1 });
+        pixelRatio });
     }
 
     function scheduleMinimapBase(scene) {

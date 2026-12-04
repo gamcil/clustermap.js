@@ -933,12 +933,18 @@ export default function clusterMap() {
     // At less than half a pixel per row, tracks give a useful overview
     // without projecting every offscreen gene into the live scene.
     const tracksOnly = minimapUsesTracksOnly(scene, options, projection, runtime.config.cluster.spacing);
+    const pixelRatio = globalThis.devicePixelRatio || 1;
+    const config = tracksOnly ? { ...runtime.renderConfig, locus: { ...runtime.renderConfig.locus,
+      trackBar: { ...runtime.renderConfig.locus.trackBar,
+        stroke: Math.max(runtime.renderConfig.locus.trackBar.stroke, 1 / (projection.scaleY * pixelRatio)) } } }
+      : runtime.renderConfig;
     renderCanvas({ canvas, scene, tree: plotData.tree, treeTrackAnchor: false,
-      camera: { x: projection.x, y: projection.y, k: projection.scale },
-      config: runtime.renderConfig, scales: runtime.scales, dimensions: projection, fullScene: true,
+      camera: { x: projection.x, y: projection.y, k: projection.scaleY, kx: projection.scaleX, ky: projection.scaleY },
+      config, scales: runtime.scales, dimensions: projection, fullScene: true,
+      trackOpacity: tracksOnly ? Math.min(1, 2 * projection.frame.height * pixelRatio / scene.clusters.size) : 1,
       layers: CANVAS_LAYERS.filter((layer) => layer !== "geneLabels" && layer !== "chrome" &&
         (!tracksOnly || layer !== "genes") && (options.showLinks || layer !== "links" && layer !== "linkLabels")),
-      pixelRatio: globalThis.devicePixelRatio || 1 });
+      pixelRatio });
   }
 
   function scheduleMinimapBase(scene) {

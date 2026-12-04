@@ -128,10 +128,10 @@ test("canvas renderer draws world-space scene geometry through the camera", asyn
       assert.ok(Math.abs(actual[key] - value) < 1e-9, `${key}: ${actual[key]} ~= ${value}`);
     }
   };
-  assertCoordinates(minimap.frame, { x: 4, y: 12, width: 112, height: 56 });
+  assertCoordinates(minimap.frame, { x: 4, y: 4, width: 112, height: 72 });
   assertCoordinates(
     minimapViewport(minimap, { x: -10, y: -20, k: 1 }, { width: 40, height: 30 }),
-    { x: 4, y: 12, width: 44.8, height: 33.6 }
+    { x: 4, y: 4, width: 44.8, height: 43.2 }
   );
   assertCoordinates(
     cameraForMinimapPoint(
