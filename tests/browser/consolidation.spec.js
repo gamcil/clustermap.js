@@ -1431,6 +1431,9 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       expect(layout.treePopover).toBe(true);
       const control = dialog.getByRole("spinbutton", { name: field, exact: true });
       if (key === "colourBar") {
+        await dialog.getByLabel("Minimum colour", { exact: true }).fill("#ff0000");
+        await dialog.getByLabel("Maximum colour", { exact: true }).fill("#0000ff");
+        expect(await page.evaluate(() => [chart.config().colourBar.minColour, chart.config().colourBar.maxColour])).toEqual(["#ff0000", "#0000ff"]);
         const before = await control.boundingBox();
         await control.hover();
         await expect(dialog.getByRole("tooltip")).toBeVisible();

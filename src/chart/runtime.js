@@ -4,6 +4,8 @@ import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 import { clusterDisplayName, clusterLabelWidth } from "../scene/clusterLabels.mjs";
 import { quantize } from "d3-interpolate";
 import { scaleLinear, scaleOrdinal, scaleSequential } from "d3-scale";
+import { interpolateRgb } from "d3-interpolate";
+import { color } from "d3-color";
 import { interpolateGreys, interpolateRainbow } from "d3-scale-chromatic";
 import { createDefaultConfig, mergeConfig } from "./config.js";
 import { validateTreePresentation } from "../tree/model.mjs";
@@ -154,7 +156,10 @@ const scales = {
 };
 
 function updateIdentityScale(data) {
-  const domain = config.colourBar.domain;
+  const { domain, minColour, maxColour } = config.colourBar;
+  // Retain the established Greys ramp for the default endpoints.
+  const defaultColours = color(minColour).formatHex() === "#ffffff" && color(maxColour).formatHex() === "#000000";
+  scales.score.interpolator(defaultColours ? interpolateGreys : interpolateRgb(minColour, maxColour));
   let dataMin = Infinity, dataMax = -Infinity;
   if (domain.minMode === "data" || domain.maxMode === "data") {
     if (data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore) {

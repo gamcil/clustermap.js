@@ -78,6 +78,8 @@ export const configSchema = {
     show: field(true, "geometry"),
     width: field(150, "geometry", { positive: true }),
     marginTop: field(20, "geometry", { signed: true }),
+    minColour: field("#ffffff", "geometry", { kind: "colour" }),
+    maxColour: field("#000000", "geometry", { kind: "colour" }),
     // Bounds describe the colour mapping only; link.threshold remains the
     // separate visibility filter. "data" resolves against all link records.
     domain: {

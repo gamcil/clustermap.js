@@ -15007,6 +15007,8 @@ const configSchema = {
     show: field(true, "geometry"),
     width: field(150, "geometry", { positive: true }),
     marginTop: field(20, "geometry", { signed: true }),
+    minColour: field("#ffffff", "geometry", { kind: "colour" }),
+    maxColour: field("#000000", "geometry", { kind: "colour" }),
     // Bounds describe the colour mapping only; link.threshold remains the
     // separate visibility filter. "data" resolves against all link records.
     domain: {
@@ -15659,7 +15661,10 @@ const scales = {
 };
 
 function updateIdentityScale(data) {
-  const domain = config.colourBar.domain;
+  const { domain, minColour, maxColour } = config.colourBar;
+  // Retain the established Greys ramp for the default endpoints.
+  const defaultColours = color(minColour).formatHex() === "#ffffff" && color(maxColour).formatHex() === "#000000";
+  scales.score.interpolator(defaultColours ? interpolateGreys : interpolateRgb(minColour, maxColour));
   let dataMin = Infinity, dataMax = -Infinity;
   if (domain.minMode === "data" || domain.maxMode === "data") {
     if (data.links instanceof FactorisedMatches || data.links instanceof MixedLinkStore) {
@@ -19471,7 +19476,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=d5b487298e65').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=c47e3a23c22a').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19641,7 +19646,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=d5b487298e65').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=c47e3a23c22a').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);

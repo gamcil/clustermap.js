@@ -60,6 +60,15 @@ test("colour scale resolves data domains without scanning links for fixed domain
   data.links = { [Symbol.iterator]: () => { throw new Error("fixed domain scanned links"); } };
   runtime.updateScales(data);
   assert.deepEqual(runtime.scales.score.domain(), [0, 1]);
+  const originalMidpoint = runtime.scales.score(0.5);
+  runtime.configure({ colourBar: { minColour: "#ff0000", maxColour: "#0000ff" } });
+  runtime.updateScales(data);
+  assert.equal(runtime.scales.score(0), "rgb(255, 0, 0)");
+  assert.equal(runtime.scales.score(1), "rgb(0, 0, 255)");
+  assert.equal(runtime.scales.score(0.5), "rgb(128, 0, 128)");
+  runtime.configure({ colourBar: { minColour: "#ffffff", maxColour: "#000000" } });
+  runtime.updateScales(data);
+  assert.equal(runtime.scales.score(0.5), originalMidpoint);
   data.links = [{ identity: 0.8 }, { identity: 0.2 }, { identity: NaN }];
   runtime.configure({ colourBar: { domain: { minMode: "data", maxMode: "data" } } });
   runtime.updateScales(data);
