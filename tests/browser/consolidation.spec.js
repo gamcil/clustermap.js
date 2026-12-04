@@ -1239,6 +1239,32 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
+  test(`${renderer}: region edit buttons remain clickable with slight pointer movement`, async ({ page }) => {
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } });
+    }, renderer);
+    for (const [name, dialogName] of [["Edit cluster labels", "Cluster labels settings"], ["Edit plot", "Plot settings"]]) {
+      const point = await page.evaluate((name) => {
+        if (name === "Edit cluster labels") {
+          const rect = chart.screenBounds({ clusterLabels: ["a"] });
+          return { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+        }
+        const a = chart.screenBounds({ clusters: ["a"] }), b = chart.screenBounds({ clusters: ["b"] });
+        return { x: (a.left + a.right) / 2, y: (a.bottom + b.top) / 2 };
+      }, name);
+      await page.mouse.move(point.x, point.y);
+      const button = page.getByRole("button", { name, exact: true });
+      await expect(button).toHaveCSS("opacity", "1");
+      const box = await button.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 15 });
+      await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2 + 1); await page.mouse.up();
+      const dialog = page.getByRole("dialog", { name: dialogName });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Close plot settings" }).click();
+    }
+  });
+
   test(`${renderer}: label and tree edit controls do not overlap`, async ({ page }) => {
     await page.evaluate((renderer) => {
       if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
@@ -1361,7 +1387,9 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const afterMove = await edit.boundingBox();
       expect(afterMove.x).toBeCloseTo(position.x, 1);
       expect(afterMove.y).toBeCloseTo(position.y, 1);
-      await page.mouse.click(position.x + position.width / 2, position.y + position.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(position.x + position.width / 2 + 1, position.y + position.height / 2 + 1);
+      await page.mouse.up();
       const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText(/These settings apply to/)).toBeVisible();

@@ -19503,9 +19503,10 @@ function clusterMap() {
           if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 8) { touchStart = null; reveal(null); }
           return;
         }
-        if (plotOverlay?.isOpen || annotationOverlay?.isOpen || event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
+        if (plotOverlay?.isOpen || annotationOverlay?.isOpen) { reveal(null); return; }
         const button = event.target.closest?.(".cm-plot-settings-toolbar button");
         if (button) { plotOverlay?.clearHover(); annotationOverlay?.clearHover(); reveal(button.dataset.kind); return; }
+        if (event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
         if (plotOverlay?.hasHover || annotationOverlay?.hasHover) { reveal(null); return; }
         const kind = regionAt(event);
         if (kind) reveal(kind); else hideLater();
