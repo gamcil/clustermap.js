@@ -23,7 +23,7 @@ export function createMinimapProjection({ bounds, width, height, padding = 4 }) 
 
 /** Use track geometry when individual minimap rows are subpixel-sized. */
 export function minimapUsesTracksOnly(scene, options, projection, clusterSpacing) {
-  return Boolean(scene?.ensureRows && !options.showLinks && projection && projection.scaleY * clusterSpacing < 0.5);
+  return Boolean(scene && !options.showLinks && projection && projection.scaleY * clusterSpacing < 0.5);
 }
 
 /** Return the main viewport rectangle in minimap screen coordinates. */

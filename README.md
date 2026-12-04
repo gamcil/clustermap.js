@@ -694,8 +694,9 @@ continuous gestures. See [benchmark usage and limitations](bench/README.md).
 After mounting or calling `loadProject`, `await chart.whenReady()` before revealing the figure.
 The promise waits for the initial drawing and interaction handlers, WebGPU queue completion
 when applicable, and a browser paint opportunity; it also supports Canvas fallback. It does
-not guarantee physical screen presentation or wait for off-screen geometry and optional
-controls. A hidden browser tab may delay the paint opportunity. Replacing the data or
+not guarantee physical screen presentation or wait for optional controls. The current
+layout’s geometry, including off-screen rows, is prepared before the promise resolves;
+drawing remains culled to the viewport. A hidden browser tab may delay the paint opportunity. Replacing the data or
 destroying the chart rejects an outstanding promise with an `AbortError`; call `whenReady()`
 again for the replacement. Rendering errors reject the promise. Initial synchronous work
 still blocks the main thread, so this signal does not by itself make loading faster.

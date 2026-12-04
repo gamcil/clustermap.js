@@ -34,7 +34,7 @@ test("minimap uses a track overview only for subpixel rows without links", () =>
   assert.equal(minimapUsesTracksOnly(partial, { showLinks: false }, { scaleY: 0.01 }, 40), true);
   assert.equal(minimapUsesTracksOnly(partial, { showLinks: false }, { scaleY: 0.0125 }, 40), false);
   assert.equal(minimapUsesTracksOnly(partial, { showLinks: true }, { scaleY: 0.01 }, 40), false);
-  assert.equal(minimapUsesTracksOnly(full, { showLinks: false }, { scaleY: 0.01 }, 40), false);
+  assert.equal(minimapUsesTracksOnly(full, { showLinks: false }, { scaleY: 0.01 }, 40), true);
 });
 
 
