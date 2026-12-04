@@ -109,19 +109,20 @@ export function treeClusterOrder(tree) {
 }
 
 /** Commit a compatible display order to the tree's ordered child arrays. */
-export function setTreeClusterOrder(tree, order, { partial = false } = {}) {
+export function setTreeClusterOrder(tree, order, { partial = false, lockedSubtrees = new Set() } = {}) {
   if (!tree) return;
   if (!order.length || !isTreeOrderCompatible(tree, order, { partial })) {
     throw new TypeError("Cluster order must keep every tree clade contiguous.");
   }
   const positions = new Map(order.map((uid, index) => [uid, index]));
   const nodes = treeMetrics(tree).nodes;
-  const firstPosition = (uid) => {
+  const firstPosition = (uid, locked = false) => {
     const node = nodes.get(uid);
     if (!node.children) return positions.get(node.cluster) ?? Infinity;
-    const first = new Map(node.children.map((child) => [child, firstPosition(child)]));
-    node.children.sort((a, b) => first.get(a) - first.get(b));
-    return first.get(node.children[0]);
+    locked ||= lockedSubtrees.has(uid);
+    const first = new Map(node.children.map((child) => [child, firstPosition(child, locked)]));
+    if (!locked) node.children.sort((a, b) => first.get(a) - first.get(b));
+    return Math.min(...first.values());
   };
   firstPosition(tree.root);
   return treeClusterOrder(tree);
@@ -153,9 +154,17 @@ export function validateTreePresentation(tree, config = {}) {
       for (const [uid, record] of Object.entries(presentation[scope])) {
         const node = nodes.get(uid);
         if (!node) fail(`presentation.${scope} refers to unknown node '${uid}'.`);
-        fields(record, scope === "subtrees" ? ["branch", "collapsed"] : ["branch", "label"], `${scope}.${uid}`);
+        fields(record, scope === "subtrees" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"], `${scope}.${uid}`);
         if (scope === "subtrees" && !node.children) fail(`subtree '${uid}' must be an internal node.`);
         if (record.collapsed !== undefined && typeof record.collapsed !== "boolean") fail(`subtrees.${uid}.collapsed must be boolean.`);
+        if (record.rowsCollapsed !== undefined && typeof record.rowsCollapsed !== "boolean") fail(`subtrees.${uid}.rowsCollapsed must be boolean.`);
+        if (record.rowRepresentative !== undefined) {
+          const contains = (id) => {
+            const current = nodes.get(id);
+            return current.children ? current.children.some(contains) : current.cluster === record.rowRepresentative;
+          };
+          if (!contains(uid)) fail(`subtrees.${uid}.rowRepresentative must be a descendant cluster.`);
+        }
         if (record.branch !== undefined) {
           if (scope === "nodes" && uid === tree.root) fail("the display root has no incoming edge to style.");
           validateBranch(record.branch, `${scope}.${uid}.branch`);

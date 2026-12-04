@@ -3,8 +3,9 @@ import { FactorisedMatches } from "./factorisedMatches.mjs";
 import { MixedLinkStore } from "./mixedLinkStore.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
 import { treeMetrics } from "../tree/model.mjs";
+import { collapsedRowCount } from "../scene/clusterLabels.mjs";
 /** Prune absent leaves and collapse unary ancestors without changing source records. */
-export function visibleTree(tree, clusterIds, aliases = new Map()) {
+export function visibleTree(tree, clusterIds, aliases = new Map(), collapsedRows = new Map()) {
   if (!tree) return tree;
   const nodes = treeMetrics(tree).nodes;
   const retained = new Map();
@@ -17,7 +18,7 @@ export function visibleTree(tree, clusterIds, aliases = new Map()) {
     }
     const children = node.children.map(visit).filter(Boolean);
     if (!children.length) return null;
-    if (children.length === 1) {
+    if (children.length === 1 && !collapsedRows.has(uid)) {
       const child = { ...children[0] };
       if (uid !== tree.root) {
         if (Number.isFinite(node.branchLength) && Number.isFinite(child.branchLength)) child.branchLength += node.branchLength;
@@ -69,19 +70,50 @@ export function visibleTree(tree, clusterIds, aliases = new Map()) {
     ...(presentation ? { presentation } : {}) };
 }
 
+/** Resolve active row collapses against the source tree and user exclusions. */
+function collapsedTreeRows(tree, available) {
+  const result = new Map(), hidden = new Set();
+  if (!tree) return { result, hidden };
+  const nodes = treeMetrics(tree).nodes, settings = tree.presentation?.subtrees || {};
+  const leaves = (uid, result) => {
+    const node = nodes.get(uid);
+    if (node.children) node.children.forEach((child) => leaves(child, result));
+    else if (available.has(node.cluster)) result.push(node.cluster);
+  };
+  const visit = (uid) => {
+    const node = nodes.get(uid), setting = settings[uid];
+    if (node.children && setting?.rowsCollapsed) {
+      const members = [];
+      leaves(uid, members);
+      if (!members.length) return;
+      const representative = members.includes(setting.rowRepresentative) ? setting.rowRepresentative : members[0];
+      result.set(uid, { representative, count: members.length });
+      for (const member of members) if (member !== representative) hidden.add(member);
+    } else for (const child of node.children || []) visit(child);
+  };
+  visit(tree.root);
+  return { result, hidden };
+}
+
 /** A display view; source records and saved annotation values remain intact. */
 export function visibleChartData(data, state) {
-  if (!state.excludedClusters.size && !state.excludedLoci.size) return data;
-  const clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
+  const hasRowCollapse = Object.values(data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
+  if (!state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
+  let clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
     const loci = cluster.loci.filter((locus) => !state.excludedLoci.has(locus.uid));
     return loci.length === cluster.loci.length ? cluster : { ...cluster, loci };
   });
+  const available = new Set(clusters.map((cluster) => cluster.uid));
+  const { result: collapsedRows, hidden } = hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
+  const counts = new Map([...collapsedRows.values()].map(({ representative, count }) => [representative, count]));
+  clusters = clusters.filter((cluster) => !hidden.has(cluster.uid)).map((cluster) => counts.has(cluster.uid)
+    ? { ...cluster, [collapsedRowCount]: counts.get(cluster.uid) } : cluster);
   const clusterIds = new Set(clusters.map((cluster) => cluster.uid));
   const rowIds = new Set(clusters.map((cluster) => String(cluster.uid)));
   const geneIds = new Set(clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.map((gene) => gene.uid))));
   const locusIds = new Set(clusters.flatMap((cluster) => cluster.loci.map((locus) => locus.uid)));
   const aliases = new Map();
-  const tree = visibleTree(data.tree, clusterIds, aliases);
+  const tree = visibleTree(data.tree, clusterIds, aliases, collapsedRows);
   const nodeIds = new Set(tree?.nodes.map((node) => node.uid));
   const hasEndpoint = (endpoint) => endpoint.kind === "span"
     ? locusIds.has(endpoint.locusId) : geneIds.has(endpointGeneId(endpoint));

@@ -6,7 +6,7 @@ import { getLinkLabelPosition } from "../links/layout.mjs";
 import { resolveTrimIndicatorStyle } from "../loci/trimIndicators.mjs";
 import { locusContentBounds } from "../loci/layout.mjs";
 import { textBounds, textDimensions, textFont } from "./text.mjs";
-import { clusterLabelLayout, clusterLabelWidth } from "./clusterLabels.mjs";
+import { clusterDisplayName, clusterLabelLayout, clusterLabelWidth } from "./clusterLabels.mjs";
 import { allIndexedIds } from "./spatialIndex.mjs";
 import {
   locusGeometryForPreview, clusterLabelOffsetForPreview, clusterLabelTextForPreview,
@@ -49,7 +49,7 @@ export function canvasTextMeasurer(context, scene) {
 
 /** Ink bounds of a displayed cluster name in committed world coordinates. */
 export function measureClusterNameBounds(context, scene, config, uid) {
-  const cluster = scene?.clusters.get(uid), text = cluster?.source.name;
+  const cluster = scene?.clusters.get(uid), text = cluster && clusterDisplayName(cluster.source);
   if (!cluster || !text) return null;
   const label = clusterLabelLayout(config);
   const box = textBounds(text, { fontSize: config.cluster.nameFontSize,
@@ -244,7 +244,7 @@ export function measureTreeLayout(context, tree, scene, config, options = {}) {
   const layout = layoutTree({
     ...options, tree, scene, config,
     measureText: (text, style) => textDimensions(text, style, measureText),
-    measureLabel: (cluster, locusText) => clusterLabelWidth(cluster.source.name || "", locusText, config, measureText),
+    measureLabel: (cluster, locusText) => clusterLabelWidth(clusterDisplayName(cluster.source), locusText, config, measureText),
   });
   if (settled) treeLayouts.set(context, { scene, tree, config, layout,
     textProperties: textProperties.map((name) => context[name]) });
@@ -300,7 +300,7 @@ export function measureFigureBounds(context, scene, config, tree = null, { previ
     const x = cluster.x + cluster.info.x + clusterLabelOffsetForPreview(preview, cluster.source.uid);
     const y = cluster.y + clusterOffsetForPreview(preview, cluster.source.uid);
     const align = cluster.info.anchor === "start" ? "left" : "right";
-    includeText(cluster.source.name, x, y + label.nameY,
+    includeText(clusterDisplayName(cluster.source), x, y + label.nameY,
       { fontSize: config.cluster.nameFontSize, fontWeight: 700, align, baseline: label.nameBaseline });
     includeText(clusterLabelTextForPreview(preview, cluster.source.uid, cluster.info.locusText), x, y + 12,
       { fontSize: config.cluster.lociFontSize, align, baseline: "top" });

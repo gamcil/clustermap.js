@@ -95,9 +95,17 @@ function validateTreePresentation(tree, config = {}) {
       for (const [uid, record] of Object.entries(presentation[scope])) {
         const node = nodes.get(uid);
         if (!node) fail(`presentation.${scope} refers to unknown node '${uid}'.`);
-        fields(record, scope === "subtrees" ? ["branch", "collapsed"] : ["branch", "label"], `${scope}.${uid}`);
+        fields(record, scope === "subtrees" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"], `${scope}.${uid}`);
         if (scope === "subtrees" && !node.children) fail(`subtree '${uid}' must be an internal node.`);
         if (record.collapsed !== undefined && typeof record.collapsed !== "boolean") fail(`subtrees.${uid}.collapsed must be boolean.`);
+        if (record.rowsCollapsed !== undefined && typeof record.rowsCollapsed !== "boolean") fail(`subtrees.${uid}.rowsCollapsed must be boolean.`);
+        if (record.rowRepresentative !== undefined) {
+          const contains = (id) => {
+            const current = nodes.get(id);
+            return current.children ? current.children.some(contains) : current.cluster === record.rowRepresentative;
+          };
+          if (!contains(uid)) fail(`subtrees.${uid}.rowRepresentative must be a descendant cluster.`);
+        }
         if (record.branch !== undefined) {
           if (scope === "nodes" && uid === tree.root) fail("the display root has no incoming edge to style.");
           validateBranch(record.branch, `${scope}.${uid}.branch`);

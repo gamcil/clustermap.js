@@ -18,7 +18,8 @@ test("row exclusion filters span links by locus and preserves the source", () =>
   assert.equal(data.links.length, 2);
 });
 import { createChartState } from "../../src/chart/state.mjs";
-import { setTreeClusterOrder } from "../../src/tree/model.mjs";
+import { setTreeClusterOrder, validateTreePresentation } from "../../src/tree/model.mjs";
+import { clusterDisplayName } from "../../src/scene/clusterLabels.mjs";
 import { serializeChartState, chartStateFromSnapshot } from "../../src/chart/snapshot.mjs";
 import { createChartRuntime } from "../../src/chart/runtime.js";
 import { plotSelectionOptions } from "../../src/interaction/controller.mjs";
@@ -151,4 +152,43 @@ test("shared highlight and hit geometry fits tight row gaps, including scene pat
     const patched = runtime.updateScene(data, { sourceScene: scene, changes: { loci: ["locus-a"] }, synchronize: false });
     assert.equal(patched.loci.get("locus-a").hover.height, height + padding * 2);
   }
+});
+
+test("tree row collapse preserves source data, nested choices and a usable representative", async () => {
+  const data = await fixture();
+  data.tree.presentation = { subtrees: { x: { rowsCollapsed: true, rowRepresentative: "b" } } };
+  const original = dataSnapshot(data);
+  const view = visibleChartData(data, createChartState(data));
+  assert.deepEqual(view.clusters.map((c) => c.uid), ["b", "c", "d", "e"]);
+  assert.equal(view.clusters[0].name, "Example B");
+  assert.equal(clusterDisplayName(view.clusters[0]), "Example B (2 regions)");
+  assert.deepEqual(view.tree.nodes.find((n) => n.uid === "x").children, ["b"]);
+  validateTree(view.tree, view.clusters);
+  assert.deepEqual(dataSnapshot(data), original);
+  const excluded = visibleChartData(data, createChartState(data, { excludedClusters: ["b"] }));
+  assert.equal(excluded.clusters[0].uid, "a");
+  assert.equal(clusterDisplayName(excluded.clusters[0]), "Example A");
+  data.tree.presentation.subtrees.root = { rowsCollapsed: true, rowRepresentative: "e" };
+  const outer = visibleChartData(data, createChartState(data));
+  assert.deepEqual(outer.clusters.map((c) => c.uid), ["e"]);
+  assert.equal(clusterDisplayName(outer.clusters[0]), "Example E (5 regions)");
+  delete data.tree.presentation.subtrees.root;
+  assert.deepEqual(visibleChartData(data, createChartState(data)).clusters.map((c) => c.uid), ["b", "c", "d", "e"]);
+});
+
+test("row collapse settings validate the representative against the subtree", async () => {
+  const data = await fixture();
+  data.tree.presentation = { subtrees: { x: { rowsCollapsed: true, rowRepresentative: "e" } } };
+  assert.throws(() => validateTreePresentation(data.tree), /descendant cluster/);
+  data.tree.presentation.subtrees.x.rowRepresentative = "a";
+  assert.doesNotThrow(() => validateTreePresentation(data.tree));
+});
+
+
+test("reordering collapsed rows does not reorder hidden members", async () => {
+  const data = await fixture();
+  const before = [...data.tree.nodes.find((node) => node.uid === "x").children];
+  const order = setTreeClusterOrder(data.tree, ["b", "c", "d", "e"], { partial: true, lockedSubtrees: new Set(["x"]) });
+  assert.deepEqual(data.tree.nodes.find((node) => node.uid === "x").children, before);
+  assert.deepEqual(order.filter((uid) => ["b", "c", "d", "e"].includes(uid)), ["b", "c", "d", "e"]);
 });

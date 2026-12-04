@@ -6018,19 +6018,20 @@
   }
 
   /** Commit a compatible display order to the tree's ordered child arrays. */
-  function setTreeClusterOrder(tree, order, { partial = false } = {}) {
+  function setTreeClusterOrder(tree, order, { partial = false, lockedSubtrees = new Set() } = {}) {
     if (!tree) return;
     if (!order.length || !isTreeOrderCompatible(tree, order, { partial })) {
       throw new TypeError("Cluster order must keep every tree clade contiguous.");
     }
     const positions = new Map(order.map((uid, index) => [uid, index]));
     const nodes = treeMetrics(tree).nodes;
-    const firstPosition = (uid) => {
+    const firstPosition = (uid, locked = false) => {
       const node = nodes.get(uid);
       if (!node.children) return positions.get(node.cluster) ?? Infinity;
-      const first = new Map(node.children.map((child) => [child, firstPosition(child)]));
-      node.children.sort((a, b) => first.get(a) - first.get(b));
-      return first.get(node.children[0]);
+      locked ||= lockedSubtrees.has(uid);
+      const first = new Map(node.children.map((child) => [child, firstPosition(child, locked)]));
+      if (!locked) node.children.sort((a, b) => first.get(a) - first.get(b));
+      return Math.min(...first.values());
     };
     firstPosition(tree.root);
     return treeClusterOrder(tree);
@@ -6062,9 +6063,17 @@
         for (const [uid, record] of Object.entries(presentation[scope])) {
           const node = nodes.get(uid);
           if (!node) fail$4(`presentation.${scope} refers to unknown node '${uid}'.`);
-          fields$1(record, scope === "subtrees" ? ["branch", "collapsed"] : ["branch", "label"], `${scope}.${uid}`);
+          fields$1(record, scope === "subtrees" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"], `${scope}.${uid}`);
           if (scope === "subtrees" && !node.children) fail$4(`subtree '${uid}' must be an internal node.`);
           if (record.collapsed !== undefined && typeof record.collapsed !== "boolean") fail$4(`subtrees.${uid}.collapsed must be boolean.`);
+          if (record.rowsCollapsed !== undefined && typeof record.rowsCollapsed !== "boolean") fail$4(`subtrees.${uid}.rowsCollapsed must be boolean.`);
+          if (record.rowRepresentative !== undefined) {
+            const contains = (id) => {
+              const current = nodes.get(id);
+              return current.children ? current.children.some(contains) : current.cluster === record.rowRepresentative;
+            };
+            if (!contains(uid)) fail$4(`subtrees.${uid}.rowRepresentative must be a descendant cluster.`);
+          }
           if (record.branch !== undefined) {
             if (scope === "nodes" && uid === tree.root) fail$4("the display root has no incoming edge to style.");
             validateBranch(record.branch, `${scope}.${uid}.branch`);
@@ -6140,6 +6149,14 @@
     const value = { base, branches, stems, annotations, policy, height: metrics.height, threshold, metric: policy.mode === "cutHeight" };
     stylesCache.set(tree, { presentation: tree.presentation, signature, value });
     return value;
+  }
+
+  // The count belongs to the derived display view, not the source cluster.
+  const collapsedRowCount = Symbol("collapsed row count");
+  function clusterDisplayName(cluster) {
+    const name = String(cluster?.name ?? "");
+    const count = cluster?.[collapsedRowCount];
+    return count > 1 ? `${name} (${count} regions)` : name;
   }
 
   /** Shared label positions for drawing, figure bounds and interaction. */
@@ -7290,7 +7307,7 @@
     };
     const visit = (uid) => {
       const node = treeNodes.get(uid);
-      if (node.children && tree.presentation?.subtrees?.[uid]?.collapsed) {
+      if (node.children && (tree.presentation?.subtrees?.[uid]?.collapsed || tree.presentation?.subtrees?.[uid]?.rowsCollapsed)) {
         const leaves = [];
         for (const child of node.children) collectLeaves(child, leaves);
         collapsed.set(uid, leaves);
@@ -7351,11 +7368,12 @@
       if (hidden.has(node.uid)) continue;
       const x = xs.get(node.uid);
       if (node.children?.length) {
-        if (config.tree.node?.show !== false) nodes.push({ uid: node.uid, x, radius: 4, hitRadius: 10 });
+        if (config.tree.node?.show !== false) nodes.push({ uid: node.uid, x, radius: 4, hitRadius: 10, rowCollapsed: Boolean(tree.presentation?.subtrees?.[node.uid]?.rowsCollapsed) });
         const leaves = collapsed.get(node.uid);
         if (leaves) {
-          const x2 = Math.max(...leaves.map((uid) => xs.get(uid)));
-          triangles.push({ uid: node.uid, x, x2, leaves, style: presentation.stems.get(node.uid) });
+          const rowCollapsed = Boolean(tree.presentation?.subtrees?.[node.uid]?.rowsCollapsed);
+          const x2 = Math.max(rowCollapsed ? x + 8 : x, ...leaves.map((uid) => xs.get(uid)));
+          triangles.push({ uid: node.uid, x, x2, leaves, rowCollapsed, style: presentation.stems.get(node.uid) });
           if (config.tree.leafGuide?.show) for (const uid of leaves) {
             const end = labelStarts.get(treeNodes.get(uid).cluster) - labelClearance;
             if (end - x2 > 1e-9) guides.push({ uid, nodeUid: uid, x1: x2, x2: end });
@@ -7434,8 +7452,8 @@
       })),
       nodes: layout.nodes.map((node) => ({ ...node, y: ys.get(node.uid) })),
       triangles: layout.triangles.map((triangle) => ({ ...triangle, y: ys.get(triangle.uid),
-        y1: Math.min(...triangle.leaves.map((uid) => ys.get(uid))),
-        y2: Math.max(...triangle.leaves.map((uid) => ys.get(uid))) })),
+        y1: Math.min(...triangle.leaves.map((uid) => ys.get(uid))) - (triangle.rowCollapsed ? 6 : 0),
+        y2: Math.max(...triangle.leaves.map((uid) => ys.get(uid))) + (triangle.rowCollapsed ? 6 : 0) })),
       guides: layout.guides.map(line),
       supports: layout.supports.map((label) => ({ ...label, y: ys.get(label.uid) - 4 })),
       annotations: layout.annotations.map((label) => ({ ...label, y: ys.get(label.uid) + 6 })),
@@ -9276,7 +9294,7 @@
 
   /** Ink bounds of a displayed cluster name in committed world coordinates. */
   function measureClusterNameBounds(context, scene, config, uid) {
-    const cluster = scene?.clusters.get(uid), text = cluster?.source.name;
+    const cluster = scene?.clusters.get(uid), text = cluster && clusterDisplayName(cluster.source);
     if (!cluster || !text) return null;
     const label = clusterLabelLayout(config);
     const box = textBounds(text, { fontSize: config.cluster.nameFontSize,
@@ -9471,7 +9489,7 @@
     const layout = layoutTree({
       ...options, tree, scene, config,
       measureText: (text, style) => textDimensions(text, style, measureText),
-      measureLabel: (cluster, locusText) => clusterLabelWidth(cluster.source.name || "", locusText, config, measureText),
+      measureLabel: (cluster, locusText) => clusterLabelWidth(clusterDisplayName(cluster.source), locusText, config, measureText),
     });
     if (settled) treeLayouts.set(context, { scene, tree, config, layout,
       textProperties: textProperties.map((name) => context[name]) });
@@ -9527,7 +9545,7 @@
       const x = cluster.x + cluster.info.x + clusterLabelOffsetForPreview(preview, cluster.source.uid);
       const y = cluster.y + clusterOffsetForPreview(preview, cluster.source.uid);
       const align = cluster.info.anchor === "start" ? "left" : "right";
-      includeText(cluster.source.name, x, y + label.nameY,
+      includeText(clusterDisplayName(cluster.source), x, y + label.nameY,
         { fontSize: config.cluster.nameFontSize, fontWeight: 700, align, baseline: label.nameBaseline });
       includeText(clusterLabelTextForPreview(preview, cluster.source.uid, cluster.info.locusText), x, y + 12,
         { fontSize: config.cluster.lociFontSize, align, baseline: "top" });
@@ -9668,7 +9686,7 @@
   }
 
   /** Prune absent leaves and collapse unary ancestors without changing source records. */
-  function visibleTree(tree, clusterIds, aliases = new Map()) {
+  function visibleTree(tree, clusterIds, aliases = new Map(), collapsedRows = new Map()) {
     if (!tree) return tree;
     const nodes = treeMetrics(tree).nodes;
     const retained = new Map();
@@ -9681,7 +9699,7 @@
       }
       const children = node.children.map(visit).filter(Boolean);
       if (!children.length) return null;
-      if (children.length === 1) {
+      if (children.length === 1 && !collapsedRows.has(uid)) {
         const child = { ...children[0] };
         if (uid !== tree.root) {
           if (Number.isFinite(node.branchLength) && Number.isFinite(child.branchLength)) child.branchLength += node.branchLength;
@@ -9733,19 +9751,50 @@
       ...(presentation ? { presentation } : {}) };
   }
 
+  /** Resolve active row collapses against the source tree and user exclusions. */
+  function collapsedTreeRows(tree, available) {
+    const result = new Map(), hidden = new Set();
+    if (!tree) return { result, hidden };
+    const nodes = treeMetrics(tree).nodes, settings = tree.presentation?.subtrees || {};
+    const leaves = (uid, result) => {
+      const node = nodes.get(uid);
+      if (node.children) node.children.forEach((child) => leaves(child, result));
+      else if (available.has(node.cluster)) result.push(node.cluster);
+    };
+    const visit = (uid) => {
+      const node = nodes.get(uid), setting = settings[uid];
+      if (node.children && setting?.rowsCollapsed) {
+        const members = [];
+        leaves(uid, members);
+        if (!members.length) return;
+        const representative = members.includes(setting.rowRepresentative) ? setting.rowRepresentative : members[0];
+        result.set(uid, { representative, count: members.length });
+        for (const member of members) if (member !== representative) hidden.add(member);
+      } else for (const child of node.children || []) visit(child);
+    };
+    visit(tree.root);
+    return { result, hidden };
+  }
+
   /** A display view; source records and saved annotation values remain intact. */
   function visibleChartData(data, state) {
-    if (!state.excludedClusters.size && !state.excludedLoci.size) return data;
-    const clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
+    const hasRowCollapse = Object.values(data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
+    if (!state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
+    let clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
       const loci = cluster.loci.filter((locus) => !state.excludedLoci.has(locus.uid));
       return loci.length === cluster.loci.length ? cluster : { ...cluster, loci };
     });
+    const available = new Set(clusters.map((cluster) => cluster.uid));
+    const { result: collapsedRows, hidden } = hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
+    const counts = new Map([...collapsedRows.values()].map(({ representative, count }) => [representative, count]));
+    clusters = clusters.filter((cluster) => !hidden.has(cluster.uid)).map((cluster) => counts.has(cluster.uid)
+      ? { ...cluster, [collapsedRowCount]: counts.get(cluster.uid) } : cluster);
     const clusterIds = new Set(clusters.map((cluster) => cluster.uid));
     const rowIds = new Set(clusters.map((cluster) => String(cluster.uid)));
     const geneIds = new Set(clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.map((gene) => gene.uid))));
     const locusIds = new Set(clusters.flatMap((cluster) => cluster.loci.map((locus) => locus.uid)));
     const aliases = new Map();
-    const tree = visibleTree(data.tree, clusterIds, aliases);
+    const tree = visibleTree(data.tree, clusterIds, aliases, collapsedRows);
     const nodeIds = new Set(tree?.nodes.map((node) => node.uid));
     const hasEndpoint = (endpoint) => endpoint.kind === "span"
       ? locusIds.has(endpoint.locusId) : geneIds.has(endpointGeneId(endpoint));
@@ -10579,10 +10628,12 @@
       };
       for (const [uid, record] of Object.entries(result.presentation.subtrees || {})) {
         if (!nodes.has(uid)) { delete result.presentation.subtrees[uid]; continue; }
-        if (!record.collapsed) continue;
+        if (!record.collapsed && !record.rowsCollapsed && record.rowRepresentative === undefined) continue;
         const before = new Set(leaves(previous, uid)), after = leaves(nodes, uid);
         if (before.size !== after.length || after.some((leaf) => !before.has(leaf))) {
           delete record.collapsed;
+          delete record.rowsCollapsed;
+          delete record.rowRepresentative;
           if (!Object.keys(record).length) delete result.presentation.subtrees[uid];
         }
       }
@@ -10958,15 +11009,16 @@
     const result = { type, scope, ...(ids ? { ids } : {}) };
     if (type === "tree.presentation.update") {
       if (!object(operation.changes) || !Object.keys(operation.changes).length) fail$2("tree presentation updates require changes.");
-      const allowed = scope === "tree" ? ["colouring"] : scope === "subtree" ? ["branch", "collapsed"] : ["branch", "label"];
+      const allowed = scope === "tree" ? ["colouring"] : scope === "subtree" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"];
       if (Object.keys(operation.changes).some((key) => !allowed.includes(key))) fail$2("unsupported tree presentation update field.");
       const fields = { branch: ["colour", "width"], label: ["text", "colour", "fontSize", "fontWeight", "fontStyle"], colouring: ["mode", "cutHeight", "palette", "showCutLine"] };
       for (const [key, value] of Object.entries(operation.changes)) {
         if (value === null) continue;
-        if (key === "collapsed") {
-          if (typeof value !== "boolean") fail$2("collapsed must be boolean.");
+        if (key === "collapsed" || key === "rowsCollapsed") {
+          if (typeof value !== "boolean") fail$2(`${key} must be boolean.`);
           continue;
         }
+        if (key === "rowRepresentative") continue; // Validated against the subtree after the update.
         if (!object(value) || Object.keys(value).some((field) => !fields[key].includes(field))) {
           fail$2(`unsupported ${key} fields in tree presentation update.`);
         }
@@ -11901,6 +11953,11 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         if (!run(() => patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
           changes: { collapsed: collapsed.checked || null } }]))) collapsed.checked = !collapsed.checked;
       };
+      const rowsCollapsed = input(primary, "Collapse rows", "checkbox", tree.presentation?.subtrees?.[uid]?.rowsCollapsed);
+      rowsCollapsed.onchange = () => {
+        if (!run(() => patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
+          changes: { rowsCollapsed: rowsCollapsed.checked || null } }]))) rowsCollapsed.checked = !rowsCollapsed.checked;
+      };
       const styleDetails = element("details", host);
       element("summary", styleDetails, "Style clade…");
       styleDetails.ontoggle = () => onResize?.();
@@ -12561,7 +12618,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     for (const cluster of [...scene.clusters.values()].reverse()) {
       if (point.y < cluster.y + label.top || point.y > cluster.y + label.bottom) continue;
       const anchorX = cluster.x + cluster.info.x;
-      const width = clusterLabelWidth(cluster.source.name || "", cluster.info.locusText, config, measureText);
+      const width = clusterLabelWidth(clusterDisplayName(cluster.source), cluster.info.locusText, config, measureText);
       const left = cluster.info.anchor === "start" ? anchorX : anchorX - width;
       if (
         point.x >= left &&
@@ -12724,7 +12781,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     context.textAlign = cluster.info.anchor || "end";
     context.font = `bold ${config.cluster.nameFontSize}px ${config.plot.fontFamily}`;
     context.textBaseline = label.nameBaseline;
-    context.fillText(cluster.source.name, anchorX, y + offsetY + label.nameY);
+    context.fillText(clusterDisplayName(cluster.source), anchorX, y + offsetY + label.nameY);
     context.font = `${config.cluster.lociFontSize}px ${config.plot.fontFamily}`;
     context.textBaseline = "top";
     context.fillText(locusText, anchorX, y + offsetY + 12);
@@ -13304,13 +13361,13 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       .attr("stroke", layout.guide.colour).attr("stroke-width", layout.guide.width)
       .attr("stroke-dasharray", layout.guide.dash.join(" ")).attr("pointer-events", "none");
     const interactive = (selection) => selection.attr("cursor", "pointer")
-      .attr("tabindex", 0).attr("role", "button").attr("aria-label", (node) => `Tree node ${node.uid}: rotate children or open context menu`)
+      .attr("tabindex", 0).attr("role", "button").attr("aria-label", (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "rotate children"} or open context menu`)
       .on("contextmenu", (event, node) => interactions.showTreeMenu?.(event, node.uid))
       .on("keydown", (event, node) => {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) interactions.showTreeMenu?.(event, node.uid);
-        else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); interactions.rotateTreeNode?.(node.uid); }
+        else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); (interactions.activateTreeNode || interactions.rotateTreeNode)?.(node.uid); }
       })
-      .on("click", (event, node) => { event.stopPropagation(); interactions.rotateTreeNode?.(node.uid); });
+      .on("click", (event, node) => { event.stopPropagation(); (interactions.activateTreeNode || interactions.rotateTreeNode)?.(node.uid); });
     const triangles = interactive(group.selectAll("polygon.tree-subtree").data(layout.triangles, (mark) => mark.uid).join("polygon")
       .attr("class", "tree-subtree").attr("fill", (mark) => mark.style.colour).attr("fill-opacity", 0.12)
       .attr("stroke", (mark) => mark.style.colour).attr("stroke-width", (mark) => mark.style.width).attr("stroke-linejoin", "round"));
@@ -13454,7 +13511,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const label = clusterLabelLayout(config);
     clusters.select("text.clusterText")
       .each(function (cluster) {
-        const text = String(cluster.name ?? "");
+        const text = clusterDisplayName(cluster);
         if (this.textContent !== text) this.textContent = text;
       })
       .attr("y", label.nameY)
@@ -15564,7 +15621,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
   }
 
   function measureClusterLabel(cluster, text) {
-    return clusterLabelWidth(cluster.name || "", text, config, measureText);
+    return clusterLabelWidth(clusterDisplayName(cluster), text, config, measureText);
   }
 
   function locusTextForCluster(uid) {
@@ -17863,7 +17920,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       },
       actions: {
         geneClick: (event, geneUid) => interactions.onGeneClick?.(event, getGene(geneUid)),
-        rotateTreeNode: (nodeUid) => interactions.rotateTreeNode?.(nodeUid),
+        rotateTreeNode: (nodeUid) => (interactions.activateTreeNode || interactions.rotateTreeNode)?.(nodeUid),
         treeMenu: interactions.showTreeMenu,
         clusterTreeMenu: interactions.showClusterTreeMenu,
         legendColour: interactions.legendColour,
@@ -18387,7 +18444,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         const rows = runtime.scales.y.range();
         if (sourceScene) sceneCommit = { sourceScene, changes: {} };
         commitPreviewClusterOrder(chartState);
-        const treeOrder = setTreeClusterOrder(model.data.tree, order, { partial: chartState.excludedClusters.size > 0 });
+        const lockedSubtrees = new Set(Object.entries(model.data.tree?.presentation?.subtrees || {})
+          .filter(([, entry]) => entry.rowsCollapsed).map(([uid]) => uid));
+        const treeOrder = setTreeClusterOrder(model.data.tree, order, {
+          partial: chartState.excludedClusters.size > 0 || lockedSubtrees.size > 0, lockedSubtrees,
+        });
         if (treeOrder) chartState.clusterOrder = treeOrder;
         plotDataDirty = true;
         if (sourceScene && isRasterRenderer(runtime.config.plot.renderer)) {
@@ -18681,8 +18742,15 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         event: { type: "state.change", state: after } }), { render: false });
     }
 
+    function collapsedRowsKey(tree = model.data?.tree) {
+      return JSON.stringify(Object.entries(tree?.presentation?.subtrees || {})
+        .filter(([, entry]) => entry.rowsCollapsed)
+        .map(([uid, entry]) => [uid, entry.rowRepresentative ?? null]).sort(([a], [b]) => a.localeCompare(b)));
+    }
+
     function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
       const sourceScene = runtime.getScene();
+      const previousRows = collapsedRowsKey();
       sceneCommit = null;
       const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state, groups });
       if (result.refilterLinks) runtime.invalidateLinkFilter();
@@ -18691,7 +18759,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         chartState = result.state;
         runtime.setChartState(chartState);
       }
-      if (!result.restoringAutomatic) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
+      if (!result.restoringAutomatic && previousRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
       return commitEdit(() => ({ change: result.history ? { ...result.history,
         ...(result.history.undoState ? { redoState: stateSnapshots.serialize(chartState, model.data) } : {}),
       } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
@@ -18700,7 +18768,9 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let treePresentationPreview = null;
     function cancelTreePresentationPreview() {
       if (!treePresentationPreview) return false;
+      const previousRows = collapsedRowsKey();
       if (model.data?.tree === treePresentationPreview.tree) applyTreeOperation(model.data.tree, treePresentationPreview.undo);
+      if (previousRows !== collapsedRowsKey()) sceneCommit = null;
       plotDataDirty = true;
       treePresentationPreview = null;
       return true;
@@ -18758,7 +18828,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     }
 
     function selectionIds(kind, ids) {
-      const records = kind === "clusters" ? model.index?.clusterById : model.index?.locusById;
+      const records = kind === "clusters" ? (plotIndex || model.index)?.clusterById : (plotIndex || model.index)?.locusById;
       if (!records) return new Set(ids);
       const selected = new Set();
       for (const uid of ids) {
@@ -18835,13 +18905,18 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           },
           previousScene: runtime.getScene(),
         };
-        sceneCommit = { sourceScene: runtime.getScene(), changes: {} };
+        sceneCommit = collapsedRowsKey() === "[]" ? { sourceScene: runtime.getScene(), changes: {} } : null;
         node.children.reverse();
         plotDataDirty = true;
         chartState = createChartState(model.data, chartState);
         runtime.setChartState(chartState);
         redraw({ treeMotion });
         commitInteractionState();
+      },
+      activateTreeNode: (uid) => {
+        if (model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed) {
+          my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid], changes: { rowsCollapsed: null } }]);
+        } else rendererInteractions.rotateTreeNode(uid);
       },
       toggleLocusSelection: (locus, options) => selectPlotRecord("loci", locus.uid, options),
       toggleClusterSelection: (uid, options) => selectPlotRecord("clusters", uid, options),
@@ -19220,7 +19295,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           eventNamespace: `.${runtime.ids.root}-tooltip`,
           actions: {
             redraw,
-            treeControls: () => ({ tree: plotData.tree, clusters: plotData.clusters, config: runtime.renderConfig.tree,
+            treeControls: () => ({ tree: model.data.tree, clusters: model.data.clusters, config: runtime.renderConfig.tree,
               patch: (ops) => ops.some(isTreeTopologyOperation) ? my.patch(ops) : updateFromTreeMenu(() => my.patch(ops)),
               rotate: (uid) => updateFromTreeMenu(() => rendererInteractions.rotateTreeNode(uid)) }),
             updateGene: (gene, changes) => my.patch([
@@ -19612,8 +19687,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       if (sourceScene) sceneCommit = { sourceScene, changes: { presentationOnly: true } };
       if (operations) {
         const undo = inverseTreeOperation(tree);
+        const previousRows = collapsedRowsKey();
         try { applyChartOperations(model.data, model.index, operations, runtime.config.tree); }
         catch (error) { redraw({ animate: false }); throw error; }
+        if (previousRows !== collapsedRowsKey()) sceneCommit = null;
         treePresentationPreview = { tree, undo };
         plotDataDirty = true;
       }

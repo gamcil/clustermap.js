@@ -127,7 +127,7 @@ export function layoutTree({
   };
   const visit = (uid) => {
     const node = treeNodes.get(uid);
-    if (node.children && tree.presentation?.subtrees?.[uid]?.collapsed) {
+    if (node.children && (tree.presentation?.subtrees?.[uid]?.collapsed || tree.presentation?.subtrees?.[uid]?.rowsCollapsed)) {
       const leaves = [];
       for (const child of node.children) collectLeaves(child, leaves);
       collapsed.set(uid, leaves);
@@ -188,11 +188,12 @@ export function layoutTree({
     if (hidden.has(node.uid)) continue;
     const x = xs.get(node.uid);
     if (node.children?.length) {
-      if (config.tree.node?.show !== false) nodes.push({ uid: node.uid, x, radius: 4, hitRadius: 10 });
+      if (config.tree.node?.show !== false) nodes.push({ uid: node.uid, x, radius: 4, hitRadius: 10, rowCollapsed: Boolean(tree.presentation?.subtrees?.[node.uid]?.rowsCollapsed) });
       const leaves = collapsed.get(node.uid);
       if (leaves) {
-        const x2 = Math.max(...leaves.map((uid) => xs.get(uid)));
-        triangles.push({ uid: node.uid, x, x2, leaves, style: presentation.stems.get(node.uid) });
+        const rowCollapsed = Boolean(tree.presentation?.subtrees?.[node.uid]?.rowsCollapsed);
+        const x2 = Math.max(rowCollapsed ? x + 8 : x, ...leaves.map((uid) => xs.get(uid)));
+        triangles.push({ uid: node.uid, x, x2, leaves, rowCollapsed, style: presentation.stems.get(node.uid) });
         if (config.tree.leafGuide?.show) for (const uid of leaves) {
           const end = labelStarts.get(treeNodes.get(uid).cluster) - labelClearance;
           if (end - x2 > 1e-9) guides.push({ uid, nodeUid: uid, x1: x2, x2: end });
@@ -271,8 +272,8 @@ function positionTreeLayout(layout, ys) {
     })),
     nodes: layout.nodes.map((node) => ({ ...node, y: ys.get(node.uid) })),
     triangles: layout.triangles.map((triangle) => ({ ...triangle, y: ys.get(triangle.uid),
-      y1: Math.min(...triangle.leaves.map((uid) => ys.get(uid))),
-      y2: Math.max(...triangle.leaves.map((uid) => ys.get(uid))) })),
+      y1: Math.min(...triangle.leaves.map((uid) => ys.get(uid))) - (triangle.rowCollapsed ? 6 : 0),
+      y2: Math.max(...triangle.leaves.map((uid) => ys.get(uid))) + (triangle.rowCollapsed ? 6 : 0) })),
     guides: layout.guides.map(line),
     supports: layout.supports.map((label) => ({ ...label, y: ys.get(label.uid) - 4 })),
     annotations: layout.annotations.map((label) => ({ ...label, y: ys.get(label.uid) + 6 })),

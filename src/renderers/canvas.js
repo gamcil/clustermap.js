@@ -1,5 +1,5 @@
 import { measureCanvasText, measureTreeLayout, canvasTextMeasurer } from "../scene/measure.mjs";
-import { clusterLabelLayout, clusterLabelWidth } from "../scene/clusterLabels.mjs";
+import { clusterDisplayName, clusterLabelLayout, clusterLabelWidth } from "../scene/clusterLabels.mjs";
 import { linkColours } from "../links/style.mjs";
 import { hitTest, containsRegion } from "../scene/hitTest.mjs";
 import { boundsInViewport, worldViewport, worldPoint } from "../scene/camera.mjs";
@@ -59,7 +59,7 @@ function clusterLabelHit(context, scene, point, config) {
   for (const cluster of [...scene.clusters.values()].reverse()) {
     if (point.y < cluster.y + label.top || point.y > cluster.y + label.bottom) continue;
     const anchorX = cluster.x + cluster.info.x;
-    const width = clusterLabelWidth(cluster.source.name || "", cluster.info.locusText, config, measureText);
+    const width = clusterLabelWidth(clusterDisplayName(cluster.source), cluster.info.locusText, config, measureText);
     const left = cluster.info.anchor === "start" ? anchorX : anchorX - width;
     if (
       point.x >= left &&
@@ -222,7 +222,7 @@ function drawClusterInfo(
   context.textAlign = cluster.info.anchor || "end";
   context.font = `bold ${config.cluster.nameFontSize}px ${config.plot.fontFamily}`;
   context.textBaseline = label.nameBaseline;
-  context.fillText(cluster.source.name, anchorX, y + offsetY + label.nameY);
+  context.fillText(clusterDisplayName(cluster.source), anchorX, y + offsetY + label.nameY);
   context.font = `${config.cluster.lociFontSize}px ${config.plot.fontFamily}`;
   context.textBaseline = "top";
   context.fillText(locusText, anchorX, y + offsetY + 12);

@@ -1,7 +1,7 @@
 import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
-import { clusterLabelWidth } from "../scene/clusterLabels.mjs";
+import { clusterDisplayName, clusterLabelWidth } from "../scene/clusterLabels.mjs";
 import { quantize } from "d3-interpolate";
 import { scaleLinear, scaleOrdinal, scaleSequential } from "d3-scale";
 import { interpolateGreys, interpolateRainbow } from "d3-scale-chromatic";
@@ -190,7 +190,7 @@ function locusText(cluster) {
 }
 
 function measureClusterLabel(cluster, text) {
-  return clusterLabelWidth(cluster.name || "", text, config, measureText);
+  return clusterLabelWidth(clusterDisplayName(cluster), text, config, measureText);
 }
 
 function locusTextForCluster(uid) {

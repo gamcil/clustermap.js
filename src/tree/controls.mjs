@@ -94,6 +94,11 @@ export function createTreeControls({ tree, config, patch, rotate, clusters = [],
       if (!run(() => patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
         changes: { collapsed: collapsed.checked || null } }]))) collapsed.checked = !collapsed.checked;
     };
+    const rowsCollapsed = input(primary, "Collapse rows", "checkbox", tree.presentation?.subtrees?.[uid]?.rowsCollapsed);
+    rowsCollapsed.onchange = () => {
+      if (!run(() => patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
+        changes: { rowsCollapsed: rowsCollapsed.checked || null } }]))) rowsCollapsed.checked = !rowsCollapsed.checked;
+    };
     const styleDetails = element("details", host);
     element("summary", styleDetails, "Style clade…");
     styleDetails.ontoggle = () => onResize?.();

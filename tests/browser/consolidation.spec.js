@@ -1090,6 +1090,53 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
+  test(`${renderer}: tree menu collapses and expands rows`, async ({ page }) => {
+    const point = await page.locator("circle.tree-node").nth(1).boundingBox();
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } });
+    }, renderer);
+    await page.mouse.click(point.x + point.width / 2, point.y + point.height / 2, { button: "right" });
+    await page.getByRole("checkbox", { name: "Collapse rows", exact: true }).check();
+    const result = await page.evaluate(() => {
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      return [...svg.querySelectorAll("text.clusterText")].map((node) => node.textContent);
+    });
+    expect(result).toEqual(["Cluster a (2 regions)", "Cluster c"]);
+    await page.getByRole("checkbox", { name: "Collapse rows", exact: true }).uncheck();
+    expect(await page.evaluate(() => new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("g.cluster").length)).toBe(3);
+  });
+
+  test(`${renderer}: collapsed rows retain their representative through history and project restore`, async ({ page }) => {
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } }); chart.clearHistory();
+      chart.patch([{ type: "tree.presentation.update", scope: "subtree", ids: ["pair"],
+        changes: { rowsCollapsed: true, rowRepresentative: "b" } }]);
+    }, renderer);
+    const inspect = () => page.evaluate(() => {
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      return { names: [...svg.querySelectorAll("text.clusterText")].map((node) => node.textContent),
+        triangles: svg.querySelectorAll("polygon.tree-subtree").length, sourceCount: chart.exportProject().data.clusters.length };
+    });
+    expect(await inspect()).toEqual({ names: ["Cluster b (2 regions)", "Cluster c"], triangles: 1, sourceCount: 3 });
+    await page.evaluate(() => chart.undo());
+    expect((await inspect()).names).toHaveLength(3);
+    await page.evaluate(() => { chart.redo(); chart.loadProject(chart.exportProject()); });
+    expect((await inspect()).names).toEqual(["Cluster b (2 regions)", "Cluster c"]);
+    const target = await page.evaluate(() => {
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      const points = svg.querySelector("polygon.tree-subtree").getAttribute("points").split(/[ ,]+/).map(Number);
+      const camera = chart.state().camera;
+      return { x: camera.x + (points[0] * 0.4 + points[2] * 0.6) * camera.k,
+        y: camera.y + (points[1] * 0.4 + (points[3] + points[5]) * 0.3) * camera.k };
+    });
+    await page.mouse.click(target.x, target.y);
+    expect((await inspect()).names).toHaveLength(3);
+    await page.evaluate(() => chart.undo());
+    expect((await inspect()).names).toHaveLength(2);
+  });
+
   test(`${renderer}: subtree triangles persist, export and expand through the node menu`, async ({ page }) => {
     const point = await page.locator("circle.tree-node").nth(1).boundingBox();
     await page.evaluate((renderer) => {

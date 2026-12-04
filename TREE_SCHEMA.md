@@ -275,7 +275,7 @@ interface PlotTree {
   distance?: { kind: "mergeHeight"; label?: string };
   presentation?: {
     colouring?: Partial<TreeColouring>;
-    subtrees?: Record<string, { branch?: BranchStyle }>;
+    subtrees?: Record<string, { branch?: BranchStyle; collapsed?: boolean; rowsCollapsed?: boolean; rowRepresentative?: string | number }>;
     nodes?: Record<string, { branch?: BranchStyle; label?: AnnotationLabel }>;
   };
 }
@@ -385,6 +385,23 @@ The triangle spans the descendant leaf rows and extends to their furthest tip.
 Cluster rows and labels remain visible. Set `collapsed: null` to expand it;
 collapse is saved in projects, included in SVG export, and supports undo/redo.
 Nested collapse settings are retained when an ancestor is collapsed or expanded.
+
+To collapse plot rows as well, use the separate `rowsCollapsed` setting. The
+node's visible descendant clusters are represented by one existing cluster;
+its label displays the number of represented regions. Click the triangle to
+expand, or set `rowsCollapsed: null`. User-excluded clusters are not counted.
+The first visible descendant in tree order is the default representative. A
+host can specify any descendant cluster ID as `rowRepresentative`, for example
+a medoid chosen from its distance matrix. If that cluster is excluded, the
+first visible descendant is used until it becomes visible again. Nested collapse
+settings remain in place while an ancestor is collapsed. Changes are undoable
+and persist in project exports; they never delete clusters or links.
+
+```js
+chart.patch([{ type: "tree.presentation.update", scope: "subtree", ids: ["node-1"],
+  changes: { rowsCollapsed: true, rowRepresentative: "cluster-2" } }]);
+```
+
 
 Updates deep-merge sparse fields. Patch-only null removes a field; empty records
 are pruned. Resetting a subtree removes only its own override, preserving child

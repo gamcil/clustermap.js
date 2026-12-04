@@ -311,7 +311,11 @@ export default function clusterMap() {
       const rows = runtime.scales.y.range();
       if (sourceScene) sceneCommit = { sourceScene, changes: {} };
       commitPreviewClusterOrder(chartState);
-      const treeOrder = setTreeClusterOrder(model.data.tree, order, { partial: chartState.excludedClusters.size > 0 });
+      const lockedSubtrees = new Set(Object.entries(model.data.tree?.presentation?.subtrees || {})
+        .filter(([, entry]) => entry.rowsCollapsed).map(([uid]) => uid));
+      const treeOrder = setTreeClusterOrder(model.data.tree, order, {
+        partial: chartState.excludedClusters.size > 0 || lockedSubtrees.size > 0, lockedSubtrees,
+      });
       if (treeOrder) chartState.clusterOrder = treeOrder;
       plotDataDirty = true;
       if (sourceScene && isRasterRenderer(runtime.config.plot.renderer)) {
@@ -605,8 +609,15 @@ export default function clusterMap() {
       event: { type: "state.change", state: after } }), { render: false });
   }
 
+  function collapsedRowsKey(tree = model.data?.tree) {
+    return JSON.stringify(Object.entries(tree?.presentation?.subtrees || {})
+      .filter(([, entry]) => entry.rowsCollapsed)
+      .map(([uid, entry]) => [uid, entry.rowRepresentative ?? null]).sort(([a], [b]) => a.localeCompare(b)));
+  }
+
   function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
     const sourceScene = runtime.getScene();
+    const previousRows = collapsedRowsKey();
     sceneCommit = null;
     const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state, groups });
     if (result.refilterLinks) runtime.invalidateLinkFilter();
@@ -615,7 +626,7 @@ export default function clusterMap() {
       chartState = result.state;
       runtime.setChartState(chartState);
     }
-    if (!result.restoringAutomatic) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
+    if (!result.restoringAutomatic && previousRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
     return commitEdit(() => ({ change: result.history ? { ...result.history,
       ...(result.history.undoState ? { redoState: stateSnapshots.serialize(chartState, model.data) } : {}),
     } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
@@ -624,7 +635,9 @@ export default function clusterMap() {
   let treePresentationPreview = null;
   function cancelTreePresentationPreview() {
     if (!treePresentationPreview) return false;
+    const previousRows = collapsedRowsKey();
     if (model.data?.tree === treePresentationPreview.tree) applyTreeOperation(model.data.tree, treePresentationPreview.undo);
+    if (previousRows !== collapsedRowsKey()) sceneCommit = null;
     plotDataDirty = true;
     treePresentationPreview = null;
     return true;
@@ -682,7 +695,7 @@ export default function clusterMap() {
   }
 
   function selectionIds(kind, ids) {
-    const records = kind === "clusters" ? model.index?.clusterById : model.index?.locusById;
+    const records = kind === "clusters" ? (plotIndex || model.index)?.clusterById : (plotIndex || model.index)?.locusById;
     if (!records) return new Set(ids);
     const selected = new Set();
     for (const uid of ids) {
@@ -759,13 +772,18 @@ export default function clusterMap() {
         },
         previousScene: runtime.getScene(),
       };
-      sceneCommit = { sourceScene: runtime.getScene(), changes: {} };
+      sceneCommit = collapsedRowsKey() === "[]" ? { sourceScene: runtime.getScene(), changes: {} } : null;
       node.children.reverse();
       plotDataDirty = true;
       chartState = createChartState(model.data, chartState);
       runtime.setChartState(chartState);
       redraw({ treeMotion });
       commitInteractionState();
+    },
+    activateTreeNode: (uid) => {
+      if (model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed) {
+        my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid], changes: { rowsCollapsed: null } }]);
+      } else rendererInteractions.rotateTreeNode(uid);
     },
     toggleLocusSelection: (locus, options) => selectPlotRecord("loci", locus.uid, options),
     toggleClusterSelection: (uid, options) => selectPlotRecord("clusters", uid, options),
@@ -1144,7 +1162,7 @@ export default function clusterMap() {
         eventNamespace: `.${runtime.ids.root}-tooltip`,
         actions: {
           redraw,
-          treeControls: () => ({ tree: plotData.tree, clusters: plotData.clusters, config: runtime.renderConfig.tree,
+          treeControls: () => ({ tree: model.data.tree, clusters: model.data.clusters, config: runtime.renderConfig.tree,
             patch: (ops) => ops.some(isTreeTopologyOperation) ? my.patch(ops) : updateFromTreeMenu(() => my.patch(ops)),
             rotate: (uid) => updateFromTreeMenu(() => rendererInteractions.rotateTreeNode(uid)) }),
           updateGene: (gene, changes) => my.patch([
@@ -1536,8 +1554,10 @@ export default function clusterMap() {
     if (sourceScene) sceneCommit = { sourceScene, changes: { presentationOnly: true } };
     if (operations) {
       const undo = inverseTreeOperation(tree);
+      const previousRows = collapsedRowsKey();
       try { applyChartOperations(model.data, model.index, operations, runtime.config.tree); }
       catch (error) { redraw({ animate: false }); throw error; }
+      if (previousRows !== collapsedRowsKey()) sceneCommit = null;
       treePresentationPreview = { tree, undo };
       plotDataDirty = true;
     }

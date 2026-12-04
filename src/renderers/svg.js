@@ -7,7 +7,7 @@ import { renderSvgTree as renderTree } from "../tree/svg.mjs";
 import { resolveTrimIndicatorStyle } from "../loci/trimIndicators.mjs";
 import { renderSvgAnnotations } from "../annotations/render.mjs";
 import { figureConfig } from "../ui/theme.mjs";
-import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
+import { clusterDisplayName, clusterLabelLayout } from "../scene/clusterLabels.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 import { allIndexedIds } from "../scene/spatialIndex.mjs";
@@ -118,7 +118,7 @@ export function renderSvg({
   const label = clusterLabelLayout(config);
   clusters.select("text.clusterText")
     .each(function (cluster) {
-      const text = String(cluster.name ?? "");
+      const text = clusterDisplayName(cluster);
       if (this.textContent !== text) this.textContent = text;
     })
     .attr("y", label.nameY)

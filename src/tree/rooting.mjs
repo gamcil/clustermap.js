@@ -138,10 +138,12 @@ function orient(tree, graph, root, ordering = null) {
     };
     for (const [uid, record] of Object.entries(result.presentation.subtrees || {})) {
       if (!nodes.has(uid)) { delete result.presentation.subtrees[uid]; continue; }
-      if (!record.collapsed) continue;
+      if (!record.collapsed && !record.rowsCollapsed && record.rowRepresentative === undefined) continue;
       const before = new Set(leaves(previous, uid)), after = leaves(nodes, uid);
       if (before.size !== after.length || after.some((leaf) => !before.has(leaf))) {
         delete record.collapsed;
+        delete record.rowsCollapsed;
+        delete record.rowRepresentative;
         if (!Object.keys(record).length) delete result.presentation.subtrees[uid];
       }
     }

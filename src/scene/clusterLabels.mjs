@@ -1,5 +1,13 @@
 import { textDimensions } from "./text.mjs";
 
+// The count belongs to the derived display view, not the source cluster.
+export const collapsedRowCount = Symbol("collapsed row count");
+export function clusterDisplayName(cluster) {
+  const name = String(cluster?.name ?? "");
+  const count = cluster?.[collapsedRowCount];
+  return count > 1 ? `${name} (${count} regions)` : name;
+}
+
 /** Shared label positions for drawing, figure bounds and interaction. */
 export function clusterLabelLayout(config) {
   const nameSize = config.cluster.nameFontSize;
