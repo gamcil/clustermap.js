@@ -23,6 +23,8 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
   #filter = "";
   #section = null;
   #scopePrefix = null;
+  #scopeSections = null;
+  #scopePaths = null;
   #expanded = new Set();
   #sections;
   #navigation = 0;
@@ -63,6 +65,8 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     upgradeProperty(this, "chart");
     upgradeProperty(this, "section");
     upgradeProperty(this, "scopePrefix");
+    upgradeProperty(this, "scopeSections");
+    upgradeProperty(this, "scopePaths");
   }
 
   get chart() { return this.#chart; }
@@ -75,6 +79,11 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
 
   get scopePrefix() { return this.#scopePrefix; }
   set scopePrefix(value) { this.#scopePrefix = value || null; this.#render(); }
+
+  get scopeSections() { return this.#scopeSections; }
+  set scopeSections(value) { this.#scopeSections = value?.length ? [...value] : null; this.#render(); }
+  get scopePaths() { return this.#scopePaths; }
+  set scopePaths(value) { this.#scopePaths = value?.length ? [...value] : null; this.#render(); }
 
   async openSection(section = null, { focus = true } = {}) {
     const target = section === null ? this.#sections[0] : this.#sections.find(({ key }) => key === section);
@@ -128,7 +137,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
   #render() {
     if (!this.isConnected) return;
     const config = this.#chart?.config?.();
-    this.shadowRoot.querySelector(".toolbar").hidden = !config || Boolean(this.#section);
+    this.shadowRoot.querySelector(".toolbar").hidden = !config || Boolean(this.#section || this.#scopeSections);
     this.shadowRoot.querySelector(".settings").hidden = !config;
     if (!config) { this.#config = null; this.#hasTree = false; this.#tree.state = { tree: null }; return; }
     if (this.hidden) return;
@@ -150,10 +159,10 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     let visible = 0;
     for (const { box, details, fields } of this.#sections) {
       for (const { control, row, search } of fields) {
-        this.#syncField(control); row.hidden = Boolean((this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#filter && !search.includes(this.#filter)));
+        this.#syncField(control); row.hidden = Boolean((this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#scopePaths && !this.#scopePaths.some((path) => control.dataset.config === path || (path.endsWith(".") && control.dataset.config.startsWith(path)))) || (this.#filter && !search.includes(this.#filter)));
         row.classList.toggle("cm-appearance-match", Boolean(this.#filter && !row.hidden));
       }
-      box.hidden = Boolean(this.#section && box.dataset.appearanceSection !== this.#section) || fields.every(({ row }) => row.hidden);
+      box.hidden = Boolean((this.#section && box.dataset.appearanceSection !== this.#section) || (this.#scopeSections && !this.#scopeSections.includes(box.dataset.appearanceSection))) || fields.every(({ row }) => row.hidden);
       if (!box.hidden) visible++;
       if (details) {
         details.hidden = !fields.some(({ advanced, row }) => advanced && !row.hidden);
@@ -162,7 +171,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     }
     const empty = this.shadowRoot.querySelector(".empty");
     empty.hidden = visible > 0; empty.textContent = `No appearance settings match “${this.#filter}”.`;
-    this.#tree.hidden = !this.#hasTree || Boolean(this.#section && this.#section !== "tree") || Boolean(this.#filter && !/tree|clade|colour|color|annotation|branch|cut|palette/.test(this.#filter));
+    this.#tree.hidden = !this.#hasTree || Boolean((this.#section && this.#section !== "tree") || (this.#scopeSections && !this.#scopeSections.includes("tree"))) || Boolean(this.#filter && !/tree|clade|colour|color|annotation|branch|cut|palette/.test(this.#filter));
   }
 }
 

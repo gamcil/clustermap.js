@@ -39,3 +39,9 @@
 .cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }
 .cm-plot-edit-menu header { padding-bottom:6px; border-bottom:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }
 .cm-plot-edit-menu clinker-appearance-panel { display:block; }
+
+.cm-plot-edit-description { margin:0 0 8px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }
+
+.cm-plot-label-frame button { top:50%; transform:translateY(-50%); }
+.cm-plot-edit-frame.cm-plot-label-frame::before { left:100%; right:auto; top:0; width:8px; height:100%; }
+.cm-plot-edit-frame.cm-plot-label-frame--left::before { right:100%; left:auto; }

@@ -42,12 +42,15 @@ import { updateSvgAnnotationViewport } from "../annotations/render.mjs";
 import { applyChartOperations } from "../data/operations.mjs";
 import { isTreePresentationOperation, isTreeTopologyOperation, inverseTreeOperation, applyTreeOperation } from "../tree/operations.mjs";
 import { fitCameraForBounds, worldViewport, worldPoint } from "../scene/camera.mjs";
+import { hitTest } from "../scene/hitTest.mjs";
+import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
 import { applyTheme, resolveTheme } from "../ui/theme.mjs";
 import { validateUiAppearance } from "../ui/appearance.mjs";
 import { createHtmlOverlay } from "../ui/overlay.js";
 import { createInteractionController } from "../interaction/controller.mjs";
 import {
   hitTestCanvas,
+  clusterLabelHit,
   renderCanvas,
   CANVAS_LAYERS,
 } from "../renderers/canvas.js";
@@ -1265,15 +1268,39 @@ export default function clusterMap() {
       annotationUiContext = null;
       annotationOverlay?.dispose(); annotationOverlay = null;
     }
+    let labelRows = null;
     plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation) };
+      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation),
+      plotHit: (event) => {
+        const surface = chartSurface(), scene = runtime.getScene();
+        const point = worldPoint(surface, event, getCamera(chartState));
+        if (hitTest(scene, point)) return null;
+        figureMeasurementContext ||= container.node().ownerDocument.createElement("canvas").getContext("2d");
+        labelRows ||= [...scene.clusters.values()].sort((a, b) => a.y - b.y);
+        const labelLayout = clusterLabelLayout(runtime.renderConfig);
+        let low = 0, high = labelRows.length;
+        while (low < high) {
+          const mid = (low + high) >>> 1;
+          if (labelRows[mid].y < point.y - labelLayout.bottom) low = mid + 1; else high = mid;
+        }
+        const candidates = [];
+        for (let i = low; i < labelRows.length && labelRows[i].y <= point.y - labelLayout.top; i++) candidates.push(labelRows[i]);
+        const label = clusterLabelHit(figureMeasurementContext, scene, point, runtime.renderConfig, candidates);
+        if (label) return { clusterUid: label.clusterUid };
+        const bounds = scene.bounds;
+        if (!bounds || point.x < bounds.minX || point.x > bounds.maxX || point.y < bounds.minY || point.y > bounds.maxY) return null;
+        const rect = surface.getBoundingClientRect(), camera = getCamera(chartState);
+        return { plot: { left: rect.left + camera.x + bounds.minX * camera.k, top: rect.top + camera.y + bounds.minY * camera.k,
+          right: rect.left + camera.x + bounds.maxX * camera.k, bottom: rect.top + camera.y + bounds.maxY * camera.k } };
+      } };
     if (plotOverlay) plotOverlay.update(plotUiContext);
     else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
       clearPlotUiTrigger();
       const surface = plotUiContext.surface;
       const handler = (event) => {
         clearPlotUiTrigger();
-        const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons };
+        const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons,
+          shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey };
         plotUiLoad = import("../annotations/overlay.mjs").then(({ createPlotOverlay }) => {
           if (!plotUiContext || !container) return;
           plotOverlay = createPlotOverlay({ container: container.node(), chart: my });

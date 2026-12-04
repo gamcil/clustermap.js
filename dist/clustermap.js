@@ -11704,6 +11704,75 @@
       indexPrepared: compactLinksChanged };
   }
 
+  function containsRect({ x, y, width, height }, point) {
+    return (
+      point.x >= x &&
+      point.x <= x + width &&
+      point.y >= y &&
+      point.y <= y + height
+    );
+  }
+
+  function pointOnSegment(point, start, end) {
+    const cross =
+      (point.y - start.y) * (end.x - start.x) -
+      (point.x - start.x) * (end.y - start.y);
+    if (Math.abs(cross) > Number.EPSILON) return false;
+    return (
+      point.x >= Math.min(start.x, end.x) &&
+      point.x <= Math.max(start.x, end.x) &&
+      point.y >= Math.min(start.y, end.y) &&
+      point.y <= Math.max(start.y, end.y)
+    );
+  }
+
+  function nearSegment(point, start, end, margin) {
+    const dx = end.x - start.x, dy = end.y - start.y, length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0;
+    return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy) <= margin;
+  }
+
+  function containsPolygon({ points, strokeWidth = 0 }, point) {
+    let inside = false;
+    for (let index = 0, previous = points.length - 2; index < points.length; previous = index, index += 2) {
+      const start = { x: points[previous], y: points[previous + 1] };
+      const end = { x: points[index], y: points[index + 1] };
+      if (pointOnSegment(point, start, end) || strokeWidth > 0 && nearSegment(point, start, end, strokeWidth / 2)) return true;
+      const crosses = (start.y > point.y) !== (end.y > point.y);
+      if (crosses && point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function containsRegion(region, point) {
+    if (region.type === "circle") return Math.hypot(point.x - region.x, point.y - region.y) <= region.radius + (region.strokeWidth ?? 0) / 2;
+    if (region.type === "rect") return containsRect(region, point);
+    if (region.type === "polygon") return containsPolygon(region, point);
+    return false;
+  }
+
+  /**
+   * Returns the topmost semantic interaction target at a chart-world point.
+   * The spatial indexes limit precise region tests to records whose extents
+   * contain the pointer. Reverse painter order gives genes and trim handles
+   * precedence over a locus move region.
+   */
+  function hitTest(scene, point) {
+    for (const uid of queryPointOrdered(scene.index.genes, point).reverse()) {
+      const region = scene.hitRegions.genes.get(uid);
+      if (region && containsRegion(region, point)) return region;
+    }
+    for (const uid of queryPointOrdered(scene.index.hitLoci, point).reverse()) {
+      const regions = scene.hitRegions.loci.get(uid);
+      for (const region of [regions?.trimRight, regions?.trimLeft, regions?.move]) {
+        if (region && containsRegion(region, point)) return region;
+      }
+    }
+    return null;
+  }
+
   /** Rollup embeds these files; unbundled browser modules load them by URL. */
 
   function installStyle(root, id, css) {
@@ -12455,75 +12524,6 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return { fill, stroke };
   }
 
-  function containsRect({ x, y, width, height }, point) {
-    return (
-      point.x >= x &&
-      point.x <= x + width &&
-      point.y >= y &&
-      point.y <= y + height
-    );
-  }
-
-  function pointOnSegment(point, start, end) {
-    const cross =
-      (point.y - start.y) * (end.x - start.x) -
-      (point.x - start.x) * (end.y - start.y);
-    if (Math.abs(cross) > Number.EPSILON) return false;
-    return (
-      point.x >= Math.min(start.x, end.x) &&
-      point.x <= Math.max(start.x, end.x) &&
-      point.y >= Math.min(start.y, end.y) &&
-      point.y <= Math.max(start.y, end.y)
-    );
-  }
-
-  function nearSegment(point, start, end, margin) {
-    const dx = end.x - start.x, dy = end.y - start.y, length = dx * dx + dy * dy;
-    const t = length ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0;
-    return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy) <= margin;
-  }
-
-  function containsPolygon({ points, strokeWidth = 0 }, point) {
-    let inside = false;
-    for (let index = 0, previous = points.length - 2; index < points.length; previous = index, index += 2) {
-      const start = { x: points[previous], y: points[previous + 1] };
-      const end = { x: points[index], y: points[index + 1] };
-      if (pointOnSegment(point, start, end) || strokeWidth > 0 && nearSegment(point, start, end, strokeWidth / 2)) return true;
-      const crosses = (start.y > point.y) !== (end.y > point.y);
-      if (crosses && point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x) {
-        inside = !inside;
-      }
-    }
-    return inside;
-  }
-
-  function containsRegion(region, point) {
-    if (region.type === "circle") return Math.hypot(point.x - region.x, point.y - region.y) <= region.radius + (region.strokeWidth ?? 0) / 2;
-    if (region.type === "rect") return containsRect(region, point);
-    if (region.type === "polygon") return containsPolygon(region, point);
-    return false;
-  }
-
-  /**
-   * Returns the topmost semantic interaction target at a chart-world point.
-   * The spatial indexes limit precise region tests to records whose extents
-   * contain the pointer. Reverse painter order gives genes and trim handles
-   * precedence over a locus move region.
-   */
-  function hitTest(scene, point) {
-    for (const uid of queryPointOrdered(scene.index.genes, point).reverse()) {
-      const region = scene.hitRegions.genes.get(uid);
-      if (region && containsRegion(region, point)) return region;
-    }
-    for (const uid of queryPointOrdered(scene.index.hitLoci, point).reverse()) {
-      const regions = scene.hitRegions.loci.get(uid);
-      for (const region of [regions?.trimRight, regions?.trimLeft, regions?.move]) {
-        if (region && containsRegion(region, point)) return region;
-      }
-    }
-    return null;
-  }
-
   /** Select scene records intersecting a world-space viewport, in painter order. */
   function sceneRecordsInViewport(scene, viewport, include = {}) {
     if (!viewport || !scene?.index) return null;
@@ -12663,10 +12663,10 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return worldViewport(camera, dimensions || canvas.getBoundingClientRect(), overscan);
   }
 
-  function clusterLabelHit(context, scene, point, config) {
+  function clusterLabelHit(context, scene, point, config, candidates = null) {
     const label = clusterLabelLayout(config);
     const measureText = canvasTextMeasurer(context, scene);
-    for (const cluster of [...scene.clusters.values()].reverse()) {
+    for (const cluster of (candidates ? candidates.slice().reverse() : [...scene.clusters.values()].reverse())) {
       if (point.y < cluster.y + label.top || point.y > cluster.y + label.bottom) continue;
       const anchorX = cluster.x + cluster.info.x;
       const width = clusterLabelWidth(clusterDisplayName(cluster.source), cluster.info.locusText, config, measureText);
@@ -19444,7 +19444,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=fba9b0796620').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=fb689e4b52a7').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19462,16 +19462,40 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         annotationUiContext = null;
         annotationOverlay?.dispose(); annotationOverlay = null;
       }
+      let labelRows = null;
       plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-        getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation) };
+        getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation),
+        plotHit: (event) => {
+          const surface = chartSurface(), scene = runtime.getScene();
+          const point = worldPoint(surface, event, getCamera(chartState));
+          if (hitTest(scene, point)) return null;
+          figureMeasurementContext ||= container.node().ownerDocument.createElement("canvas").getContext("2d");
+          labelRows ||= [...scene.clusters.values()].sort((a, b) => a.y - b.y);
+          const labelLayout = clusterLabelLayout(runtime.renderConfig);
+          let low = 0, high = labelRows.length;
+          while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (labelRows[mid].y < point.y - labelLayout.bottom) low = mid + 1; else high = mid;
+          }
+          const candidates = [];
+          for (let i = low; i < labelRows.length && labelRows[i].y <= point.y - labelLayout.top; i++) candidates.push(labelRows[i]);
+          const label = clusterLabelHit(figureMeasurementContext, scene, point, runtime.renderConfig, candidates);
+          if (label) return { clusterUid: label.clusterUid };
+          const bounds = scene.bounds;
+          if (!bounds || point.x < bounds.minX || point.x > bounds.maxX || point.y < bounds.minY || point.y > bounds.maxY) return null;
+          const rect = surface.getBoundingClientRect(), camera = getCamera(chartState);
+          return { plot: { left: rect.left + camera.x + bounds.minX * camera.k, top: rect.top + camera.y + bounds.minY * camera.k,
+            right: rect.left + camera.x + bounds.maxX * camera.k, bottom: rect.top + camera.y + bounds.maxY * camera.k } };
+        } };
       if (plotOverlay) plotOverlay.update(plotUiContext);
       else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
         clearPlotUiTrigger();
         const surface = plotUiContext.surface;
         const handler = (event) => {
           clearPlotUiTrigger();
-          const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons };
-          plotUiLoad = import('./annotationOverlay.mjs?v=fba9b0796620').then(({ createPlotOverlay }) => {
+          const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons,
+            shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey };
+          plotUiLoad = import('./annotationOverlay.mjs?v=fb689e4b52a7').then(({ createPlotOverlay }) => {
             if (!plotUiContext || !container) return;
             plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
             plotOverlay.update(plotUiContext);

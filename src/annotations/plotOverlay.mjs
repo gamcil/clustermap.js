@@ -11,6 +11,18 @@ const targets = [
   { key: "tree", label: "Tree", section: "tree" },
 ];
 
+const labelTarget = {
+  label: "Cluster labels", section: "clusters-loci", button: "Edit labels",
+  paths: ["cluster.alignLabels", "cluster.labelAlignment", "cluster.hideLocusLabels", "cluster.hideLocusCoordinates",
+    "cluster.nameFontSize", "cluster.lociFontSize"],
+  description: "These settings apply to all cluster labels.",
+};
+const plotTarget = {
+  key: "plot", label: "Plot", button: "Edit plot", sections: ["clusters-loci", "genes", "links"],
+  paths: ["cluster.spacing", "locus.", "gene.", "link."],
+  description: "These settings apply to all clusters in the figure.",
+};
+
 /** Shared renderer-independent direct editing for figure decorations. */
 export function createPlotOverlay({ container, chart }) {
   const doc = container.ownerDocument, win = doc.defaultView;
@@ -45,12 +57,27 @@ export function createPlotOverlay({ container, chart }) {
     const right = Math.min(bounds.right - 2, rect.right + 8, win.innerWidth), bottom = Math.min(bounds.bottom - 2, rect.bottom + 8, win.innerHeight);
     if (right <= left || bottom <= top) { frame.hidden = true; return; }
     frame.hidden = false;
+    frame.classList.toggle("cm-plot-label-frame", area === current && area.label === "Cluster labels");
     Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+    if (area.label === "Cluster labels") {
+      edit.style.left = right + 100 <= Math.min(bounds.right, win.innerWidth) ? "calc(100% + 6px)" : "auto";
+      edit.style.right = edit.style.left === "auto" ? "calc(100% + 6px)" : "auto";
+      frame.classList.toggle("cm-plot-label-frame--left", edit.style.left === "auto");
+    } else { edit.style.left = ""; edit.style.right = ""; }
+    edit.textContent = area.button || "Edit";
     edit.setAttribute("aria-label", `Edit ${area.label.toLowerCase()}`);
   };
   const move = (event) => {
     if (active || event.buttons || context.isBusy()) return;
-    const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { hide(); return; }
+    let area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
+    if (!area) {
+      const hit = context.plotHit(event);
+      if (hit?.clusterUid !== undefined) {
+        const rect = chart.screenBounds({ clusterLabels: [hit.clusterUid] });
+        if (rect) area = { ...labelTarget, key: `label:${String(hit.clusterUid)}`, rect };
+      } else if (hit?.plot) area = { ...plotTarget, rect: hit.plot };
+    }
     if (!area) { scheduleHide(); return; }
     clearTimeout(timer);
     if (current?.key === area.key && !frame.hidden) return;
@@ -65,9 +92,16 @@ export function createPlotOverlay({ container, chart }) {
     title.textContent = `${active.label} settings`; closeButton.type = "button"; closeButton.textContent = "×";
     closeButton.setAttribute("aria-label", "Close plot settings"); classifyControl(closeButton); closeButton.onclick = () => close(true);
     header.append(title, closeButton); menu.append(header);
+    if (active.description) {
+      const description = doc.createElement("p"); description.className = "cm-plot-edit-description";
+      description.textContent = active.description; menu.append(description);
+    }
     const appearance = doc.createElement("clinker-appearance-panel");
     appearance.setAttribute("data-plot-popover", "");
-    appearance.section = active.section; appearance.scopePrefix = active.prefix || null; appearance.chart = chart; menu.append(appearance);
+    if (active.sections) appearance.setAttribute("data-multi-section", "");
+    appearance.section = active.section || null; appearance.scopeSections = active.sections || null;
+    appearance.scopePaths = active.paths || null; appearance.scopePrefix = active.prefix || null;
+    appearance.chart = chart; menu.append(appearance);
     menu.hidden = false;
     const rect = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(8, Math.min(anchor.right + 8, win.innerWidth - rect.width - 8))}px`;
@@ -75,7 +109,10 @@ export function createPlotOverlay({ container, chart }) {
     frame.hidden = true;
   };
   const outside = (event) => { if (active && !event.composedPath().includes(menu) && !event.composedPath().includes(frame)) close(); };
-  const escape = (event) => { if (event.key === "Escape" && active) { event.preventDefault(); close(true); } };
+  const escape = (event) => {
+    if (event.key === "Escape" && active) { event.preventDefault(); close(true); }
+    else if (!active && ["Shift", "Control", "Meta", "Alt"].includes(event.key)) hide();
+  };
   const gesture = () => { if (active) close(); else hide(); };
   frame.addEventListener("pointerenter", () => clearTimeout(timer)); frame.addEventListener("pointerleave", leave);
   win.addEventListener("click", outside); win.addEventListener("keydown", escape);

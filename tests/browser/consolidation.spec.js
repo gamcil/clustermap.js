@@ -1119,6 +1119,47 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
+  test(`${renderer}: cluster labels and plot background expose scoped figure settings`, async ({ page }) => {
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } }); chart.clearHistory();
+    }, renderer);
+    const labels = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
+    await page.mouse.move((labels.left + labels.right) / 2, (labels.top + labels.bottom) / 2);
+    const labelButton = page.getByRole("button", { name: "Edit cluster labels" });
+    await expect(labelButton).toBeVisible();
+    const labelButtonBox = await labelButton.boundingBox();
+    await page.mouse.move(labelButtonBox.x + labelButtonBox.width / 2, labelButtonBox.y + labelButtonBox.height / 2, { steps: 15 });
+    await page.mouse.click(labelButtonBox.x + labelButtonBox.width / 2, labelButtonBox.y + labelButtonBox.height / 2);
+    const labelMenu = page.getByRole("dialog", { name: "Cluster labels settings" });
+    await expect(labelMenu.getByText("These settings apply to all cluster labels.")).toBeVisible();
+    await labelMenu.getByRole("combobox", { name: "Label alignment" }).selectOption("right");
+    await expect(labelMenu.getByRole("spinbutton", { name: "Cluster spacing" })).toHaveCount(0);
+    await labelMenu.getByRole("button", { name: "Close plot settings" }).click();
+    const point = await page.evaluate(() => {
+      const a = chart.screenBounds({ clusters: ["a"] }), b = chart.screenBounds({ clusters: ["b"] });
+      return { x: (a.left + a.right) / 2, y: (a.bottom + b.top) / 2 };
+    });
+    await page.mouse.move(point.x, point.y);
+    const plotButton = page.getByRole("button", { name: "Edit plot", exact: true });
+    await expect(plotButton).toBeVisible();
+    const plotButtonBox = await plotButton.boundingBox();
+    await page.mouse.move(plotButtonBox.x + plotButtonBox.width / 2, plotButtonBox.y + plotButtonBox.height / 2, { steps: 30 });
+    await page.mouse.click(plotButtonBox.x + plotButtonBox.width / 2, plotButtonBox.y + plotButtonBox.height / 2);
+    const plotMenu = page.getByRole("dialog", { name: "Plot settings" });
+    await expect(plotMenu.getByText("These settings apply to all clusters in the figure.")).toBeVisible();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Cluster spacing" })).toBeVisible();
+    await expect(plotMenu.getByRole("checkbox", { name: "Show gene labels" })).toBeVisible();
+    await expect(plotMenu.getByRole("checkbox", { name: "Show links" })).toBeVisible();
+    await expect(plotMenu.getByRole("combobox", { name: "Label alignment" })).toHaveCount(0);
+    await plotMenu.getByRole("spinbutton", { name: "Cluster spacing" }).fill("80");
+    await plotMenu.getByRole("spinbutton", { name: "Cluster spacing" }).press("Tab");
+    expect(await page.evaluate(() => chart.config().cluster.spacing)).toBe(80);
+    await plotMenu.getByRole("button", { name: "Close plot settings" }).click();
+    await page.evaluate(() => chart.undo());
+    expect(await page.evaluate(() => chart.config().cluster.spacing)).not.toBe(80);
+  });
+
   test(`${renderer}: plot decorations expose direct appearance settings`, async ({ page }) => {
     await page.evaluate((renderer) => {
       if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
