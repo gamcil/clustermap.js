@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { layoutTree, interpolateTreeLayout, hitTestTreeNode } from "../../src/tree/layout.mjs";
+import { collapsedRowCount } from "../../src/scene/clusterLabels.mjs";
 import { measureTreeLayout } from "../../src/scene/measure.mjs";
 
 function example() {
@@ -99,6 +100,19 @@ test("collapsed row markers grow with group size and fit dense rows", () => {
   scene.clusters.get("c").y = 12;
   const dense = mark(build({ tree: expandedTree }).triangles, "pair");
   assert.ok(dense.y2 - dense.y1 <= 10);
+});
+
+test("collapsed display tree sizes markers using the representative row count", () => {
+  const { tree, scene, build } = example();
+  tree.nodes.find((node) => node.uid === "pair").children = ["a"];
+  tree.nodes = tree.nodes.filter((node) => node.uid !== "b");
+  tree.presentation = { subtrees: { pair: { rowsCollapsed: true } } };
+  scene.clusters.delete("b");
+  scene.clusters.get("a").source[collapsedRowCount] = 2;
+  const small = mark(build().triangles, "pair");
+  scene.clusters.get("a").source[collapsedRowCount] = 6;
+  const large = mark(build().triangles, "pair");
+  assert.ok(large.y2 - large.y1 > small.y2 - small.y1 + 5);
 });
 
 test("ancestor collapse retains nested settings and triangle spans follow interpolated rows", () => {

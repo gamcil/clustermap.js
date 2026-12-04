@@ -7430,8 +7430,10 @@
         if (leaves) {
           const rowCollapsed = Boolean(tree.presentation?.subtrees?.[node.uid]?.rowsCollapsed);
           const x2 = Math.max(rowCollapsed ? x + 8 : x, ...leaves.map((uid) => xs.get(uid)));
+          const representative = scene.clusters.get(treeNodes.get(leaves[0])?.cluster);
+          const count = representative?.source?.[collapsedRowCount] ?? leaves.length;
           triangles.push({ uid: node.uid, x, x2, leaves, rowCollapsed,
-            halfHeight: rowCollapsed ? Math.max(0, Math.min(10, rowGap / 2 - 1, 5 + 2 * Math.log2(leaves.length / 2))) : 0,
+            halfHeight: rowCollapsed ? Math.max(0, Math.min(10, rowGap / 2 - 1, 5 + 2 * Math.log2(Math.max(2, count) / 2))) : 0,
             style: presentation.stems.get(node.uid) });
           if (config.tree.leafGuide?.show) for (const uid of leaves) {
             const end = labelStarts.get(treeNodes.get(uid).cluster) - labelClearance;
