@@ -429,6 +429,7 @@ function sceneLinkCandidates(scene) {
   if (!scene.clusterOrder || !scene.linksByClusterPair) return [...scene.links.values()];
   const ids = new Set(scene.animationLinkIds || []);
   for (let i = 1; i < scene.clusterOrder.length; i++) {
+    if (scene.initialVisibleClusters && (!scene.initialVisibleClusters.has(scene.clusterOrder[i-1]) || !scene.initialVisibleClusters.has(scene.clusterOrder[i]))) continue;
     for (const uid of scene.linksByClusterPair.get(clusterPairKey(scene.clusterOrder[i - 1], scene.clusterOrder[i])) || []) ids.add(uid);
   }
   return [...ids].map((uid) => scene.links.get(uid)).filter(Boolean).sort((a, b) => comparePainterOrder(a.order, b.order));
@@ -526,7 +527,7 @@ function translateVertices(values, offsetX, offsetY, stride) {
   return translated;
 }
 
-function buildGeometry(scene, scales, config) {
+function buildGeometry(scene, scales, config, selection = null) {
   const genes = geometryBuffer();
   const geneEdges = geometryBuffer(), tracks = geometryBuffer();
   const ranges = { genes: new Map(), loci: new Map() };
@@ -541,6 +542,7 @@ function buildGeometry(scene, scales, config) {
     locusSlots.set(uid, nextSlot++);
   }
   for (const gene of scene.genes.values()) {
+    if (selection && !selection.has(gene.source.uid)) continue;
     // Retain hidden genes belonging to committed trims so a later drag can
     // reveal them by changing alpha in-place. Other hidden records stay out
     // of the dense buffer as before.
@@ -558,6 +560,7 @@ function buildGeometry(scene, scales, config) {
     });
   }
   for (const locus of scene.loci.values()) {
+    if (selection) continue;
     ranges.loci.set(locus.source.uid, {
       tracks: tracks.append(trackVertices(locus, config, null, locusSlots.get(locus.source.uid))),
     });
@@ -1261,6 +1264,10 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       updateLocusTransforms(null);
     }
     if (!geometry || scene !== sourceScene || !nextScene.changes) return false;
+    for (const uid of nextScene.changes.genes || []) {
+      const gene=nextScene.genes.get(uid);
+      if (gene && (gene.visible || locusCanChangeTrimVisibility(gene.locus)) && !geometry.ranges.genes.has(uid)) return false;
+    }
     const loci = [], offsets = [], affectedGenes = new Set();
     for (const uid of nextScene.changes.clusters) {
       const before = sourceScene.clusters.get(uid), after = nextScene.clusters.get(uid);
@@ -1391,6 +1398,85 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     return true;
   };
 
+  function appendGeometry(target, scales, config) {
+    const changes = target.geometryDeltas.filter((change) => change.revision > sceneRevision);
+    const geneIds = new Set(changes.flatMap((change) => change.genes).filter((uid) => !geometry.ranges.genes.has(uid)));
+    const linkIds = new Set(changes.flatMap((change) => change.links).filter((uid) => !linkRecordIndexByUid.has(uid)));
+    const extra = buildGeometry(target, scales, config, geneIds);
+    const baseFor = (uid, axis) => {
+      const slot = geometry.clusterSlots.get(uid);
+      return slot === undefined ? 0 : clusterBaseOffsets[slot * 2 + axis];
+    };
+    // Newly projected rows already include committed translations. Retained
+    // GPU slots apply those translations at draw time, so store local vertices.
+    for (const [uid, ranges] of extra.ranges.genes) {
+      const cluster = target.genes.get(uid).locus.cluster.uid;
+      for (const [name, stride] of [["genes", 7], ["geneEdges", 10]]) {
+        const range = ranges[name];
+        if (!range) continue;
+        const values = extra.data[name].subarray(range.offset, range.offset + range.length);
+        values.set(translateVertices(values, baseFor(cluster, 0), baseFor(cluster, 1), stride));
+      }
+    }
+    for (const name of ["genes", "geneEdges"]) {
+      const values = extra.data[name];
+      if (!values.length) continue;
+      const parts = geometryBuffers[name], last = parts.at(-1);
+      const offset = last ? last.offset + last.length : 0;
+      const required = offset + values.length;
+      if (required > geometry.data[name].length) {
+        const old = geometry.data[name];
+        const grown = new Float32Array(Math.max(required, Math.ceil(old.length * 1.5), 4096));
+        grown.set(old);
+        geometry.data[name] = grown;
+      }
+      geometry.data[name].set(values, offset);
+      const stride = name === "genes" ? 21 : 10;
+      const limit = Math.min(device.limits?.maxBufferSize ?? Infinity, 1024 * 1024);
+      const capacity = Math.floor(limit / (stride * 4)) * stride;
+      if (!capacity) throw new RangeError("WebGPU geometry limit is too small");
+      let written = 0;
+      while (written < values.length) {
+        let part = parts.at(-1), free = part ? Math.floor(part.buffer.size / 4) - part.length : 0;
+        if (!free) {
+          part = { offset: offset + written, length: 0,
+            buffer: device.createBuffer({ size: capacity * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }) };
+          parts.push(part);
+          free = capacity;
+        }
+        const length = Math.min(free, values.length - written);
+        device.queue.writeBuffer(part.buffer, part.length * 4, values.subarray(written, written + length));
+        part.length += length;
+        written += length;
+      }
+      for (const [uid, ranges] of extra.ranges.genes) {
+        let existing = geometry.ranges.genes.get(uid);
+        if (!existing) geometry.ranges.genes.set(uid, existing = {});
+        if (ranges[name]) existing[name] = { offset: ranges[name].offset + offset, length: ranges[name].length };
+      }
+    }
+    const links = [...linkIds].map((uid) => target.links.get(uid)).filter(Boolean);
+    const records = buildLinkRecords(target, links, scales, config, geometry.locusSlots, device,
+      (uid) => baseFor(uid, 0), (uid) => baseFor(uid, 1));
+    const old = linkRecordValues, values = new Float32Array(old.length + records.values.length);
+    values.set(old);
+    values.set(records.values, old.length);
+    if (values.length > linkRecordCapacity) {
+      checkBufferSize(device, values.length * 4, "link records", true);
+      linkRecordBuffer.destroy();
+      const limit = Math.min(device.limits?.maxBufferSize ?? Infinity, device.limits?.maxStorageBufferBindingSize ?? Infinity);
+      linkRecordCapacity = Math.min(Math.max(values.length, linkRecordCapacity * 2), Math.floor(limit / 4));
+      linkRecordBuffer = device.createBuffer({ size: linkRecordCapacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      if (values.length) device.queue.writeBuffer(linkRecordBuffer, 0, values);
+      bindGroup = createBindGroup();
+    } else if (records.values.length) {
+      device.queue.writeBuffer(linkRecordBuffer, old.length * 4, records.values);
+    }
+    for (const [uid, index] of records.indexByUid) linkRecordIndexByUid.set(uid, old.length / 16 + index);
+    linkRecordValues = values;
+    clusterPreviewIndexCache = new Map();
+  }
+  let sceneRevision = -1;
   let destroyed = false;
   const deviceError = (event) => {
     event.preventDefault?.();
@@ -1425,7 +1511,15 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       if (animationBaseScene && nextPreview) { animationBaseScene = null; scene = null; }
       const animatedFrame = Boolean(!nextPreview && (animationBaseScene && scene === nextScene ||
         scene !== nextScene && nextScene.animationLinkIds && adoptAnimationFrame(nextScene, scales, config)));
+      if (scene === nextScene && sceneRevision !== (nextScene.geometryRevision || 0)) {
+        if (nextScene.geometryDeltas[0]?.revision > sceneRevision + 1) scene = null;
+        else {
+          appendGeometry(nextScene, scales, config);
+          sceneRevision = nextScene.geometryRevision;
+        }
+      }
       if (scene !== nextScene) {
+        sceneRevision = nextScene.geometryRevision || 0;
         animationBaseScene = null;
         usePreviewLinkRecords(false);
         geometry = buildGeometry(nextScene, scales, config);

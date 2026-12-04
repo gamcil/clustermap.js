@@ -8,7 +8,13 @@ export function isPlainObject(value) {
 export function clonePlainValue(value) {
   if (Array.isArray(value)) return value.map(clonePlainValue);
   if (!isPlainObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clonePlainValue(child)]));
+  const result = {};
+  for (const key of Object.keys(value)) {
+    const child = clonePlainValue(value[key]);
+    if (key === "__proto__") Object.defineProperty(result, key, { value: child, enumerable: true, writable: true, configurable: true });
+    else result[key] = child;
+  }
+  return result;
 }
 
 export function sameValue(a, b) {

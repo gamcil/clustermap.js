@@ -1,3 +1,4 @@
+import { annotationOffsetForPreview } from "../scene/preview.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
 import { measureFigureBounds, measureClusterNameBounds, measureTreeTargetBounds, measureDecorationBounds } from "../scene/measure.mjs";
 
@@ -13,6 +14,21 @@ export function createFigureSurface() {
 
   function bounds(container, scene, config, tree, preview = null) {
     if (!container || !scene?.bounds) return null;
+    // Keep the frame conservative while loci move; the committed scene supplies
+    // the exact bounds on release. Avoid remeasuring all labels on every frame.
+    if (preview?.type === "locus-offsets") {
+      const extent = bounds(container, scene, config, tree);
+      if (!extent) return null;
+      let min = 0, max = 0;
+      for (const values of [preview.locusOffsets?.values(), preview.clusterLabelOffsets?.values()]) {
+        if (values) for (const value of values) { min = Math.min(min, value); max = Math.max(max, value); }
+      }
+      const legendShift = (preview.chrome?.legend?.position?.x ?? 0) - (scene.chrome?.legend?.position?.x ?? 0);
+      const annotationShift = annotationOffsetForPreview(scene, preview);
+      extent.minX += Math.min(min, legendShift, annotationShift);
+      extent.maxX += Math.max(max, legendShift, annotationShift);
+      return extent;
+    }
     // Reordering moves rows within the figure without changing its extent.
     if (preview?.type === "cluster-drag") preview = null;
     if (scene !== measuredScene || config !== measuredConfig || tree !== measuredTree || preview !== measuredPreview) {

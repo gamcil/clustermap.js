@@ -142,6 +142,7 @@ export default function clusterMap() {
   let zoom = null;
   let canvasZoom = null;
   let hasInitialView = false;
+  let needsInitialScene = false;
   let chartState = null;
   let canvasHoverLocusUid = null;
   let rasterScene = null, rasterAnimation = null;
@@ -499,6 +500,7 @@ export default function clusterMap() {
     sceneCommit = null;
     model.install({ data, index });
     plotDataDirty = true;
+    needsInitialScene = true;
     chartState = state;
     runtime.setChartIndex(index);
     runtime.setChartState(chartState);
@@ -827,6 +829,21 @@ export default function clusterMap() {
   function recordBounds({ genes = [], links = [], loci = [], clusters = [] } = {}, { visibleOnly = false } = {}) {
     const scene = runtime.getScene();
     if (!container || !scene) return null;
+    if (scene.ensureRows && (genes.length || links.length)) {
+      const wantedGenes = new Set(genes), wantedLoci = new Set(loci);
+      for (const uid of links) {
+        const link = model.index?.linkById.get(uid);
+        for (const endpoint of [link?.query, link?.target]) {
+          if (endpoint?.kind === "span") wantedLoci.add(endpoint.locusId);
+          else if (endpoint?.uid != null) wantedGenes.add(endpoint.uid);
+        }
+      }
+      const rows = new Set(clusters);
+      for (const cluster of plotData.clusters) for (const locus of cluster.loci) {
+        if (wantedLoci.has(locus.uid) || locus.genes.some((gene) => wantedGenes.has(gene.uid))) rows.add(cluster.uid);
+      }
+      scene.ensureRows(rows);
+    }
     let bounds = null;
     const include = (candidate) => { bounds = includeBounds(bounds, candidate); };
     for (const [kind, ids] of Object.entries({ genes, loci, clusters })) {
@@ -876,11 +893,27 @@ export default function clusterMap() {
     return true;
   }
 
+  // Rows share one scene and acquire detailed geometry only when near the view.
+  function visibleRows(scene, node) {
+    const view = worldViewport(getCamera(chartState), node.getBoundingClientRect(), 250);
+    const order = scene.clusterOrder || [];
+    const ids = new Set();
+    for (let i = 0; i < order.length; i++) {
+      const row = scene.clusters.get(order[i]);
+      const bounds = row?.bounds;
+      if (!row || (bounds ? bounds.maxY < view.minY || bounds.minY > view.maxY :
+          row.y < view.minY - 50 || row.y > view.maxY + 50)) continue;
+      for (let j = Math.max(0, i - 1); j <= Math.min(order.length - 1, i + 1); j++) ids.add(order[j]);
+    }
+    return ids;
+  }
+
   function paintRaster() {
     const renderer = runtime.config.plot.renderer;
     const animation = rasterAnimation?.renderer === "canvas" ? rasterAnimation : null;
     const scene = (locusFlip?.renderer === "canvas" ? locusFlip.sourceScene : null) || rasterScene || runtime.getScene();
     if (!rasterCanvas || !scene) return null;
+    if (scene.ensureRows) scene.ensureRows(visibleRows(scene, rasterCanvas));
     updateFigureSurface();
     const result = rendererLifecycle.paint(renderer, { ...sceneFrame(scene),
       canvas: rasterCanvas, overlayCanvas, dimensions: rasterCanvas.getBoundingClientRect(),
@@ -1125,8 +1158,36 @@ export default function clusterMap() {
     applyCamera(svg.select("g.clusterMapViewport"));
 
     const presentationOnly = Boolean(committedScene?.changes.presentationOnly);
-    const scene = runtime.updateScene(data, { ...committedScene, synchronize, sourceData: model.data });
+    const canUseVisibleRows = useWebGpu && !showMinimap && !runtime.config.gene.label.show && !runtime.config.link.label.show;
+    if (!canUseVisibleRows && previousScene?.ensureRows) previousScene.ensureRows(previousScene.clusterOrder);
+    let scene;
+    if (canUseVisibleRows && (!hasInitialView || needsInitialScene ||
+        previousScene?.ensureRows && !committedScene?.sourceScene)) {
+      if (hasInitialView) {
+        // A restored camera already identifies the rows to project; no fit pass is needed.
+        const view = worldViewport(getCamera(chartState), canvas.node().getBoundingClientRect(), 250);
+        const shape = runtime.config.gene.shape;
+        const margin = Math.max(50, shape.bodyHeight + 2 * shape.tipHeight + runtime.config.locus.trimIndicators.fontSize + 20);
+        scene = runtime.updateScene(data, { ...committedScene, synchronize, sourceData: model.data, initialVisibleClusters: (options) => {
+          const ids = new Set(), order = options.clusterOrder;
+          for (let i = 0; i < order.length; i++) {
+            const y = options.clusterPosition(order[i]);
+            if (y < view.minY - margin || y > view.maxY + margin) continue;
+            for (let j = Math.max(0, i - 1); j <= Math.min(order.length - 1, i + 1); j++) ids.add(order[j]);
+          }
+          return ids;
+        } });
+      } else {
+        scene = runtime.updateScene(data, { synchronize, sourceData: model.data, initialVisibleClusters: new Set() });
+        fitInitialView(canvas, scene);
+        if (hasInitialView && scene.ensureRows) scene.ensureRows(visibleRows(scene, canvas.node()));
+        else scene = runtime.updateScene(data, { synchronize: false, sourceData: model.data, changes: { reuseLinkFilter: true } });
+      }
+    } else {
+      scene = runtime.updateScene(data, { ...committedScene, synchronize, sourceData: model.data });
+    }
 
+    needsInitialScene = false;
     if (useRaster) {
       if (!hasInitialView) fitInitialView(canvas, scene);
       scheduleMinimapBase(scene);
@@ -1445,7 +1506,7 @@ export default function clusterMap() {
     redraw({ animate: false });
     emitChange({ type: "data.replace" });
     emitChange({ type: "config.change", config: runtime.config });
-    if (snapshot.state) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
+    if (snapshot.state && changeListeners.size) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
     emitHistoryChange();
     return my;
   };

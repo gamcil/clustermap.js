@@ -109,11 +109,11 @@ export function figureBoundsForChrome(bounds, chrome, measureText = null) {
   return figureBounds;
 }
 
-function buildChrome(bounds, genes, chrome) {
+function buildChrome(bounds, genes, chrome, knownVisibleGroups = null) {
   if (!bounds || !chrome) return null;
 
-  const visibleGroupIds = new Set();
-  for (const gene of genes.values()) {
+  const visibleGroupIds = knownVisibleGroups || new Set();
+  if (!knownVisibleGroups) for (const gene of genes.values()) {
     if (!gene.visible) continue;
     const groupUid = chrome.legend.groupForGene(gene.source.uid);
     if (groupUid !== null) visibleGroupIds.add(groupUid);
@@ -350,8 +350,9 @@ function* linkSourcesForPair(left, right, linksByClusterPair, linkById) {
   }
 }
 
-function* adjacentLinkSources(clusterOrder, linksByClusterPair, linkById) {
+function* adjacentLinkSources(clusterOrder, linksByClusterPair, linkById, selected = null) {
   for (let i = 1; i < clusterOrder.length; i++) {
+    if (selected && (!selected.has(clusterOrder[i-1]) || !selected.has(clusterOrder[i]))) continue;
     yield* linkSourcesForPair(clusterOrder[i - 1], clusterOrder[i], linksByClusterPair, linkById);
   }
 }
@@ -490,6 +491,7 @@ export function buildScene(
     annotationsEnabled = false,
     tree = null,
     theme = null,
+    initialVisibleClusters = null,
   }
 ) {
   const clusters = new Map();
@@ -505,7 +507,7 @@ export function buildScene(
     geneMidpoint, clusterSpacing, clusterOffset, clusterPosition };
   for (const cluster of data.clusters) {
     const clusterLayout = createClusterLayout(cluster, rowOptions, loci);
-    populateClusterGenes(clusterLayout, rowOptions, genes);
+    if (!initialVisibleClusters || initialVisibleClusters.has(cluster.uid)) populateClusterGenes(clusterLayout, rowOptions, genes);
     clusters.set(cluster.uid, clusterLayout);
   }
 
@@ -525,7 +527,7 @@ export function buildScene(
 
   const lazyLinks = Boolean(clusterOrder && linkIndexes?.linksByClusterPair && linkIndexes?.linkById?.order);
   const sources = lazyLinks
-    ? adjacentLinkSources(clusterOrder, linksByClusterPair, linkIndexes.linkById) : data.links.entries();
+    ? adjacentLinkSources(clusterOrder, linksByClusterPair, linkIndexes.linkById, initialVisibleClusters) : data.links.entries();
   for (const [order, source] of sources) {
     const linkLayout = createLinkLayout(source, order, {
       genes, loci, areClustersAdjacent, scaleX, scaleGenes, link, linkVisible,
@@ -555,11 +557,25 @@ export function buildScene(
   }
   const links = lazyLinks ? new LazyLinkRecords(linkIndexes.linkById, geometryLinks, linkVisible) : geometryLinks;
 
+  const geneOrder = new Map(); let geneRank = 0;
+  if (initialVisibleClusters) for (const cluster of data.clusters) for(const locus of cluster.loci) for(const gene of locus.genes) geneOrder.set(gene.uid,geneRank++);
   const hitRegions = buildHitRegions(loci, genes);
-  const chromeLayout = buildChrome(bounds, genes, chrome);
+  let knownVisibleGroups = null;
+  if (initialVisibleClusters && chrome) {
+    knownVisibleGroups = new Set();
+    for (const cluster of data.clusters) for (const locus of cluster.loci) {
+      const state = getLocusState(locus);
+      for (const gene of locus.genes) {
+        const display = getGeneState(gene);
+        if (display.start < state.start || display.end > state.end + 1) continue;
+        const uid = chrome.legend.groupForGene(gene.uid); if (uid !== null) knownVisibleGroups.add(uid);
+      }
+    }
+  }
+  const chromeLayout = buildChrome(bounds, genes, chrome, knownVisibleGroups);
   const annotations = projectSceneAnnotations(data.annotationPanels, clusters, bounds, chromeLayout,
     { annotationsEnabled, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
-  return {
+  const scene = {
     clusters,
     loci,
     genes,
@@ -571,7 +587,7 @@ export function buildScene(
     bounds,
     ...annotations,
     index: {
-      genes: createSpatialIndex([...genes].map(([uid, gene]) => [uid, gene.bounds])),
+      genes: createSpatialIndex([...genes].map(([uid, gene]) => [uid, gene.bounds, geneOrder.get(uid)]), { sparseOrder: Boolean(initialVisibleClusters) }),
       loci: createSpatialIndex([...loci].map(([uid, locus]) => [uid, locus.bounds])),
       links: createSpatialIndex((function* () {
         for (const [uid, link] of geometryLinks) yield [uid, link.bounds, link.order];
@@ -586,6 +602,78 @@ export function buildScene(
     hitRegions,
     chrome: chromeLayout,
   };
+  if (initialVisibleClusters && lazyLinks) {
+    scene.initialVisibleClusters = new Set(initialVisibleClusters);
+    scene.geometryRevision = 0; scene.geometryDeltas = []; scene.geneOrder = geneOrder;
+    scene.rowProjection = { ...rowOptions, areClustersAdjacent, scaleGenes, link, linkVisible, linkIndexes };
+    scene.ensureRows = ensureSceneRows;
+  }
+  return scene;
+}
+
+function ensureSceneRows(ids) {
+  const scene = this;
+  const options = scene.rowProjection;
+  const order = scene.clusterOrder;
+  const rank = new Map(order.map((uid, index) => [uid, index]));
+  const added = [...ids].filter((id) => !scene.initialVisibleClusters.has(id) && scene.clusters.has(id));
+  if (!added.length) return 0;
+
+  // Copy touched row records so previously published scenes retain their geometry.
+  scene.clusters = new Map(scene.clusters);
+  scene.loci = new Map(scene.loci);
+  scene.genes = new Map(scene.genes);
+  scene.hitRegions = { ...scene.hitRegions, genes: new Map(scene.hitRegions.genes) };
+  scene.index = { ...scene.index };
+  scene.initialVisibleClusters = new Set(scene.initialVisibleClusters);
+  const newGenes = [], newLinks = new Map();
+  for (const id of added) {
+    const previous = scene.clusters.get(id);
+    const row = { ...previous, loci: [] };
+    scene.clusters.set(id, row);
+    for (const oldLocus of previous.loci) {
+      const locus = { ...oldLocus, genes: [] };
+      scene.loci.set(locus.source.uid, locus);
+      row.loci.push(locus);
+      for (const source of locus.source.genes) {
+        const existing = scene.genes.get(source.uid);
+        const gene = existing ? { ...existing, locus } : createGeneLayout(source, locus, options);
+        locus.genes.push(gene);
+        scene.genes.set(source.uid, gene);
+        newGenes.push(gene);
+      }
+    }
+    scene.initialVisibleClusters.add(id);
+  }
+  const pairs = new Set();
+  for (const id of added) {
+    const index = rank.get(id);
+    if (index > 0) pairs.add(index);
+    if (index + 1 < order.length) pairs.add(index + 1);
+  }
+  for (const index of pairs) {
+    const left = order[index - 1], right = order[index];
+    if (!scene.initialVisibleClusters.has(left) || !scene.initialVisibleClusters.has(right)) continue;
+    for (const [linkOrder, source] of linkSourcesForPair(left, right, scene.linksByClusterPair, options.linkIndexes.linkById)) {
+      newLinks.set(source.uid, createLinkLayout(source, linkOrder, { ...options, genes: scene.genes, loci: scene.loci }));
+    }
+  }
+  scene.links = patchLinkRecords(scene.links, newLinks);
+  scene.index.genes = patchSpatialIndex(scene.index.genes, newGenes.map((gene) =>
+    [gene.source.uid, gene.bounds, scene.geneOrder.get(gene.source.uid)]));
+  scene.index.links = patchSpatialIndex(scene.index.links, [...newLinks.values()].map((link) =>
+    [link.source.uid, link.bounds, link.order]));
+  for (const gene of newGenes) {
+    const hit = createGeneHitRegion(gene);
+    if (hit) scene.hitRegions.genes.set(gene.source.uid, hit);
+  }
+  scene.geometryRevision++;
+  scene.geometryDeltas = [...scene.geometryDeltas, {
+    revision: scene.geometryRevision,
+    genes: newGenes.map((gene) => gene.source.uid),
+    links: [...newLinks.keys()],
+  }].slice(-32);
+  return added.length;
 }
 
 function translateBounds(bounds, x, y = 0) {
@@ -750,7 +838,11 @@ export function patchScene(scene, { loci: locusIds = [], clusters: clusterIds = 
       trimIndicators: previous.rawTrimIndicators || previous.trimIndicators,
     } : createLocusLayout(previous.source, cluster, { ...options, geneMidpoint });
     locus.rawTrimIndicators = locus.trimIndicators;
-    for (const source of locus.source.genes) {
+    // An unmaterialized row retains its updated locus state, but does not
+    // acquire gene geometry until it is needed in the viewport.
+    const sources = scene.initialVisibleClusters && !scene.initialVisibleClusters.has(cluster.source.uid)
+      ? [] : locus.source.genes;
+    for (const source of sources) {
       const previousGene = scene.genes.get(source.uid);
       const gene = translated && previousGene ? {
         ...previousGene, locus,
@@ -820,7 +912,10 @@ export function patchScene(scene, { loci: locusIds = [], clusters: clusterIds = 
         const position = positions.get(uid);
         if (position === undefined) continue;
         for (const neighbour of [order[position - 1], order[position + 1]]) {
-          if (neighbour !== undefined) pairs.add(clusterPairKey(uid, neighbour));
+          if (neighbour !== undefined && (!scene.initialVisibleClusters ||
+              scene.initialVisibleClusters.has(uid) && scene.initialVisibleClusters.has(neighbour))) {
+            pairs.add(clusterPairKey(uid, neighbour));
+          }
         }
       }
     }
@@ -876,10 +971,11 @@ export function patchScene(scene, { loci: locusIds = [], clusters: clusterIds = 
     { ...options, rowOffset: geneMidpoint }, scene);
   return {
     ...scene, clusters, loci, genes, links, bounds, chrome, hitRegions, ...annotations,
+    ...(scene.rowProjection ? { initialVisibleClusters: new Set(scene.initialVisibleClusters), rowProjection: { ...scene.rowProjection, ...options } } : {}),
     clusterOrder: nextOrder ? [...nextOrder] : scene.clusterOrder,
     changes: { loci: changedLoci, genes: changedGenes, links: new Set(sources.keys()), clusters: requestedClusters },
     index: {
-      genes: updateSpatialIndex(scene.index.genes, entries(genes, changedGenes), () => entries(genes, genes.keys())),
+      genes: updateSpatialIndex(scene.index.genes, [...changedGenes].map(uid=>[uid,genes.get(uid)?.bounds,scene.geneOrder?.get(uid)]), () => [...genes].map(([uid,gene])=>[uid,gene.bounds,scene.geneOrder?.get(uid)])),
       loci: updateSpatialIndex(scene.index.loci, entries(loci, changedLoci), () => entries(loci, loci.keys())),
       links: updateSpatialIndex(scene.index.links, changedLinkBounds,
         function* () {
