@@ -12204,7 +12204,7 @@ function createHtmlOverlay({
   return {
     node: tooltip.node(),
     hide,
-    isTreeMenuOpen: (tree) => treeMenu && menuTree === tree,
+    isMenuOpenFor: (tree) => !tooltip.property("inert") && (!treeMenu || menuTree === tree),
     enter: () => {
       tooltip
         .interrupt()
@@ -18382,12 +18382,12 @@ function clusterMap() {
     plotUiTrigger = null;
   };
   let treeNodeActions = null;
-  let updatingTreeMenu = false;
-  function updateFromTreeMenu(action) {
-    const previous = updatingTreeMenu;
-    updatingTreeMenu = true;
+  let updatingOverlayMenu = false;
+  function updateFromOverlayMenu(action) {
+    const previous = updatingOverlayMenu;
+    updatingOverlayMenu = true;
     try { return action(); }
-    finally { updatingTreeMenu = previous; }
+    finally { updatingOverlayMenu = previous; }
   }
   const changeListeners = new Set();
   let readiness = null;
@@ -19298,7 +19298,7 @@ function clusterMap() {
     const previousScene = runtime.getScene();
     const committedScene = sceneCommit;
     sceneCommit = null;
-    if (!updatingTreeMenu || !retainedOverlay?.isTreeMenuOpen(model.data.tree)) {
+    if (!updatingOverlayMenu || !retainedOverlay?.isMenuOpenFor(model.data.tree)) {
       retainedOverlay?.hide(true);
     }
     if (plotDataDirty) {
@@ -19390,14 +19390,15 @@ function clusterMap() {
         actions: {
           redraw,
           treeControls: () => ({ tree: model.data.tree, clusters: model.data.clusters, config: runtime.renderConfig.tree,
-            patch: (ops) => ops.some(isTreeTopologyOperation) ? my.patch(ops) : updateFromTreeMenu(() => my.patch(ops)),
-            rotate: (uid) => updateFromTreeMenu(() => rendererInteractions.rotateTreeNode(uid)) }),
-          updateGene: (gene, changes) => my.patch([
+            patch: (ops) => ops.some(isTreeTopologyOperation) ? my.patch(ops) : updateFromOverlayMenu(() => my.patch(ops)),
+            rotate: (uid) => updateFromOverlayMenu(() => rendererInteractions.rotateTreeNode(uid)) }),
+          updateGene: (gene, changes) => updateFromOverlayMenu(() => my.patch([
             { type: "genes.update", ids: [gene.uid], changes },
-          ]),
-          updateGroup: (group, changes) => my.patch([
-            { type: "groups.update", ids: [group.uid], changes },
-          ]),
+          ])),
+          updateGroup: (group, changes) => {
+            const update = () => my.patch([{ type: "groups.update", ids: [group.uid], changes }]);
+            return changes.hidden === true ? update() : updateFromOverlayMenu(update);
+          },
           mergeGroups: (target, sourceIds) => my.patch([{
             type: "groups.merge",
             targetId: target.uid,

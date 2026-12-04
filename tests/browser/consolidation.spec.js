@@ -706,6 +706,45 @@ test("group history retains deleted gene memberships through edits and reload", 
 });
 
 for (const renderer of ["svg", "canvas", "webgpu"]) {
+  test(`${renderer}: editing group and gene labels keeps the context menu open`, async ({ page }) => {
+    const points = await page.evaluate((renderer) => {
+      chart.config({ legend: { show: true } });
+      const bounds = (selector) => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      };
+      const result = { group: bounds("g.legend .legend-label"), gene: bounds("polygon.genePolygon") };
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } }); chart.clearHistory();
+      return result;
+    }, renderer);
+    const tooltip = page.locator("#plot .tooltip");
+    await page.mouse.click(points.group.x, points.group.y, { button: "right" });
+    const groupInput = tooltip.locator('.tooltip-contents input[type="text"]');
+    await expect(groupInput).toBeVisible();
+    await groupInput.focus(); await groupInput.press("ControlOrMeta+A");
+    await groupInput.pressSequentially("Renamed");
+    await expect(groupInput).toHaveValue("Renamed"); await expect(groupInput).toBeFocused();
+    await expect(tooltip).not.toHaveAttribute("aria-hidden", "true");
+    expect(await page.evaluate(() => chart.data().groups[0].label)).toBe("Renamed");
+    await page.evaluate(() => chart.undo());
+    expect(await page.evaluate(() => chart.data().groups[0].label)).toBe("Rename");
+    await expect(tooltip).toHaveAttribute("aria-hidden", "true");
+    await page.evaluate(() => chart.redo());
+    expect(await page.evaluate(() => chart.data().groups[0].label)).toBe("Renamed");
+    await page.evaluate(() => chart.config({ cluster: { nameFontSize: 17 } }));
+    await page.mouse.click(points.gene.x, points.gene.y, { button: "right" });
+    const geneInput = tooltip.locator('.tooltip-contents input[type="text"]');
+    await expect(geneInput).toBeVisible();
+    await geneInput.focus(); await geneInput.press("ControlOrMeta+A");
+    await geneInput.pressSequentially("New gene");
+    await expect(geneInput).toHaveValue("New gene"); await expect(geneInput).toBeFocused();
+    await expect(tooltip).not.toHaveAttribute("aria-hidden", "true");
+    expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].label)).toBe("New gene");
+    await page.evaluate(() => chart.undo());
+    expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].label)).toBe("New gen");
+  });
+
   test(`${renderer}: legend symbols change in Appearance and preserve clicks, history and vector export`, async ({ page }) => {
     await page.evaluate(async (renderer) => {
       await import("/dist/editor-appearance-panel.mjs");
