@@ -30,3 +30,8 @@ details { margin-top: 8px; border-top: 1px solid var(--cm-border,var(--_cm-borde
 
 :host([data-plot-popover]) .cm-popover-advanced-group { margin:8px 0; }
 :host([data-plot-popover]) .cm-popover-advanced-group > strong { display:block; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }
+
+.cm-popover-categories { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 12px; }
+.cm-popover-categories button { padding:5px 8px; border:1px solid transparent; border-radius:5px; background:transparent; color:inherit; cursor:pointer; }
+.cm-popover-categories button[aria-pressed="true"] { background:var(--cm-hover,var(--_cm-hover,#e7f0ff)); border-color:var(--cm-border,var(--_cm-border,#cbd3de)); font-weight:600; }
+.cm-popover-categories button:focus-visible { outline:2px solid var(--cm-focus-ring,#85b7ff); outline-offset:2px; }
