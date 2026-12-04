@@ -9,8 +9,8 @@ fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--cm-bor
 legend { padding: 0 4px; font-weight: 600; }
 label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 label > span { min-width: 0; flex: 1; }
-label:has(.setting-help) { flex-wrap: wrap; }
-.setting-help { display: none; flex-basis: 100%; color: var(--cm-muted,var(--_cm-muted,#687586)); }
+label:has(.setting-help) { position:relative; }
+.setting-help { display:none; position:absolute; z-index:5; right:0; bottom:calc(100% + 4px); width:max-content; max-width:min(260px, 100%); box-sizing:border-box; padding:6px 8px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); box-shadow:0 2px 8px #0003; font-size:11px; line-height:1.35; pointer-events:none; }
 label:hover .setting-help, label:focus-within .setting-help { display: block; }
 select, input:not([type=checkbox]):not([type=color]) { width: 88px; min-width: 0; }
 details { margin-top: 8px; border-top: 1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); }

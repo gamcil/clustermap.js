@@ -1155,6 +1155,15 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       if (layout.selectWidth !== null) expect(layout.selectWidth).toBeGreaterThanOrEqual(120);
       expect(layout.treePopover).toBe(true);
       const control = dialog.getByRole("spinbutton", { name: field, exact: true });
+      if (key === "colourBar") {
+        const before = await control.boundingBox();
+        await control.hover();
+        await expect(dialog.getByRole("tooltip")).toBeVisible();
+        const after = await control.boundingBox();
+        expect(after.y).toBeCloseTo(before.y, 1);
+        await control.focus();
+        await expect(dialog.getByRole("tooltip")).toBeVisible();
+      }
       await control.fill(value); await control.press("Tab");
       await expect(dialog).toBeVisible();
       await dialog.getByRole("button", { name: "Close plot settings" }).click();

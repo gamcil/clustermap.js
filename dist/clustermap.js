@@ -19444,7 +19444,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=e621101dc607').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=fba9b0796620').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19471,7 +19471,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         const handler = (event) => {
           clearPlotUiTrigger();
           const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons };
-          plotUiLoad = import('./annotationOverlay.mjs?v=e621101dc607').then(({ createPlotOverlay }) => {
+          plotUiLoad = import('./annotationOverlay.mjs?v=fba9b0796620').then(({ createPlotOverlay }) => {
             if (!plotUiContext || !container) return;
             plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
             plotOverlay.update(plotUiContext);
