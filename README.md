@@ -113,8 +113,8 @@ Try `?fixture=tree-styling&renderer=canvas`.
 Hover over the tree, legend, base-pair scale or identity scale to highlight it
 and reveal **Edit**. Hover the label column or the plot to reveal its **Edit**
 control at the top of that region. These open figure-wide settings without interfering
-with plot interactions. Each menu
-contains the corresponding appearance settings;
+with plot interactions. On touch screens, tap the label region or an open area
+of the plot to reveal its control. Each menu contains the corresponding appearance settings;
 changes apply immediately and support undo and redo. These are the same settings
 available in the appearance editor. The tree's node controls and the legend's
 individual group actions remain available for editing specific items. Annotation

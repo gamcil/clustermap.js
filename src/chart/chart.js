@@ -1290,17 +1290,39 @@ export default function clusterMap() {
         for (const button of toolbar.querySelectorAll("button")) button.toggleAttribute("data-revealed", button.dataset.kind === kind);
       };
       const hideLater = () => { clearTimeout(figureControlTimer); figureControlTimer = setTimeout(() => reveal(null), 350); };
-      const hover = (event) => {
-        if (plotOverlay?.isOpen || annotationOverlay?.isOpen || event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
+      let touchStart = null;
+      const regionAt = (event) => {
         const button = event.target.closest?.(".cm-plot-settings-toolbar button");
-        if (button) { reveal(button.dataset.kind); return; }
+        if (button) return button.dataset.kind;
         const contains = (rect) => rect && event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
-        const kind = contains(figureControlRegions.labels) ? "labels" : contains(figureControlRegions.plot) ? "plot" : null;
+        return contains(figureControlRegions.labels) ? "labels" : contains(figureControlRegions.plot) ? "plot" : null;
+      };
+      const hover = (event) => {
+        if (event.pointerType === "touch") {
+          if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 8) { touchStart = null; reveal(null); }
+          return;
+        }
+        if (plotOverlay?.isOpen || annotationOverlay?.isOpen || event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
+        const kind = regionAt(event);
         if (kind) reveal(kind); else hideLater();
       };
+      const touch = (event) => {
+        if (event.pointerType !== "touch" || plotOverlay?.isOpen || annotationOverlay?.isOpen) return;
+        touchStart = { x: event.clientX, y: event.clientY };
+        reveal(regionAt(event));
+      };
+      const touchEnd = () => { touchStart = null; };
+      const touchCancel = () => { touchStart = null; reveal(null); };
+      const leave = (event) => { if (event.pointerType !== "touch") hideLater(); };
       host.addEventListener("pointermove", hover);
-      host.addEventListener("pointerleave", hideLater);
-      detachFigureHover = () => { clearTimeout(figureControlTimer); host.removeEventListener("pointermove", hover); host.removeEventListener("pointerleave", hideLater); };
+      host.addEventListener("pointerleave", leave);
+      host.addEventListener("pointerdown", touch);
+      host.addEventListener("pointerup", touchEnd);
+      host.addEventListener("pointercancel", touchCancel);
+      detachFigureHover = () => {
+        clearTimeout(figureControlTimer); host.removeEventListener("pointermove", hover); host.removeEventListener("pointerleave", leave);
+        host.removeEventListener("pointerdown", touch); host.removeEventListener("pointerup", touchEnd); host.removeEventListener("pointercancel", touchCancel);
+      };
       host.append(toolbar); plotSettingsToolbar = toolbar;
     }
     plotSettingsToolbar.hidden = !data.clusters?.length;

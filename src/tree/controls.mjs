@@ -87,6 +87,8 @@ export function createTreeControls({ tree, config, patch, rotate, clusters = [],
       const resetRoot = button(primary, "Reset rooting", () => patch([{ type: "tree.reroot.reset" }]));
       resetRoot.disabled = !tree.rooting;
     }
+    const scope = element("p", host, nodesById.get(uid).children ? "Changes apply to this clade." : "Changes apply to this branch.", "cm-tree-scope");
+    scope.setAttribute("role", "note");
     if (!nodesById.get(uid).children) { onResize?.(); return; }
     button(primary, "Rotate branches", () => rotate(uid));
     const collapsed = input(primary, "Collapse subtree", "checkbox", tree.presentation?.subtrees?.[uid]?.collapsed);

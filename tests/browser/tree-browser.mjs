@@ -30,6 +30,7 @@ test("tree edits, history, projects, and static export through the public chart 
     return chart.exportProject();
   });
   await page.locator("#plot circle.tree-node").first().click({ button: "right" });
+  assert.equal(await page.getByRole("note").filter({ hasText: "Changes apply to this clade." }).count(), 1);
   await page.getByRole("button", { name: "Rotate branches" }).click();
   await page.keyboard.press("Escape");
   const rotated = await page.evaluate(() => testChart.exportProject());

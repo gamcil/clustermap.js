@@ -62,6 +62,30 @@ test("the large legend edit button remains reachable while moving across the leg
   await expect(page.getByRole("dialog", { name: "Legend settings" })).toBeVisible();
 });
 
+test("touch reveals region settings without consuming the plot gesture", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 1600, height: 950 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(server.url);
+    const point = await page.evaluate(async () => {
+      const { ClusterMap } = await import("/dist/clustermap.mjs");
+      const data = await (await fetch("/fixtures/heatmap.json")).json();
+      window.chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 }, legend: { show: false } });
+      d3.select("#plot").datum(data).call(chart);
+      const a = chart.screenBounds({ clusters: ["a"] }), b = chart.screenBounds({ clusters: ["b"] });
+      return { x: (a.left + a.right) / 2, y: (a.bottom + b.top) / 2 };
+    });
+    const button = page.getByRole("button", { name: "Edit plot", exact: true });
+    await expect(button).toHaveCSS("opacity", "0");
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(button).toHaveCSS("opacity", "1");
+    const box = await button.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole("dialog", { name: "Plot settings" })).toBeVisible();
+    expect(await page.evaluate(() => chart.selection().ids)).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test("figure settings load on keyboard activation and return focus on close", async ({ page }) => {
   const button = page.getByRole("button", { name: "Edit cluster labels" });
   await expect(button).toBeVisible();
@@ -1225,6 +1249,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       await page.mouse.click(position.x + position.width / 2, position.y + position.height / 2);
       const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByText(/These settings apply to/)).toBeVisible();
       const layout = await dialog.locator("clinker-appearance-panel").evaluate((panel) => {
         const fieldset = panel.shadowRoot.querySelector("fieldset:not([hidden])");
         const select = [...fieldset.querySelectorAll("select")].find((element) => element.getClientRects().length);

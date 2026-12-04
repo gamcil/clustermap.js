@@ -11909,7 +11909,7 @@ function createActionRunner(report) {
   };
 }
 
-const css = ".cm-tree-controls { --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; width:280px; max-width:calc(100vw - 40px); max-height:75vh; overflow:auto; font:inherit; font-size:12px; line-height:1.4; color:inherit; text-align:left; }\n.cm-tree-controls * { box-sizing:border-box; }\n.cm-tree-controls .cm-tree-content { display:flex; flex-direction:column; align-items:stretch; gap:10px; }\n.cm-tree-controls .cm-tree-content > * { min-width:0; }\n.cm-tree-controls .cm-tree-primary { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }\n.cm-tree-controls .cm-tree-primary > .cm-tree-row { flex-basis:100%; margin-top:2px; }\n.cm-tree-controls .cm-tree-row { display:flex; align-items:center; gap:6px; margin:0; }\n.cm-tree-controls .cm-tree-row > span { flex:1; min-width:0; }\n.cm-tree-controls input[type=number] { width:52px; min-width:0; }\n.cm-tree-controls input[type=color] { width:24px; height:20px; }\n.cm-tree-controls input[type=checkbox] { width:12px; height:12px; margin:0; }\n.cm-tree-controls .cm-tree-heading { font-size:12px; font-weight:600; margin-bottom:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }\n.cm-tree-controls details { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls details[open] { padding-bottom:2px; }\n.cm-tree-controls .cm-tree-branch-head, .cm-tree-controls .cm-tree-branch-row { display:grid; grid-template-columns:minmax(0,1fr) 32px 52px 26px; column-gap:8px; align-items:center; }\n.cm-tree-controls .cm-tree-branch-head { margin-top:7px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:10px; }\n.cm-tree-controls .cm-tree-branch-row { margin-top:6px; }\n.cm-tree-controls .cm-tree-branch-row input[type=color] { justify-self:center; }\n.cm-tree-controls .cm-tree-reset { width:26px; min-height:26px; padding:0; }\n.cm-tree-controls .cm-tree-wide { display:block; }\n.cm-tree-controls .cm-tree-wide > span { display:block; margin:5px 0; }\n.cm-tree-controls .cm-tree-wide input { width:100%; }\n.cm-tree-controls .cm-tree-format { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }\n.cm-tree-controls .cm-tree-format .cm-tree-row { gap:4px; }\n.cm-tree-controls .cm-tree-separator { border:0; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin:6px 0; }\n.cm-tree-controls .cm-tree-actions { display:flex; gap:8px; padding-top:9px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls [role=status]:empty { display:none; }\n.cm-tree-controls [role=status] { color:var(--cm-danger,var(--_cm-danger,#a13c46)); margin:6px 0 0; }\n";
+const css = ".cm-tree-controls { --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; width:280px; max-width:calc(100vw - 40px); max-height:75vh; overflow:auto; font:inherit; font-size:12px; line-height:1.4; color:inherit; text-align:left; }\n.cm-tree-controls * { box-sizing:border-box; }\n.cm-tree-controls .cm-tree-content { display:flex; flex-direction:column; align-items:stretch; gap:10px; }\n.cm-tree-controls .cm-tree-content > * { min-width:0; }\n.cm-tree-controls .cm-tree-primary { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }\n.cm-tree-controls .cm-tree-primary > .cm-tree-row { flex-basis:100%; margin-top:2px; }\n.cm-tree-controls .cm-tree-row { display:flex; align-items:center; gap:6px; margin:0; }\n.cm-tree-controls .cm-tree-row > span { flex:1; min-width:0; }\n.cm-tree-controls input[type=number] { width:52px; min-width:0; }\n.cm-tree-controls input[type=color] { width:24px; height:20px; }\n.cm-tree-controls input[type=checkbox] { width:12px; height:12px; margin:0; }\n.cm-tree-controls .cm-tree-heading { font-size:12px; font-weight:600; margin-bottom:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }\n.cm-tree-controls details { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls details[open] { padding-bottom:2px; }\n.cm-tree-controls .cm-tree-branch-head, .cm-tree-controls .cm-tree-branch-row { display:grid; grid-template-columns:minmax(0,1fr) 32px 52px 26px; column-gap:8px; align-items:center; }\n.cm-tree-controls .cm-tree-branch-head { margin-top:7px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:10px; }\n.cm-tree-controls .cm-tree-branch-row { margin-top:6px; }\n.cm-tree-controls .cm-tree-branch-row input[type=color] { justify-self:center; }\n.cm-tree-controls .cm-tree-reset { width:26px; min-height:26px; padding:0; }\n.cm-tree-controls .cm-tree-wide { display:block; }\n.cm-tree-controls .cm-tree-wide > span { display:block; margin:5px 0; }\n.cm-tree-controls .cm-tree-wide input { width:100%; }\n.cm-tree-controls .cm-tree-format { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }\n.cm-tree-controls .cm-tree-format .cm-tree-row { gap:4px; }\n.cm-tree-controls .cm-tree-separator { border:0; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin:6px 0; }\n.cm-tree-controls .cm-tree-actions { display:flex; gap:8px; padding-top:9px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls [role=status]:empty { display:none; }\n.cm-tree-controls [role=status] { color:var(--cm-danger,var(--_cm-danger,#a13c46)); margin:6px 0 0; }\n\n.cm-tree-controls .cm-tree-scope { margin:0 0 6px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }\n";
 
 /** Controls for a single tree node and its subtree. */
 function createTreeControls({ tree, config, patch, rotate, clusters = [], nodeUid = null,
@@ -11991,6 +11991,8 @@ function createTreeControls({ tree, config, patch, rotate, clusters = [], nodeUi
       const resetRoot = button(primary, "Reset rooting", () => patch([{ type: "tree.reroot.reset" }]));
       resetRoot.disabled = !tree.rooting;
     }
+    const scope = element("p", host, nodesById.get(uid).children ? "Changes apply to this clade." : "Changes apply to this branch.", "cm-tree-scope");
+    scope.setAttribute("role", "note");
     if (!nodesById.get(uid).children) { onResize?.(); return; }
     button(primary, "Rotate branches", () => rotate(uid));
     const collapsed = input(primary, "Collapse subtree", "checkbox", tree.presentation?.subtrees?.[uid]?.collapsed);
@@ -19442,7 +19444,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=7ffda6d933ed').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=1e4c77d906f7').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19480,17 +19482,39 @@ function clusterMap() {
         for (const button of toolbar.querySelectorAll("button")) button.toggleAttribute("data-revealed", button.dataset.kind === kind);
       };
       const hideLater = () => { clearTimeout(figureControlTimer); figureControlTimer = setTimeout(() => reveal(null), 350); };
-      const hover = (event) => {
-        if (plotOverlay?.isOpen || annotationOverlay?.isOpen || event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
+      let touchStart = null;
+      const regionAt = (event) => {
         const button = event.target.closest?.(".cm-plot-settings-toolbar button");
-        if (button) { reveal(button.dataset.kind); return; }
+        if (button) return button.dataset.kind;
         const contains = (rect) => rect && event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
-        const kind = contains(figureControlRegions.labels) ? "labels" : contains(figureControlRegions.plot) ? "plot" : null;
+        return contains(figureControlRegions.labels) ? "labels" : contains(figureControlRegions.plot) ? "plot" : null;
+      };
+      const hover = (event) => {
+        if (event.pointerType === "touch") {
+          if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 8) { touchStart = null; reveal(null); }
+          return;
+        }
+        if (plotOverlay?.isOpen || annotationOverlay?.isOpen || event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
+        const kind = regionAt(event);
         if (kind) reveal(kind); else hideLater();
       };
+      const touch = (event) => {
+        if (event.pointerType !== "touch" || plotOverlay?.isOpen || annotationOverlay?.isOpen) return;
+        touchStart = { x: event.clientX, y: event.clientY };
+        reveal(regionAt(event));
+      };
+      const touchEnd = () => { touchStart = null; };
+      const touchCancel = () => { touchStart = null; reveal(null); };
+      const leave = (event) => { if (event.pointerType !== "touch") hideLater(); };
       host.addEventListener("pointermove", hover);
-      host.addEventListener("pointerleave", hideLater);
-      detachFigureHover = () => { clearTimeout(figureControlTimer); host.removeEventListener("pointermove", hover); host.removeEventListener("pointerleave", hideLater); };
+      host.addEventListener("pointerleave", leave);
+      host.addEventListener("pointerdown", touch);
+      host.addEventListener("pointerup", touchEnd);
+      host.addEventListener("pointercancel", touchCancel);
+      detachFigureHover = () => {
+        clearTimeout(figureControlTimer); host.removeEventListener("pointermove", hover); host.removeEventListener("pointerleave", leave);
+        host.removeEventListener("pointerdown", touch); host.removeEventListener("pointerup", touchEnd); host.removeEventListener("pointercancel", touchCancel);
+      };
       host.append(toolbar); plotSettingsToolbar = toolbar;
     }
     plotSettingsToolbar.hidden = !data.clusters?.length;
@@ -19583,7 +19607,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=7ffda6d933ed').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=1e4c77d906f7').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);

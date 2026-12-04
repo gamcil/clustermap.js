@@ -26,3 +26,5 @@
 .cm-tree-controls .cm-tree-actions { display:flex; gap:8px; padding-top:9px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }
 .cm-tree-controls [role=status]:empty { display:none; }
 .cm-tree-controls [role=status] { color:var(--cm-danger,var(--_cm-danger,#a13c46)); margin:6px 0 0; }
+
+.cm-tree-controls .cm-tree-scope { margin:0 0 6px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }

@@ -5,10 +5,10 @@ import { installStyle, textAsset } from "../ui/assets.mjs";
 
 const css = await textAsset(new URL("./overlay.css", import.meta.url));
 const targets = [
-  { key: "scaleBar", label: "Scale bar", section: "scale-bars", prefix: "scaleBar." },
-  { key: "colourBar", label: "Identity scale", section: "scale-bars", prefix: "colourBar." },
-  { key: "legend", label: "Legend", section: "legend" },
-  { key: "tree", label: "Tree", section: "tree" },
+  { key: "scaleBar", label: "Scale bar", section: "scale-bars", prefix: "scaleBar.", description: "These settings apply to the base-pair scale; its styling is also used by the tree scale." },
+  { key: "colourBar", label: "Identity scale", section: "scale-bars", prefix: "colourBar.", description: "These settings apply to the figure’s identity scale." },
+  { key: "legend", label: "Legend", section: "legend", description: "These settings apply to the whole legend." },
+  { key: "tree", label: "Tree", section: "tree", description: "These settings apply to the whole tree." },
 ];
 
 const labelTarget = {
