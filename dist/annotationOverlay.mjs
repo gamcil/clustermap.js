@@ -242,7 +242,7 @@ function createPlotOverlay({ container, chart }) {
     if (active || event.buttons || context.isBusy()) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { hide(); return; }
     const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
-    if (!area) { scheduleHide(); return; }
+    if (!area || context.claimEditHover?.("decoration") === false) { hide(); return; }
     clearTimeout(timer);
     if (current?.key === area.key && !frame.hidden) return;
     current = area; place(area);
@@ -284,6 +284,8 @@ function createPlotOverlay({ container, chart }) {
   const detach = () => { if (surface) { surface.removeEventListener("pointermove", move); surface.removeEventListener("pointerleave", leave); surface.removeEventListener("wheel", gesture); surface.removeEventListener("pointerdown", gesture); } };
   return {
     get isOpen() { return Boolean(active); },
+    get hasHover() { return Boolean(current && !frame.hidden); },
+    clearHover() { hide(); },
     update(next) {
       if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
       context = next; cache = null;
@@ -579,10 +581,14 @@ function createAnnotationOverlay({ container, getData, patch, annotationApi, edi
       minY: bounds.minY - 12 / camera.k, maxY: bounds.maxY + 12 / camera.k });
     const area = [...panelAreas].reverse().find((area) => contains(padded(area.bounds), point));
     hovered = area?.uid || null;
-    if (hovered) { showFrame(hovered); addFrame.hidden = true; }
+    if (hovered) {
+      if (context.claimEditHover?.("annotation") === false) { hideTooltip(); hideFrame(); return; }
+      showFrame(hovered); addFrame.hidden = true;
+    }
     else {
       const slot = addScreenArea();
       if (slot && event.clientX >= slot.left && event.clientX <= slot.right && event.clientY >= slot.top && event.clientY <= slot.bottom) {
+        if (context.claimEditHover?.("annotation") === false) { hideTooltip(); hideFrame(); return; }
         frame.hidden = true; showAddFrame();
       } else hideFrame();
     }
@@ -632,6 +638,8 @@ function createAnnotationOverlay({ container, getData, patch, annotationApi, edi
   window.addEventListener("resize", refresh); window.addEventListener("scroll", refresh, true);
   return {
     get isOpen() { return Boolean(menuState); },
+    get hasHover() { return !frame.hidden || !addFrame.hidden; },
+    clearHover() { if (!menuState) { hideTooltip(); hideFrame(); } },
     refresh,
     update(next) {
       const nextSurfaces = next.surfaces.filter(Boolean);

@@ -177,7 +177,14 @@ export default function clusterMap() {
   let retainedOverlay = null;
   let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
   let figureControlScene = null, figureControlRows = [], figureControlLabels = new Map();
-  let figureControlRegions = {}, figureControlTimer = null, detachFigureHover = () => {};
+  let figureControlRegions = {}, figureControlTimer = null, detachFigureHover = () => {}, hideFigureControls = () => {};
+  const claimEditHover = (owner) => {
+    if (owner === "decoration" && (annotationOverlay?.hasHover || annotationOverlay?.isOpen)) return false;
+    if (owner === "annotation" && plotOverlay?.isOpen) return false;
+    hideFigureControls();
+    if (owner === "annotation") plotOverlay?.clearHover();
+    return true;
+  };
   const clearPlotUiTrigger = () => {
     if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
     plotUiTrigger = null;
@@ -1248,7 +1255,7 @@ export default function clusterMap() {
         surfaces: [useRaster ? canvas.node() : svg.node()],
         getScene: () => runtime.getScene(), getPreview: () => scenePreview,
         getCamera: () => getCamera(chartState),
-        isBusy: () => isDragging(chartState) || Boolean(rasterAnimation),
+        isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover,
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
@@ -1271,7 +1278,7 @@ export default function clusterMap() {
       annotationOverlay?.dispose(); annotationOverlay = null;
     }
     plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation) };
+      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover };
     if (!plotSettingsToolbar) {
       const toolbar = container.node().ownerDocument.createElement("div");
       toolbar.className = "cm-plot-settings-toolbar";
@@ -1289,6 +1296,7 @@ export default function clusterMap() {
         clearTimeout(figureControlTimer); figureControlTimer = null;
         for (const button of toolbar.querySelectorAll("button")) button.toggleAttribute("data-revealed", button.dataset.kind === kind);
       };
+      hideFigureControls = () => reveal(null);
       const hideLater = () => { clearTimeout(figureControlTimer); figureControlTimer = setTimeout(() => reveal(null), 350); };
       let touchStart = null;
       const regionAt = (event) => {
@@ -1303,13 +1311,18 @@ export default function clusterMap() {
           return;
         }
         if (plotOverlay?.isOpen || annotationOverlay?.isOpen || event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
+        const button = event.target.closest?.(".cm-plot-settings-toolbar button");
+        if (button) { plotOverlay?.clearHover(); annotationOverlay?.clearHover(); reveal(button.dataset.kind); return; }
+        if (plotOverlay?.hasHover || annotationOverlay?.hasHover) { reveal(null); return; }
         const kind = regionAt(event);
         if (kind) reveal(kind); else hideLater();
       };
       const touch = (event) => {
         if (event.pointerType !== "touch" || plotOverlay?.isOpen || annotationOverlay?.isOpen) return;
         touchStart = { x: event.clientX, y: event.clientY };
-        reveal(regionAt(event));
+        const kind = regionAt(event);
+        if (kind) { plotOverlay?.clearHover(); annotationOverlay?.clearHover(); }
+        reveal(kind);
       };
       const touchEnd = () => { touchStart = null; };
       const touchCancel = () => { touchStart = null; reveal(null); };
@@ -1320,7 +1333,7 @@ export default function clusterMap() {
       host.addEventListener("pointerup", touchEnd);
       host.addEventListener("pointercancel", touchCancel);
       detachFigureHover = () => {
-        clearTimeout(figureControlTimer); host.removeEventListener("pointermove", hover); host.removeEventListener("pointerleave", leave);
+        clearTimeout(figureControlTimer); hideFigureControls = () => {}; host.removeEventListener("pointermove", hover); host.removeEventListener("pointerleave", leave);
         host.removeEventListener("pointerdown", touch); host.removeEventListener("pointerup", touchEnd); host.removeEventListener("pointercancel", touchCancel);
       };
       host.append(toolbar); plotSettingsToolbar = toolbar;

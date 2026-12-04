@@ -62,6 +62,31 @@ test("the large legend edit button remains reachable while moving across the leg
   await expect(page.getByRole("dialog", { name: "Legend settings" })).toBeVisible();
 });
 
+test("large-tree label edit button is clickable across its entire surface", async ({ page }) => {
+  const bounds = await page.evaluate(async () => {
+    const project = await (await fetch("/fixtures/clinker-project-heatmap.json")).json();
+    chart.data(project.data);
+    chart.config({ ...project.config, plot: { ...project.config.plot, renderer: "canvas", transitionDuration: 0 } });
+    if (project.state) chart.state(project.state);
+    const id = chart.visibleData().clusters[0].uid;
+    const initial = chart.screenBounds({ clusterLabels: [id] }), state = chart.state();
+    state.camera.x += 250 - initial.left; state.camera.y += 200 - initial.top; chart.state(state);
+    return chart.screenBounds({ clusterLabels: [id] });
+  });
+  const button = page.getByRole("button", { name: "Edit cluster labels" });
+  for (const [fx, fy] of [[0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]) {
+    await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+    await expect(button).toHaveCSS("opacity", "1");
+    const box = await button.boundingBox(), point = { x: box.x + box.width * fx, y: box.y + box.height * fy };
+    await page.mouse.move(point.x, point.y, { steps: 12 });
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute("aria-label"), point)).toBe("Edit cluster labels");
+    await page.mouse.click(point.x, point.y);
+    const dialog = page.getByRole("dialog", { name: "Cluster labels settings" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Close plot settings" }).click();
+  }
+});
+
 test("touch reveals region settings without consuming the plot gesture", async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 1600, height: 950 } });
   try {
@@ -760,6 +785,13 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.config({ plot: { renderer } }); chart.clearHistory();
     }, renderer);
     await page.locator(".cm-annotation-frame:not(.cm-annotation-add)").waitFor({ state: "attached" });
+    const labelBounds = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
+    await page.mouse.move((labelBounds.left + labelBounds.right) / 2, (labelBounds.top + labelBounds.bottom) / 2);
+    const labelEdit = page.getByRole("button", { name: "Edit cluster labels" });
+    await expect(labelEdit).toHaveCSS("opacity", "1");
+    await page.mouse.move(boxes[0].x, boxes[0].y);
+    await expect(page.getByRole("button", { name: "Edit annotation panel Panel one" })).toBeVisible();
+    expect(await labelEdit.getAttribute("data-revealed")).toBeNull();
     const beforeCamera = await page.evaluate(() => chart.state().camera);
     await page.mouse.move(boxes[0].x, boxes[0].y);
     await page.keyboard.down("Meta"); await page.mouse.click(boxes[0].x, boxes[0].y); await page.keyboard.up("Meta");
@@ -1166,6 +1198,34 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       stateReplacement: true, reload: { restored: true, undo: false, redo: false },
       dataReplacement: { clusters: 0, loci: 0, undo: false }, detachedPaints: 0, destroyed: true });
     expect(errors).toEqual([]);
+  });
+
+  test(`${renderer}: label and tree edit controls do not overlap`, async ({ page }) => {
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } });
+    }, renderer);
+    const labels = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
+    const labelButton = page.getByRole("button", { name: "Edit cluster labels" });
+    for (const [fx, fy] of [[0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]) {
+      await page.mouse.move((labels.left + labels.right) / 2, (labels.top + labels.bottom) / 2);
+      await expect(labelButton).toHaveCSS("opacity", "1");
+      const box = await labelButton.boundingBox();
+      const target = { x: box.x + box.width * fx, y: box.y + box.height * fy };
+      await page.mouse.move(target.x, target.y, { steps: 10 });
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute("aria-label"), target)).toBe("Edit cluster labels");
+      await page.mouse.click(target.x, target.y);
+      const dialog = page.getByRole("dialog", { name: "Cluster labels settings" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Close plot settings" }).click();
+    }
+    await page.mouse.move((labels.left + labels.right) / 2, (labels.top + labels.bottom) / 2);
+    await expect(labelButton).toHaveCSS("opacity", "1");
+    const tree = await page.evaluate(() => chart.screenBounds({ treeNodes: ["pair"] }));
+    await page.mouse.move((tree.left + tree.right) / 2, (tree.top + tree.bottom) / 2);
+    await expect(page.getByRole("button", { name: "Edit tree", exact: true })).toBeVisible();
+    expect(await labelButton.getAttribute("data-revealed")).toBeNull();
+    await expect(labelButton).toHaveCSS("opacity", "0");
   });
 
   test(`${renderer}: figure controls expose scoped settings without hover boxes`, async ({ page }) => {

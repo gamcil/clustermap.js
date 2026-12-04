@@ -66,7 +66,7 @@ export function createPlotOverlay({ container, chart }) {
     if (active || event.buttons || context.isBusy()) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { hide(); return; }
     const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
-    if (!area) { scheduleHide(); return; }
+    if (!area || context.claimEditHover?.("decoration") === false) { hide(); return; }
     clearTimeout(timer);
     if (current?.key === area.key && !frame.hidden) return;
     current = area; place(area);
@@ -108,6 +108,8 @@ export function createPlotOverlay({ container, chart }) {
   const detach = () => { if (surface) { surface.removeEventListener("pointermove", move); surface.removeEventListener("pointerleave", leave); surface.removeEventListener("wheel", gesture); surface.removeEventListener("pointerdown", gesture); } };
   return {
     get isOpen() { return Boolean(active); },
+    get hasHover() { return Boolean(current && !frame.hidden); },
+    clearHover() { hide(); },
     update(next) {
       if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
       context = next; cache = null;
