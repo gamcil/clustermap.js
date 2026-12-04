@@ -74,6 +74,19 @@ test("figure settings load on keyboard activation and return focus on close", as
   await expect(button).toBeFocused();
 });
 
+test("figure controls track their regions as the camera pans", async ({ page }) => {
+  const label = page.getByRole("button", { name: "Edit cluster labels" });
+  const plot = page.getByRole("button", { name: "Edit plot" });
+  await expect(label).toBeVisible(); await expect(plot).toBeVisible();
+  const before = await label.boundingBox();
+  const labelBefore = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
+  await page.evaluate(() => { const state = chart.state(); state.camera.x += 50; state.camera.y += 30; chart.state(state); });
+  const after = await label.boundingBox();
+  const labelAfter = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
+  expect(labelAfter.left - labelBefore.left).toBeCloseTo(50, 0);
+  expect(after.x - before.x).toBeCloseTo(50, 0);
+});
+
 test("configuration snapshots and listener payloads cannot mutate live settings", async ({ page }) => {
   const result = await page.evaluate(() => {
     const palette = ["red", "blue"];

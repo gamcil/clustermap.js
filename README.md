@@ -111,8 +111,8 @@ Try `?fixture=tree-styling&renderer=canvas`.
 ## Edit figure elements in the plot
 
 Hover over the tree, legend, base-pair scale or identity scale to highlight it
-and reveal **Edit**. The **Labels** and **Plot** buttons at the bottom of the plot open
-figure-wide settings without interfering with plot interactions. Each menu
+and reveal **Edit**. The **Labels** and **Plot** buttons at the top of their respective visible
+regions open figure-wide settings without interfering with plot interactions. Each menu
 contains the corresponding appearance settings;
 changes apply immediately and support undo and redo. These are the same settings
 available in the appearance editor. The tree's node controls and the legend's

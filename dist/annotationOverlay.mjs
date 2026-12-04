@@ -1,6 +1,6 @@
 import { i as installDataEditorStyle, a as installStyle, h as defineAnnotationDataForm, j as createAnnotationPanel, f as defineAnnotationEditor } from './editor/annotation-editor-9c5a7f57.mjs';
 import { i as createActionRunner, g as colourHex, k as createControls, n as classifyControl } from './editor/search-field-9dade32f.mjs';
-import { d as defineAppearancePanel } from './editor/appearance-panel-c1a53011.mjs';
+import { d as defineAppearancePanel } from './editor/appearance-panel-ca4c89f3.mjs';
 
 /** Test world bounds after applying a preview translation. */
 

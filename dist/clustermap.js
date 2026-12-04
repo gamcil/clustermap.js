@@ -11788,7 +11788,7 @@ ${attribute("auto")} { --_cm-ui-scheme:light dark; }
   const lightControlStyles = controlStyles.replaceAll(":where(:host,.cm-ui)", ".cm-ui");
 
   const css$1 = uiAppearanceStyles(":where(.cm-chart,.cm-ui)") + lightControlStyles +
-    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; bottom:8px; left:50%; transform:translateX(-50%); display:flex; gap:2px; padding:2px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:5px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { min-height:26px; padding:3px 9px; border:0; border-radius:3px; background:transparent; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
+    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; pointer-events:auto; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
 
   /** Figure colours are independent of the interface/system theme. */
   function figureConfig(config) {
@@ -18372,6 +18372,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let rasterHitSurface = null;
     let retainedOverlay = null;
     let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
+    let figureControlScene = null, figureControlRows = [];
     const clearPlotUiTrigger = () => {
       if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
       plotUiTrigger = null;
@@ -19329,6 +19330,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         onZoom: (event, viewport) => {
           treeNodeActions?.hide();
           setCamera(chartState, event.transform);
+          positionFigureControls();
           applyCamera(viewport);
           updateFigureSurface();
           const svgNode = viewport.node()?.ownerSVGElement;
@@ -19357,6 +19359,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         onZoom: (event) => {
           treeNodeActions?.hide();
           setCamera(chartState, event.transform);
+          positionFigureControls();
           annotationOverlay?.refresh();
           plotOverlay?.refresh();
           scheduleScenePaint();
@@ -19444,7 +19447,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=71834e7324ea').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=a0bc0741a12f').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19470,7 +19473,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
         for (const [label, kind] of [["Labels", "labels"], ["Plot", "plot"]]) {
           const button = container.node().ownerDocument.createElement("button");
-          button.type = "button"; button.textContent = label; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
+          button.type = "button"; button.textContent = label; button.dataset.kind = kind; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
           button.setAttribute("aria-haspopup", "dialog");
           button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));
           toolbar.append(button);
@@ -19478,6 +19481,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         container.node().append(toolbar); plotSettingsToolbar = toolbar;
       }
       plotSettingsToolbar.hidden = !data.clusters?.length;
+      positionFigureControls();
       if (plotOverlay) plotOverlay.update(plotUiContext);
       else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
         clearPlotUiTrigger();
@@ -19493,9 +19497,59 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       }
     }
 
+    // Anchor the two figure-wide controls to the visible label column and plot,
+    // without turning either region into a hover target.
+    function positionFigureControls() {
+      const scene = runtime.getScene(), surface = chartSurface();
+      if (!plotSettingsToolbar || plotSettingsToolbar.hidden || !scene?.bounds || !surface?.isConnected || !chartState) return;
+      const box = surface.getBoundingClientRect(), host = container.node().getBoundingClientRect(), camera = getCamera(chartState);
+      if (!box.width || !box.height || !camera.k) return;
+      if (figureControlScene !== scene) {
+        figureControlScene = scene;
+        figureControlRows = [...scene.clusters.values()].sort((a, b) => a.y - b.y);
+      }
+      const labels = plotSettingsToolbar.querySelector('[data-kind="labels"]');
+      const plot = plotSettingsToolbar.querySelector('[data-kind="plot"]');
+      const bounds = scene.bounds;
+      const x1 = box.left + camera.x + bounds.minX * camera.k, x2 = box.left + camera.x + bounds.maxX * camera.k;
+      const y1 = box.top + camera.y + bounds.minY * camera.k, y2 = box.top + camera.y + bounds.maxY * camera.k;
+      const position = (button, right, top) => {
+        button.hidden = false;
+        const width = button.offsetWidth, height = button.offsetHeight;
+        let x = Math.max(box.left + 4, Math.min(right - width, box.right - width - 4));
+        let y = Math.max(box.top + 4, Math.min(top - height - 4, box.bottom - height - 4));
+        const root = container.node(), nearby = root.parentElement || root;
+        const obstacles = [root.querySelector("canvas.clusterMapMinimap"), nearby.querySelector(".cm-plot-selection-toolbar")];
+        for (const element of obstacles) {
+          const other = element?.getBoundingClientRect();
+          if (!other?.width || !other.height || x >= other.right || x + width <= other.left || y >= other.bottom || y + height <= other.top) continue;
+          if (other.bottom + height + 4 <= box.bottom) y = other.bottom + 4;
+          else if (other.left - width - 4 >= box.left) x = other.left - width - 4;
+        }
+        button.style.left = `${x - host.left}px`; button.style.top = `${y - host.top}px`;
+      };
+      plot.hidden = x2 < box.left || x1 > box.right || y2 < box.top || y1 > box.bottom;
+      if (!plot.hidden) position(plot, Math.min(x2, box.right - 4), Math.max(y1, box.top));
+      const label = clusterLabelLayout(runtime.renderConfig);
+      const minY = -camera.y / camera.k - label.bottom;
+      const maxY = box.height / camera.k - camera.y / camera.k - label.top;
+      let low = 0, high = figureControlRows.length;
+      while (low < high) { const mid = (low + high) >>> 1; if (figureControlRows[mid].y < minY) low = mid + 1; else high = mid; }
+      let labelBounds = null;
+      for (let i = low; i < figureControlRows.length && figureControlRows[i].y <= maxY; i++) {
+        const row = figureControlRows[i];
+        const anchor = box.left + camera.x + (row.x + row.info.x) * camera.k;
+        if ((row.info.anchor === "end" && anchor < box.left) || (row.info.anchor === "start" && anchor > box.right)) continue;
+        const candidate = my.screenBounds({ clusterLabels: [row.source.uid] });
+        if (candidate && candidate.right >= box.left && candidate.left <= box.right) { labelBounds = candidate; break; }
+      }
+      labels.hidden = !labelBounds;
+      if (labelBounds) position(labels, Math.min(labelBounds.right, box.right - 4), Math.max(labelBounds.top, box.top));
+    }
+
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=71834e7324ea').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=a0bc0741a12f').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);
@@ -19891,6 +19945,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       }
       emitChange({ type: "selection.change", selection: my.selection() });
       emitChange({ type: "loci.select", locusIds: [...selectedLocusIds()] });
+      positionFigureControls();
       return my;
     };
     my.locusSelection = function (ids) {
@@ -19976,6 +20031,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       annotationOverlay?.dispose(); annotationOverlay = null;
       plotUiContext = null; clearPlotUiTrigger(); plotOverlay?.dispose(); plotOverlay = null;
       plotSettingsToolbar?.remove(); plotSettingsToolbar = null;
+      figureControlScene = null; figureControlRows = [];
       stateSnapshots.reset();
       cancelTreePresentationPreview();
       disposeRasterInteraction();

@@ -42,6 +42,7 @@ import { updateSvgAnnotationViewport } from "../annotations/render.mjs";
 import { applyChartOperations } from "../data/operations.mjs";
 import { isTreePresentationOperation, isTreeTopologyOperation, inverseTreeOperation, applyTreeOperation } from "../tree/operations.mjs";
 import { fitCameraForBounds, worldViewport, worldPoint } from "../scene/camera.mjs";
+import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
 import { applyTheme, resolveTheme } from "../ui/theme.mjs";
 import { validateUiAppearance } from "../ui/appearance.mjs";
 import { createHtmlOverlay } from "../ui/overlay.js";
@@ -175,6 +176,7 @@ export default function clusterMap() {
   let rasterHitSurface = null;
   let retainedOverlay = null;
   let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
+  let figureControlScene = null, figureControlRows = [];
   const clearPlotUiTrigger = () => {
     if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
     plotUiTrigger = null;
@@ -1132,6 +1134,7 @@ export default function clusterMap() {
       onZoom: (event, viewport) => {
         treeNodeActions?.hide();
         setCamera(chartState, event.transform);
+        positionFigureControls();
         applyCamera(viewport);
         updateFigureSurface();
         const svgNode = viewport.node()?.ownerSVGElement;
@@ -1160,6 +1163,7 @@ export default function clusterMap() {
       onZoom: (event) => {
         treeNodeActions?.hide();
         setCamera(chartState, event.transform);
+        positionFigureControls();
         annotationOverlay?.refresh();
         plotOverlay?.refresh();
         scheduleScenePaint();
@@ -1273,7 +1277,7 @@ export default function clusterMap() {
       toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
       for (const [label, kind] of [["Labels", "labels"], ["Plot", "plot"]]) {
         const button = container.node().ownerDocument.createElement("button");
-        button.type = "button"; button.textContent = label; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
+        button.type = "button"; button.textContent = label; button.dataset.kind = kind; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
         button.setAttribute("aria-haspopup", "dialog");
         button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));
         toolbar.append(button);
@@ -1281,6 +1285,7 @@ export default function clusterMap() {
       container.node().append(toolbar); plotSettingsToolbar = toolbar;
     }
     plotSettingsToolbar.hidden = !data.clusters?.length;
+    positionFigureControls();
     if (plotOverlay) plotOverlay.update(plotUiContext);
     else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
       clearPlotUiTrigger();
@@ -1294,6 +1299,56 @@ export default function clusterMap() {
       plotUiTrigger = { surface, handler };
       surface.addEventListener("pointermove", handler);
     }
+  }
+
+  // Anchor the two figure-wide controls to the visible label column and plot,
+  // without turning either region into a hover target.
+  function positionFigureControls() {
+    const scene = runtime.getScene(), surface = chartSurface();
+    if (!plotSettingsToolbar || plotSettingsToolbar.hidden || !scene?.bounds || !surface?.isConnected || !chartState) return;
+    const box = surface.getBoundingClientRect(), host = container.node().getBoundingClientRect(), camera = getCamera(chartState);
+    if (!box.width || !box.height || !camera.k) return;
+    if (figureControlScene !== scene) {
+      figureControlScene = scene;
+      figureControlRows = [...scene.clusters.values()].sort((a, b) => a.y - b.y);
+    }
+    const labels = plotSettingsToolbar.querySelector('[data-kind="labels"]');
+    const plot = plotSettingsToolbar.querySelector('[data-kind="plot"]');
+    const bounds = scene.bounds;
+    const x1 = box.left + camera.x + bounds.minX * camera.k, x2 = box.left + camera.x + bounds.maxX * camera.k;
+    const y1 = box.top + camera.y + bounds.minY * camera.k, y2 = box.top + camera.y + bounds.maxY * camera.k;
+    const position = (button, right, top) => {
+      button.hidden = false;
+      const width = button.offsetWidth, height = button.offsetHeight;
+      let x = Math.max(box.left + 4, Math.min(right - width, box.right - width - 4));
+      let y = Math.max(box.top + 4, Math.min(top - height - 4, box.bottom - height - 4));
+      const root = container.node(), nearby = root.parentElement || root;
+      const obstacles = [root.querySelector("canvas.clusterMapMinimap"), nearby.querySelector(".cm-plot-selection-toolbar")];
+      for (const element of obstacles) {
+        const other = element?.getBoundingClientRect();
+        if (!other?.width || !other.height || x >= other.right || x + width <= other.left || y >= other.bottom || y + height <= other.top) continue;
+        if (other.bottom + height + 4 <= box.bottom) y = other.bottom + 4;
+        else if (other.left - width - 4 >= box.left) x = other.left - width - 4;
+      }
+      button.style.left = `${x - host.left}px`; button.style.top = `${y - host.top}px`;
+    };
+    plot.hidden = x2 < box.left || x1 > box.right || y2 < box.top || y1 > box.bottom;
+    if (!plot.hidden) position(plot, Math.min(x2, box.right - 4), Math.max(y1, box.top));
+    const label = clusterLabelLayout(runtime.renderConfig);
+    const minY = -camera.y / camera.k - label.bottom;
+    const maxY = box.height / camera.k - camera.y / camera.k - label.top;
+    let low = 0, high = figureControlRows.length;
+    while (low < high) { const mid = (low + high) >>> 1; if (figureControlRows[mid].y < minY) low = mid + 1; else high = mid; }
+    let labelBounds = null;
+    for (let i = low; i < figureControlRows.length && figureControlRows[i].y <= maxY; i++) {
+      const row = figureControlRows[i];
+      const anchor = box.left + camera.x + (row.x + row.info.x) * camera.k;
+      if ((row.info.anchor === "end" && anchor < box.left) || (row.info.anchor === "start" && anchor > box.right)) continue;
+      const candidate = my.screenBounds({ clusterLabels: [row.source.uid] });
+      if (candidate && candidate.right >= box.left && candidate.left <= box.right) { labelBounds = candidate; break; }
+    }
+    labels.hidden = !labelBounds;
+    if (labelBounds) position(labels, Math.min(labelBounds.right, box.right - 4), Math.max(labelBounds.top, box.top));
   }
 
   function loadPlotUi() {
@@ -1694,6 +1749,7 @@ export default function clusterMap() {
     }
     emitChange({ type: "selection.change", selection: my.selection() });
     emitChange({ type: "loci.select", locusIds: [...selectedLocusIds()] });
+    positionFigureControls();
     return my;
   };
   my.locusSelection = function (ids) {
@@ -1779,6 +1835,7 @@ export default function clusterMap() {
     annotationOverlay?.dispose(); annotationOverlay = null;
     plotUiContext = null; clearPlotUiTrigger(); plotOverlay?.dispose(); plotOverlay = null;
     plotSettingsToolbar?.remove(); plotSettingsToolbar = null;
+    figureControlScene = null; figureControlRows = [];
     stateSnapshots.reset();
     cancelTreePresentationPreview();
     disposeRasterInteraction();
