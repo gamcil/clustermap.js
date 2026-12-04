@@ -19397,6 +19397,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         onZoom: (event, viewport) => {
           setCamera(chartState, event.transform);
           applyCamera(viewport);
+          updateFigureSurface();
           const svgNode = viewport.node()?.ownerSVGElement;
           // Raster mode has no SVG plot group. Camera synchronization still
           // dispatches its zoom callback, including while restoring a project.
@@ -19588,7 +19589,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     function applyCamera(selection) {
       const { x, y, k } = getCamera(chartState);
       selection.attr("transform", `translate(${x}, ${y}) scale(${k})`);
-      updateFigureSurface();
     }
 
     // Host preference: deliberately absent from figure configuration/history.
