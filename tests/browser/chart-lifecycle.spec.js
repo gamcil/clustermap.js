@@ -867,6 +867,7 @@ test("batch flips display intermediate WebGPU fallback frames and commit the fin
 test("completed row alignment keeps retained WebGPU geometry", async ({ page }) => {
   await page.addInitScript(() => {
     window.__vertexWrites = 0;
+    window.__gpuDone = new Promise((resolve) => { window.__finishGpu = resolve; });
     const pass = { setPipeline() {}, setBindGroup() {}, setVertexBuffer() {}, draw() {}, end() {} };
     const device = {
       limits: { maxBufferSize: 100000000, maxStorageBufferBindingSize: 100000000 },
@@ -875,7 +876,7 @@ test("completed row alignment keeps retained WebGPU geometry", async ({ page }) 
       createBindGroup: () => ({}), createTexture: () => ({ createView: () => ({}), destroy() {} }),
       createCommandEncoder: () => ({ beginRenderPass: () => pass, finish: () => ({}) }),
       createBuffer: ({ size, usage }) => ({ size, usage, destroy() {} }),
-      queue: { submit() {}, writeBuffer(buffer) { if (buffer.usage & 32) window.__vertexWrites++; } },
+      queue: { submit() {}, onSubmittedWorkDone: () => window.__gpuDone, writeBuffer(buffer) { if (buffer.usage & 32) window.__vertexWrites++; } },
       addEventListener() {}, removeEventListener() {}, lost: new Promise(() => {}), destroy() {},
     };
     Object.defineProperty(navigator, "gpu", { configurable: true, value: {
@@ -907,6 +908,16 @@ test("completed row alignment keeps retained WebGPU geometry", async ({ page }) 
     await document.fonts.ready;
   });
   await expect.poll(() => page.evaluate(() => window.__alignmentChart.rendererStatus().state)).toBe("active");
+  const ready = await page.evaluate(async () => {
+    let resolved = false;
+    const promise = window.__alignmentChart.whenReady().then(() => { resolved = true; });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const beforeGpuDone = resolved;
+    window.__finishGpu();
+    await promise;
+    return { beforeGpuDone, afterGpuDone: resolved };
+  });
+  expect(ready).toEqual({ beforeGpuDone: false, afterGpuDone: true });
   await page.waitForTimeout(300);
   const point = await page.evaluate(() => {
     window.__vertexWrites = 0;
@@ -920,3 +931,33 @@ test("completed row alignment keeps retained WebGPU geometry", async ({ page }) 
   expect(result.offsets.length, JSON.stringify({ point, result })).toBeGreaterThan(0);
   expect(result.writes).toBe(0);
 });
+
+for (const renderer of ["svg", "canvas", "webgpu"]) {
+  test(`readiness follows initial drawing and replacement with ${renderer}`, async ({ page }) => {
+    if (renderer === "webgpu") await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined }));
+    await page.goto(`http://127.0.0.1:8080/demo/?fixture=burnettii&test=1&renderer=${renderer}`);
+    await page.waitForFunction(() => Boolean(window.__demoChart));
+    const result = await page.evaluate(async () => {
+      const chart = window.__demoChart;
+      await chart.whenReady();
+      const first = chart.rendererStatus();
+      chart.loadProject(chart.exportProject());
+      await chart.whenReady();
+      const data = chart.data();
+      chart.data(data);
+      const replaced = chart.whenReady().then(() => "resolved", error => error.name);
+      chart.data(data);
+      const replacement = await replaced;
+      await chart.whenReady();
+      chart.data(data);
+      const destroyed = chart.whenReady().then(() => "resolved", error => error.name);
+      chart.destroy();
+      const afterDestroy = await chart.whenReady().then(() => "resolved", error => error.message);
+      return { first, replacement, destroyed: await destroyed, afterDestroy };
+    });
+    expect(result.first.state).toBe(renderer === "webgpu" ? "fallback" : "active");
+    expect(result.replacement).toBe("AbortError");
+    expect(result.destroyed).toBe("AbortError");
+    expect(result.afterDestroy).toContain("not mounted");
+  });
+}

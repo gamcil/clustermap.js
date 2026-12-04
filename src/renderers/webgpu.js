@@ -1496,6 +1496,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   });
 
   return {
+    whenWorkDone: () => device.queue.onSubmittedWorkDone(),
     render({ nextScene, preview: nextPreview = null, camera, scales, config, width, height, pixelRatio }) {
       config = figureConfig(config);
       const pixelWidth = Math.max(1, Math.round(width * pixelRatio));

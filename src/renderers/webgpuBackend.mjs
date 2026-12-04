@@ -37,8 +37,12 @@ export function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
     unavailable = true;
     if (failedCanvas) failedCanvas.dataset.webgpu = error ? "error" : "unavailable";
     if (error) console.warn("WebGPU renderer unavailable; falling back to Canvas 2D.", error);
-    fallback();
-    setStatus("fallback", error ? String(error.message || error) : "WebGPU is unavailable.");
+    try {
+      fallback();
+      setStatus("fallback", error ? String(error.message || error) : "WebGPU is unavailable.");
+    } catch (fallbackError) {
+      setStatus("error", String(fallbackError.message || fallbackError));
+    }
   };
   const draw = () => {
     if (!renderer || !latestPaint) return;
@@ -89,6 +93,7 @@ export function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
 
   return {
     status: () => ({ ...status }),
+    whenWorkDone: () => renderer?.whenWorkDone() ?? Promise.resolve(),
     setScene: (scene, { sourceScene, scales, config } = {}) => {
       pendingScene = scene;
       try {

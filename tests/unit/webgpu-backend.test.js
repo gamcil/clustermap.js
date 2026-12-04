@@ -183,3 +183,24 @@ test("accepting a scene patch delegates buffer reuse to the active renderer", as
   assert.equal(draws.at(-1), annotations);
   backend.destroy();
 });
+
+test("WebGPU exposes completion and reports a failed fallback", async (t) => {
+  const { createWebGpuBackend } = await import("../../src/renderers/webgpuBackend.mjs");
+  t.mock.method(console, "warn", () => {});
+  let finish, onError;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const backend = createWebGpuBackend({ paintOverlay() {},
+    paintFallback: () => { throw new Error("Canvas failed"); },
+    createRenderer: async (_canvas, options) => {
+      onError = options.onError;
+      return { render() {}, destroy() {}, whenWorkDone: () => pending };
+    } });
+  backend.paint(paintRequest({ dataset: {} }, {}));
+  await Promise.resolve();
+  assert.equal(backend.status().state, "active");
+  assert.equal(backend.whenWorkDone(), pending);
+  finish();
+  await pending;
+  onError(new Error("GPU failed"));
+  assert.deepEqual(backend.status(), { state: "error", reason: "Canvas failed" });
+});

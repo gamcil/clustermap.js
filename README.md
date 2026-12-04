@@ -412,6 +412,7 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `data(data)` / `data()` | Replace data / read a live, read-only view of normalized data. Replacement clears history. |
 | `tree(tree)` / `tree()` | Replace or remove (`null`) the tree without replacing biological data. Replacement validates tree-linked annotations, adopts the tree leaf order, and clears history; removal retains the current row order. The getter returns a copy. |
 | `visibleData()` | Read a live, read-only view of the filtered data currently included in the plot. |
+| `whenReady()` | Wait for the initial interactive drawing and a browser paint opportunity after mounting or loading data. Rejects if replaced, destroyed, or rendering fails. |
 | `rendererStatus()` | Read requested and active renderer, initialization/fallback state and fallback reason; returns `null` before mounting. WebGPU changes emit a `renderer.change` event. |
 | `remove({clusters, loci})` | Remove cluster/locus IDs and their contents from the plot, preserving source data. Undoable; removing a cluster's last locus also removes that cluster. |
 | `keep({clusters, loci})` | Keep the specified visible clusters and loci and exclude the rest from the plot. With no argument, use the current plot selection. Undoable and preserves source data. |
@@ -687,3 +688,14 @@ Run `npm run bench:rendering` for the default three repetitions, or add
 `-- --fixture larger` for the larger synthetic fixture. The workflow measures
 INP with `web-vitals` and the 95th-percentile animation frame interval during
 continuous gestures. See [benchmark usage and limitations](bench/README.md).
+
+### Waiting for the initial figure
+
+After mounting or calling `loadProject`, `await chart.whenReady()` before revealing the figure.
+The promise waits for the initial drawing and interaction handlers, WebGPU queue completion
+when applicable, and a browser paint opportunity; it also supports Canvas fallback. It does
+not guarantee physical screen presentation or wait for off-screen geometry and optional
+controls. A hidden browser tab may delay the paint opportunity. Replacing the data or
+destroying the chart rejects an outstanding promise with an `AbortError`; call `whenReady()`
+again for the replacement. Rendering errors reject the promise. Initial synchronous work
+still blocks the main thread, so this signal does not by itself make loading faster.

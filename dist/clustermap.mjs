@@ -17616,6 +17616,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   });
 
   return {
+    whenWorkDone: () => device.queue.onSubmittedWorkDone(),
     render({ nextScene, preview: nextPreview = null, camera, scales, config, width, height, pixelRatio }) {
       config = figureConfig(config);
       const pixelWidth = Math.max(1, Math.round(width * pixelRatio));
@@ -17826,8 +17827,12 @@ function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
     unavailable = true;
     if (failedCanvas) failedCanvas.dataset.webgpu = error ? "error" : "unavailable";
     if (error) console.warn("WebGPU renderer unavailable; falling back to Canvas 2D.", error);
-    fallback();
-    setStatus("fallback", error ? String(error.message || error) : "WebGPU is unavailable.");
+    try {
+      fallback();
+      setStatus("fallback", error ? String(error.message || error) : "WebGPU is unavailable.");
+    } catch (fallbackError) {
+      setStatus("error", String(fallbackError.message || fallbackError));
+    }
   };
   const draw = () => {
     if (!renderer || !latestPaint) return;
@@ -17878,6 +17883,7 @@ function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
 
   return {
     status: () => ({ ...status }),
+    whenWorkDone: () => renderer?.whenWorkDone() ?? Promise.resolve(),
     setScene: (scene, { sourceScene, scales, config } = {}) => {
       pendingScene = scene;
       try {
@@ -18436,6 +18442,46 @@ function clusterMap() {
     finally { updatingTreeMenu = previous; }
   }
   const changeListeners = new Set();
+  let readiness = null;
+  function cancelReadiness(message) {
+    if (readiness && !readiness.done) {
+      readiness.done = true;
+      readiness.cancelPaint?.();
+      readiness.reject(new DOMException(message, "AbortError"));
+    }
+    readiness = null;
+  }
+  function startReadiness() {
+    cancelReadiness("Chart data was replaced.");
+    const state = { done: false, revision: 0 };
+    state.promise = new Promise((resolve, reject) => { state.resolve = resolve; state.reject = reject; });
+    // The host may choose not to observe readiness before replacing the chart.
+    state.promise.catch(() => {});
+    readiness = state;
+  }
+  function failReadiness(error) {
+    if (readiness && !readiness.done) { readiness.done = true; readiness.reject(error); }
+  }
+  function scheduleReadiness() {
+    const state = readiness;
+    if (!state || state.done || !container) return;
+    const revision = ++state.revision;
+    state.cancelPaint?.();
+    const status = my.rendererStatus();
+    if (status.state === "error") { failReadiness(new Error(status.reason)); return; }
+    if (status.state !== "active" && status.state !== "fallback") return;
+    const work = status.active === "webgpu" ? webgpuBackend.whenWorkDone() : Promise.resolve();
+    Promise.resolve(work).then(() => {
+      if (readiness !== state || state.done || state.revision !== revision) return;
+      state.cancelPaint = afterPaint(() => {
+        if (readiness === state && !state.done && state.revision === revision) {
+          state.done = true; state.resolve();
+        }
+      });
+    }, (error) => {
+      if (readiness === state && !state.done && state.revision === revision) failReadiness(error);
+    });
+  }
   const stateSnapshots = model.snapshots;
   let pendingInteractionState = null;
   const runtime = createChartRuntime({ idPrefix: `chart-${nextChartInstance++}-`,
@@ -18453,8 +18499,10 @@ function clusterMap() {
   });
   const canvasBackend = createCanvasBackend();
   const webgpuBackend = createWebGpuBackend({ paintFallback: canvasBackend.paint,
-    onStatus: () => { if (container && runtime.config.plot.renderer === "webgpu")
-      emitChange({ type: "renderer.change", renderer: my.rendererStatus() }); } });
+    onStatus: () => { if (container && runtime.config.plot.renderer === "webgpu") {
+      emitChange({ type: "renderer.change", renderer: my.rendererStatus() });
+      scheduleReadiness();
+    } } });
   const rendererLifecycle = createRendererLifecycle({
     svg: { paint: renderSvg, destroy: () => container?.selectAll("svg.clusterMap *").interrupt() },
     canvas: canvasBackend,
@@ -18749,6 +18797,7 @@ function clusterMap() {
   }
 
   function installData({ data, index, state }) {
+    startReadiness();
     cancelSceneWork();
     cancelTreePresentationPreview();
     sceneCommit = null;
@@ -19281,7 +19330,11 @@ function clusterMap() {
     setCursor: (surface, cursor) => select(surface).style("cursor", cursor),
   };
 
-  function redraw({ animate = true, synchronize = true, treeMotion = null, flippedLoci = null } = {}) {
+  function redraw(options) {
+    try { redrawImpl(options); scheduleReadiness(); }
+    catch (error) { failReadiness(error); throw error; }
+  }
+  function redrawImpl({ animate = true, synchronize = true, treeMotion = null, flippedLoci = null } = {}) {
     if (!model.data || !container) return;
     finishLocusFlip();
     const fonts = container.node().ownerDocument.fonts;
@@ -19571,6 +19624,8 @@ function clusterMap() {
     emitHistoryChange();
     return my;
   };
+  /** Wait for the initial interactive drawing and a browser paint opportunity. */
+  my.whenReady = () => readiness?.promise ?? Promise.reject(new Error("Chart is not mounted."));
   my.visibleData = () => dataReadView(plotData, plotIndex, true);
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
@@ -19955,6 +20010,7 @@ function clusterMap() {
     });
   };
   my.destroy = () => {
+    cancelReadiness("Chart was destroyed.");
     figureSurface.clear();
     fontSet?.removeEventListener("loadingdone", fontsChanged);
     fontSet?.removeEventListener("loadingerror", fontsChanged);
