@@ -53,7 +53,8 @@ export function mountPlotSelectionToolbar(chart, container, { editor = null } = 
     const noun = ids.length === 1 ? (clusters ? "cluster" : "locus") : kind;
     root.querySelector("strong").textContent = `${ids.length} ${noun} selected`;
     flip.textContent = clusters ? "Flip each locus" : "Flip"; trim.textContent = clusters ? "Trim each locus" : "Trim";
-    button("edit").hidden = !editor; button("remove").textContent = `Remove selected ${kind}`;
+    button("edit").hidden = !editor; button("remove").setAttribute("aria-label", `Remove selected ${kind}`);
+    moreMenu.hidden = !editor && clusters;
     if (clusterActions !== clusters) {
       if (clusters) lociMenu.prepend(flip, trim, restore);
       else { root.insertBefore(flip, lociMenu); root.insertBefore(trim, lociMenu); moreMenu.prepend(restore); }
@@ -76,7 +77,7 @@ export function mountPlotSelectionToolbar(chart, container, { editor = null } = 
     else if (action === "edit") editor?.editSelection(selection);
     else if (action === "focus") chart.focus({ [selection.kind]: selection.ids });
     else if (action === "keep") chart.keep({ [selection.kind]: selection.ids });
-    else if (action === "remove" && document.defaultView.confirm(`Remove ${selection.ids.length} ${selection.kind} and their contents from the plot? This can be undone.`)) {
+    else if (action === "remove" && document.defaultView.confirm(`Hide ${selection.ids.length} selected ${selection.kind} from the plot? This can be undone.`)) {
       chart.remove({ [selection.kind]: selection.ids });
     }
     for (const menu of root.querySelectorAll("clinker-action-menu[open]")) menu.open = false;

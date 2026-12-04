@@ -37,6 +37,8 @@ export function createRasterInteraction({
     const locusUid = locusForTarget(target);
     if (setHoverLocus(locusUid) || warm) warmLocus(locusUid);
     setCursor(surface, cursorForTarget(target));
+    surface.title = target?.action === "move-cluster" ? "Shift-click to select clusters"
+      : locusUid ? "Shift-click to select loci" : "";
   };
 
   const startGesture = (surface, event, target) => {

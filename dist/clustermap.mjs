@@ -13548,6 +13548,7 @@ function renderSvg({
             if (event.shiftKey || event.ctrlKey || event.metaKey) { event.preventDefault(); event.stopPropagation(); }
           });
 
+        info.append("title").text("Shift-click to select clusters");
         info
           .append("text")
           .attr("class", "clusterText")
@@ -13638,6 +13639,7 @@ function renderSvg({
           .selectAll(".leftHandle, .rightHandle")
           .attr("width", 8)
           .attr("cursor", "pointer");
+        enter.append("title").text("Shift-click to select loci");
         enter
           .on("mousedown.selection", (event) => {
             if (event.shiftKey || event.ctrlKey || event.metaKey) { event.preventDefault(); event.stopPropagation(); }
@@ -14470,6 +14472,8 @@ function createRasterInteraction({
     const locusUid = locusForTarget(target);
     if (setHoverLocus(locusUid) || warm) warmLocus(locusUid);
     setCursor(surface, cursorForTarget(target));
+    surface.title = target?.action === "move-cluster" ? "Shift-click to select clusters"
+      : locusUid ? "Shift-click to select loci" : "";
   };
 
   const startGesture = (surface, event, target) => {

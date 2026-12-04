@@ -1193,10 +1193,10 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await page.evaluate(() => chart.keep());
     expect((await inspect()).clusters.map(([uid]) => uid)).toEqual(["a", "c"]);
     await page.evaluate(() => chart.undo());
-    await plotToolbar(page).getByRole("button", { name: "Keep selected", exact: true }).click();
+    await plotToolbar(page).getByRole("button", { name: "Keep only", exact: true }).click();
     expect((await inspect()).clusters.map(([uid]) => uid)).toEqual(["a", "c"]);
     await page.evaluate(() => chart.locusSelection(["locus-a2"]));
-    await plotToolbar(page).getByRole("button", { name: "Keep selected", exact: true }).click();
+    await plotToolbar(page).getByRole("button", { name: "Keep only", exact: true }).click();
     const subset = await inspect();
     expect(subset).toEqual({ clusters: [["a", ["locus-a2"]]], leaves: ["a"], links: [], source: ["a", "b", "c", "d", "e"] });
     await page.evaluate(() => chart.undo());
@@ -1225,6 +1225,8 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await selectAt(page, renderer, clusterLabel("b"), ["Alt", "Shift"]);
     await expectSelection(page, "clusters", ["c", "d"]);
     await expect(plotToolbar(page)).toContainText("2 clusters selected");
+    await expect(plotToolbar(page)).toContainText("Shift-click to add or remove");
+    await expect(plotToolbar(page).getByRole("button", { name: "Remove selected clusters" })).toBeVisible();
     await expect(plotToolbar(page).locator("summary").filter({ hasText: /^Loci…$/ })).toBeVisible();
     await selectAt(page, renderer, locusTrack("locus-a"));
     await expectSelection(page, "loci", ["locus-a"]);
@@ -1244,7 +1246,6 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
   test(`${renderer}: plot removals retain source data through undo, redo and project reload`, async ({ page }) => {
     await selectionFixture(page, renderer);
     await page.evaluate(() => chart.locusSelection(["locus-a"]));
-    await plotToolbar(page).locator("summary").filter({ hasText: /^More…$/ }).click();
     page.once("dialog", (dialog) => dialog.accept());
     await plotToolbar(page).getByRole("button", { name: "Remove selected loci", exact: true }).click();
     expect(await page.evaluate(() => chart.visibleData().clusters[0].loci.map((locus) => locus.uid))).toEqual(["locus-a2"]);
@@ -1255,7 +1256,6 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await page.evaluate(() => chart.redo());
     expect(await page.evaluate(() => chart.visibleData().clusters[0].loci.length)).toBe(1);
     await page.evaluate(() => { chart.undo(); chart.clusterSelection(["a", "c"]); });
-    await plotToolbar(page).locator("summary").filter({ hasText: /^More…$/ }).click();
     page.once("dialog", (dialog) => dialog.accept());
     await plotToolbar(page).getByRole("button", { name: "Remove selected clusters", exact: true }).click();
     const inspect = () => page.evaluate(() => ({

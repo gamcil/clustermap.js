@@ -90,6 +90,7 @@ export function renderSvg({
             if (event.shiftKey || event.ctrlKey || event.metaKey) { event.preventDefault(); event.stopPropagation(); }
           });
 
+        info.append("title").text("Shift-click to select clusters");
         info
           .append("text")
           .attr("class", "clusterText")
@@ -180,6 +181,7 @@ export function renderSvg({
           .selectAll(".leftHandle, .rightHandle")
           .attr("width", 8)
           .attr("cursor", "pointer");
+        enter.append("title").text("Shift-click to select loci");
         enter
           .on("mousedown.selection", (event) => {
             if (event.shiftKey || event.ctrlKey || event.metaKey) { event.preventDefault(); event.stopPropagation(); }
