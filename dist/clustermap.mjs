@@ -14208,6 +14208,11 @@ function createMinimapProjection({ bounds, width, height, padding = 4 }) {
   };
 }
 
+/** Use track geometry when individual minimap rows are subpixel-sized. */
+function minimapUsesTracksOnly(scene, options, projection, clusterSpacing) {
+  return Boolean(scene?.ensureRows && !options.showLinks && projection && projection.scale * clusterSpacing < 0.5);
+}
+
 /** Return the main viewport rectangle in minimap screen coordinates. */
 function minimapViewport(projection, camera, viewport) {
   if (!projection || !camera || !viewport) return null;
@@ -19171,20 +19176,29 @@ function clusterMap() {
 
   function renderMinimapBase({ canvas, scene, projection }) {
     const options = runtime.config.plot.minimap;
+    // At less than half a pixel per row, tracks give a useful overview
+    // without projecting every offscreen gene into the live scene.
+    const tracksOnly = minimapUsesTracksOnly(scene, options, projection, runtime.config.cluster.spacing);
     renderCanvas({ canvas, scene, tree: plotData.tree, treeTrackAnchor: false,
       camera: { x: projection.x, y: projection.y, k: projection.scale },
       config: runtime.renderConfig, scales: runtime.scales, dimensions: projection, fullScene: true,
       layers: CANVAS_LAYERS.filter((layer) => layer !== "geneLabels" && layer !== "chrome" &&
-        (options.showLinks || layer !== "links" && layer !== "linkLabels")),
+        (!tracksOnly || layer !== "genes") && (options.showLinks || layer !== "links" && layer !== "linkLabels")),
       pixelRatio: globalThis.devicePixelRatio || 1 });
   }
 
   function scheduleMinimapBase(scene) {
-    if (!minimapCanvas || !runtime.config.plot.minimap?.show) return;
-    if (plotData.tree && runtime.config.tree.show) {
-      scene = { ...scene, figureBounds: figureSurface.bounds(container.node(), scene, runtime.renderConfig, plotData.tree) };
+    const options = runtime.config.plot.minimap;
+    if (!minimapCanvas || !options?.show) return;
+    const bounds = plotData.tree && runtime.config.tree.show
+      ? figureSurface.bounds(container.node(), scene, runtime.renderConfig, plotData.tree)
+      : scene.figureBounds || scene.bounds;
+    const projection = createMinimapProjection({ bounds, width: options.width, height: options.height });
+    if (scene.ensureRows && !minimapUsesTracksOnly(scene, options, projection, runtime.config.cluster.spacing)) {
+      scene.ensureRows(scene.clusterOrder);
     }
-    rasterMinimap.scheduleBase({ scene, minimap: minimapCanvas, options: runtime.config.plot.minimap,
+    if (bounds !== scene.figureBounds) scene = { ...scene, figureBounds: bounds };
+    rasterMinimap.scheduleBase({ scene, minimap: minimapCanvas, options,
       renderBase: renderMinimapBase, onPaint: paintMinimap });
   }
 
@@ -19399,7 +19413,8 @@ function clusterMap() {
     applyCamera(svg.select("g.clusterMapViewport"));
 
     const presentationOnly = Boolean(committedScene?.changes.presentationOnly);
-    const canUseVisibleRows = useWebGpu && !showMinimap && !runtime.config.gene.label.show && !runtime.config.link.label.show;
+    const canUseVisibleRows = useWebGpu && (!showMinimap || !minimapOptions.showLinks) &&
+      !runtime.config.gene.label.show && !runtime.config.link.label.show;
     if (!canUseVisibleRows && previousScene?.ensureRows) previousScene.ensureRows(previousScene.clusterOrder);
     let scene;
     if (canUseVisibleRows && (!hasInitialView || needsInitialScene ||
