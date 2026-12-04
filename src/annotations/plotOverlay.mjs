@@ -39,15 +39,13 @@ export function createPlotOverlay({ container, chart }) {
     const areas = targets.map((target) => ({ ...target, rect: chart.screenBounds({ [target.key]: true }) })).filter(({ rect }) => rect);
     cache = { key, areas }; return areas;
   };
-  const place = (area, x, y) => {
+  const place = (area) => {
     const bounds = surface.getBoundingClientRect(), rect = area.rect;
-    const left = Math.max(bounds.left + 2, rect.left - 8, 0), top = Math.max(bounds.top + 2, rect.top - 8, 0);
+    const left = Math.max(bounds.left + 2, rect.left - 8, 0), top = Math.max(bounds.top + 30, rect.top - 8, 30);
     const right = Math.min(bounds.right - 2, rect.right + 8, win.innerWidth), bottom = Math.min(bounds.bottom - 2, rect.bottom + 8, win.innerHeight);
     if (right <= left || bottom <= top) { frame.hidden = true; return; }
     frame.hidden = false;
     Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
-    edit.style.left = `${Math.max(0, Math.min(x - left + 10, right - left - 48))}px`;
-    edit.style.top = `${Math.max(0, Math.min(y - top - 30, bottom - top - 26))}px`;
     edit.setAttribute("aria-label", `Edit ${area.label.toLowerCase()}`);
   };
   const move = (event) => {
@@ -56,7 +54,7 @@ export function createPlotOverlay({ container, chart }) {
     if (!area) { scheduleHide(); return; }
     clearTimeout(timer);
     if (current?.key === area.key && !frame.hidden) return;
-    current = area; place(area, event.clientX, event.clientY);
+    current = area; place(area);
   };
   const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
   edit.onclick = () => {

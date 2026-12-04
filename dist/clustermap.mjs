@@ -19438,7 +19438,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=5c18e9f7a741').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=8c392cbc1380').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19465,7 +19465,7 @@ function clusterMap() {
       const handler = (event) => {
         clearPlotUiTrigger();
         const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons };
-        plotUiLoad = import('./annotationOverlay.mjs?v=5c18e9f7a741').then(({ createPlotOverlay }) => {
+        plotUiLoad = import('./annotationOverlay.mjs?v=8c392cbc1380').then(({ createPlotOverlay }) => {
           if (!plotUiContext || !container) return;
           plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
           plotOverlay.update(plotUiContext);

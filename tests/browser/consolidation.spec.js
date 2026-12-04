@@ -52,6 +52,9 @@ test("the large legend edit button remains reachable while moving across the leg
   const edit = page.getByRole("button", { name: "Edit legend", exact: true });
   await expect(edit).toBeVisible();
   const start = await edit.boundingBox();
+  const frame = await page.locator(".cm-plot-edit-frame").boundingBox();
+  expect(Math.abs(start.x + start.width - frame.x - frame.width)).toBeLessThanOrEqual(2);
+  expect(start.y + start.height).toBeLessThanOrEqual(frame.y + 2);
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2, { steps: 20 });
   const end = await edit.boundingBox();
   expect(end.x).toBeCloseTo(start.x, 1); expect(end.y).toBeCloseTo(start.y, 1);

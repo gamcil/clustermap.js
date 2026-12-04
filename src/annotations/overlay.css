@@ -2,8 +2,8 @@
 .cm-annotation-selected { z-index:3; }
 .cm-annotation-ui[hidden] { display:none!important; }
 .cm-annotation-frame, .cm-annotation-selected, .cm-plot-edit-frame { pointer-events:none; border:1px solid var(--cm-accent,var(--_cm-accent)); border-radius:4px; background:rgba(22,119,255,.025); }
-.cm-annotation-frame button { position:absolute; right:0; top:-28px; pointer-events:auto; }
-.cm-annotation-frame:not(.cm-annotation-add)::before { content:""; position:absolute; top:-28px; right:0; width:48px; height:28px; pointer-events:auto; }
+:is(.cm-annotation-frame,.cm-plot-edit-frame) button { position:absolute; right:0; top:-28px; pointer-events:auto; }
+:is(.cm-annotation-frame:not(.cm-annotation-add),.cm-plot-edit-frame)::before { content:""; position:absolute; top:-28px; right:0; width:48px; height:28px; pointer-events:auto; }
 .cm-annotation-add { border-style:dashed; background:transparent; }
 .cm-annotation-add button { top:50%; right:50%; transform:translate(50%,-50%); font-size:22px; width:32px; height:32px; }
 .cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }
@@ -37,6 +37,4 @@
 .cm-annotation-selection { margin-bottom:8px; }
 .cm-annotation-selection > label { margin-left:6px; }
 .cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }
-.cm-plot-edit-frame button { position:absolute; top:0; right:auto; pointer-events:auto; }
-.cm-plot-edit-frame::before { display:none; }
 .cm-plot-edit-menu clinker-appearance-panel { display:block; }
