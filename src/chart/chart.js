@@ -780,10 +780,13 @@ export default function clusterMap() {
       redraw({ treeMotion });
       commitInteractionState();
     },
+    treeNodeHint: (uid) => model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed
+      ? "Click to expand rows; right-click for tree options"
+      : "Click to collapse rows; right-click for tree options",
     activateTreeNode: (uid) => {
-      if (model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed) {
-        my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid], changes: { rowsCollapsed: null } }]);
-      } else rendererInteractions.rotateTreeNode(uid);
+      const collapsed = model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed;
+      my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
+        changes: { rowsCollapsed: collapsed ? null : true } }]);
     },
     toggleLocusSelection: (locus, options) => selectPlotRecord("loci", locus.uid, options),
     toggleClusterSelection: (uid, options) => selectPlotRecord("clusters", uid, options),

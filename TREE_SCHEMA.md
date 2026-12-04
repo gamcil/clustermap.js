@@ -137,7 +137,8 @@ Rotating a node reverses its child array. A more general sibling reorder accepts
 only a permutation of that node's existing children. These operations preserve
 node IDs, cluster associations, topology, branch lengths and support values.
 
-Clicking an internal node reverses its children. Locus selection remains
+Clicking an internal node collapses or expands its rows. Use “Rotate branches”
+in its context menu to reverse its children. Locus selection remains
 unrestricted for batch actions such as editing, flipping and trimming.
 
 Vertical dragging permits only orders in which every clade remains contiguous.
@@ -417,8 +418,8 @@ cancels it. Project snapshots omit the preview. The appearance slider uses this
 API to produce one undo step per completed gesture. Configuration changes,
 undo/redo, data replacement and destruction also cancel previews.
 
-`chart.rotateTreeNode(uid)` performs the same undoable rotation as clicking a
-node. The Appearance panel exposes colouring controls for compatible trees and
+`chart.rotateTreeNode(uid)` performs the same undoable rotation as “Rotate branches”
+in the node menu. The Appearance panel exposes colouring controls for compatible trees and
 resetting all manual styles. Right-click an internal node to edit its subtree,
 incoming branch and label. Blank thickness inherits; reset arrows clear the
 corresponding overrides. The menu's Reset clears this node's styles and label,

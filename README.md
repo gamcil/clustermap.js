@@ -98,11 +98,11 @@ include the border; scale changes the symbol without changing text size.
 ## Phylogenetic trees
 
 Optional `data.tree` supplies a display root and nodes whose leaves reference
-cluster IDs. Click an internal node to reverse its children, or drag clusters
-within tree-compatible orders. Ordering, branch styles and node annotations
-support undo/redo and project export. Right-click a tree node and select
-“Collapse rows” to show one representative and its number of regions; click
-the resulting triangle to expand it. The underlying data remains intact.
+cluster IDs. Click an internal node to collapse or expand its rows; a collapsed
+branch shows one representative and its number of regions. Right-click a node
+for options including “Rotate branches”, or drag clusters within tree-compatible
+orders. Ordering, branch styles and node annotations support undo/redo and project
+export. The underlying data remains intact.
 Newick parsing and leaf matching belong to the host application.
 
 See [TREE_SCHEMA.md](TREE_SCHEMA.md) for fields, validation and styling.

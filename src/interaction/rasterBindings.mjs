@@ -24,7 +24,8 @@ export function createRasterInteractionBindings({
     },
     actions: {
       geneClick: (event, geneUid) => interactions.onGeneClick?.(event, getGene(geneUid)),
-      rotateTreeNode: (nodeUid) => (interactions.activateTreeNode || interactions.rotateTreeNode)?.(nodeUid),
+      activateTreeNode: (nodeUid) => interactions.activateTreeNode?.(nodeUid),
+      treeNodeHint: (nodeUid) => interactions.treeNodeHint?.(nodeUid),
       treeMenu: interactions.showTreeMenu,
       clusterTreeMenu: interactions.showClusterTreeMenu,
       legendColour: interactions.legendColour,

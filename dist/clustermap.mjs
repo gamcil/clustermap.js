@@ -13354,14 +13354,19 @@ function renderSvgTree(plot, tree, scene, config, interactions, transition, anim
     .attr("class", "tree-leaf-guide")
     .attr("stroke", layout.guide.colour).attr("stroke-width", layout.guide.width)
     .attr("stroke-dasharray", layout.guide.dash.join(" ")).attr("pointer-events", "none");
-  const interactive = (selection) => selection.attr("cursor", "pointer")
-    .attr("tabindex", 0).attr("role", "button").attr("aria-label", (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "rotate children"} or open context menu`)
+  const interactive = (selection) => {
+    const hint = (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "collapse rows"}; open context menu for tree options`;
+    selection.selectAll("title").data((node) => [node]).join("title").text(hint);
+    return selection.attr("cursor", "pointer")
+    .attr("tabindex", 0).attr("role", "button").attr("aria-label", hint)
+    .attr("aria-expanded", (node) => String(!node.rowCollapsed))
     .on("contextmenu", (event, node) => interactions.showTreeMenu?.(event, node.uid))
     .on("keydown", (event, node) => {
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) interactions.showTreeMenu?.(event, node.uid);
-      else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); (interactions.activateTreeNode || interactions.rotateTreeNode)?.(node.uid); }
+      else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); interactions.activateTreeNode?.(node.uid); }
     })
-    .on("click", (event, node) => { event.stopPropagation(); (interactions.activateTreeNode || interactions.rotateTreeNode)?.(node.uid); });
+    .on("click", (event, node) => { event.stopPropagation(); interactions.activateTreeNode?.(node.uid); });
+  };
   const triangles = interactive(group.selectAll("polygon.tree-subtree").data(layout.triangles, (mark) => mark.uid).join("polygon")
     .attr("class", "tree-subtree").attr("fill", (mark) => mark.style.colour).attr("fill-opacity", 0.12)
     .attr("stroke", (mark) => mark.style.colour).attr("stroke-width", (mark) => mark.style.width).attr("stroke-linejoin", "round"));
@@ -14399,6 +14404,7 @@ function createRasterInteraction({
     const locusUid = locusForTarget(target);
     if (setHoverLocus(locusUid) || warm) warmLocus(locusUid);
     setCursor(surface, cursorForTarget(target));
+    surface.title = target?.action === "tree-node" ? actions.treeNodeHint?.(target.nodeUid) || "" : "";
   };
 
   const startGesture = (surface, event, target) => {
@@ -14471,7 +14477,7 @@ function createRasterInteraction({
     } else if (finished.action === "gene") {
       actions.geneClick(event, finished.geneUid);
     } else if (finished.action === "tree-node") {
-      actions.rotateTreeNode?.(finished.nodeUid);
+      actions.activateTreeNode?.(finished.nodeUid);
     }
     if (finished.moved) endMotion();
     updateAffordance(surface, targetForEvent(surface, event));
@@ -17914,7 +17920,8 @@ function createRasterInteractionBindings({
     },
     actions: {
       geneClick: (event, geneUid) => interactions.onGeneClick?.(event, getGene(geneUid)),
-      rotateTreeNode: (nodeUid) => (interactions.activateTreeNode || interactions.rotateTreeNode)?.(nodeUid),
+      activateTreeNode: (nodeUid) => interactions.activateTreeNode?.(nodeUid),
+      treeNodeHint: (nodeUid) => interactions.treeNodeHint?.(nodeUid),
       treeMenu: interactions.showTreeMenu,
       clusterTreeMenu: interactions.showClusterTreeMenu,
       legendColour: interactions.legendColour,
@@ -18907,10 +18914,13 @@ function clusterMap() {
       redraw({ treeMotion });
       commitInteractionState();
     },
+    treeNodeHint: (uid) => model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed
+      ? "Click to expand rows; right-click for tree options"
+      : "Click to collapse rows; right-click for tree options",
     activateTreeNode: (uid) => {
-      if (model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed) {
-        my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid], changes: { rowsCollapsed: null } }]);
-      } else rendererInteractions.rotateTreeNode(uid);
+      const collapsed = model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed;
+      my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
+        changes: { rowsCollapsed: collapsed ? null : true } }]);
     },
     toggleLocusSelection: (locus, options) => selectPlotRecord("loci", locus.uid, options),
     toggleClusterSelection: (uid, options) => selectPlotRecord("clusters", uid, options),

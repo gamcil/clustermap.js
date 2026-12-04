@@ -29,7 +29,9 @@ test("tree edits, history, projects, and static export through the public chart 
     chart.on("change", (change) => testChanges.push(change.type));
     return chart.exportProject();
   });
-  await page.locator("#plot circle.tree-node").first().dispatchEvent("click");
+  await page.locator("#plot circle.tree-node").first().click({ button: "right" });
+  await page.getByRole("button", { name: "Rotate branches" }).click();
+  await page.keyboard.press("Escape");
   const rotated = await page.evaluate(() => testChart.exportProject());
   const node = (project, uid) => project.data.tree.nodes.find((entry) => entry.uid === uid);
   assert.deepEqual(node(rotated, "root").children, [...node(original, "root").children].reverse());

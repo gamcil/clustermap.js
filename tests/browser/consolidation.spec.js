@@ -1090,6 +1090,30 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
+  test(`${renderer}: node clicks toggle rows without rotating the tree`, async ({ page }) => {
+    const point = await page.locator("circle.tree-node").nth(1).boundingBox();
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } }); chart.clearHistory();
+    }, renderer);
+    const node = { x: point.x + point.width / 2, y: point.y + point.height / 2 };
+    const tree = () => page.evaluate(() => chart.tree());
+    const before = await tree();
+    const pair = (tree) => tree.nodes.find(({ uid }) => uid === "pair").children;
+    await page.mouse.click(node.x, node.y);
+    expect((await tree()).presentation.subtrees.pair.rowsCollapsed).toBe(true);
+    const target = await page.evaluate(() => {
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      const points = svg.querySelector("polygon.tree-subtree").getAttribute("points").split(/[ ,]+/).map(Number);
+      const camera = chart.state().camera;
+      return { x: camera.x + (points[0] * 0.4 + points[2] * 0.6) * camera.k,
+        y: camera.y + (points[1] * 0.4 + (points[3] + points[5]) * 0.3) * camera.k };
+    });
+    await page.mouse.click(target.x, target.y);
+    expect((await tree()).presentation?.subtrees?.pair?.rowsCollapsed).toBeUndefined();
+    expect(pair(await tree())).toEqual(pair(before));
+  });
+
   test(`${renderer}: tree menu collapses and expands rows`, async ({ page }) => {
     const point = await page.locator("circle.tree-node").nth(1).boundingBox();
     await page.evaluate((renderer) => {

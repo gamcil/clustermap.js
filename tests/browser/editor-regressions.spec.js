@@ -685,7 +685,7 @@ for (const renderer of ["svg", "canvas"]) {
         label: { text: "Publication clade", colour: "#7a3f9a", fontSize: 12, fontWeight: 700 },
       } },
     ]));
-    await page.getByRole("button", { name: "Tree node x: rotate children or open context menu", exact: true }).click();
+    await page.evaluate(() => chart.rotateTreeNode("x"));
     expect(await page.evaluate(() => chart.state().clusterOrder)).toEqual(["b", "a", "c", "d", "e"]);
     await page.evaluate((renderer) => chart.config({ plot: { renderer } }).uiAppearance("dark"), renderer);
 
