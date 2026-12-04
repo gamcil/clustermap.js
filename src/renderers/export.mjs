@@ -14,10 +14,6 @@ export function exportChartSvg({
   documentRef = document,
 }) {
   if (!scene) throw new Error("Cannot export an SVG before the chart has rendered.");
-  if (scene.ensureRows) {
-    scene = { ...scene, initialVisibleClusters: new Set(scene.initialVisibleClusters) };
-    scene.ensureRows(scene.clusterOrder);
-  }
   config = figureConfig(config);
   const namespace = "http://www.w3.org/2000/svg";
   const svgNode = documentRef.createElementNS(namespace, "svg");

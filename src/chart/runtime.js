@@ -268,7 +268,7 @@ function clusterOrderForData(data) {
   return getClusterOrder(chartState).filter((uid) => ids.has(uid));
 }
 
-function updateScene(data, { sourceScene = null, changes = {}, synchronize = true, sourceData = data, initialVisibleClusters = null } = {}) {
+function updateScene(data, { sourceScene = null, changes = {}, synchronize = true, sourceData = data } = {}) {
   const modeChanged = geneScaleMode !== config.plot.scaleGenes;
   if (modeChanged) {
     sourceScene = null;
@@ -311,8 +311,7 @@ function updateScene(data, { sourceScene = null, changes = {}, synchronize = tru
     chrome: sceneChromeOptions(data),
   };
   if (!sourceScene) {
-    if (typeof initialVisibleClusters === "function") initialVisibleClusters = initialVisibleClusters(options);
-    currentScene = buildScene(data, initialVisibleClusters ? { ...options, initialVisibleClusters } : options);
+    currentScene = buildScene(data, options);
   } else {
     const loci = new Set(changes.loci || []);
     const clusters = new Set(changes.clusters || []);

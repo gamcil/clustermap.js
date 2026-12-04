@@ -8443,11 +8443,11 @@
     return figureBounds;
   }
 
-  function buildChrome(bounds, genes, chrome, knownVisibleGroups = null) {
+  function buildChrome(bounds, genes, chrome) {
     if (!bounds || !chrome) return null;
 
-    const visibleGroupIds = knownVisibleGroups || new Set();
-    if (!knownVisibleGroups) for (const gene of genes.values()) {
+    const visibleGroupIds = new Set();
+    for (const gene of genes.values()) {
       if (!gene.visible) continue;
       const groupUid = chrome.legend.groupForGene(gene.source.uid);
       if (groupUid !== null) visibleGroupIds.add(groupUid);
@@ -8684,9 +8684,8 @@
     }
   }
 
-  function* adjacentLinkSources(clusterOrder, linksByClusterPair, linkById, selected = null) {
+  function* adjacentLinkSources(clusterOrder, linksByClusterPair, linkById) {
     for (let i = 1; i < clusterOrder.length; i++) {
-      if (selected && (!selected.has(clusterOrder[i-1]) || !selected.has(clusterOrder[i]))) continue;
       yield* linkSourcesForPair(clusterOrder[i - 1], clusterOrder[i], linksByClusterPair, linkById);
     }
   }
@@ -8825,7 +8824,6 @@
       annotationsEnabled = false,
       tree = null,
       theme = null,
-      initialVisibleClusters = null,
     }
   ) {
     const clusters = new Map();
@@ -8841,7 +8839,7 @@
       geneMidpoint, clusterSpacing, clusterOffset, clusterPosition };
     for (const cluster of data.clusters) {
       const clusterLayout = createClusterLayout(cluster, rowOptions, loci);
-      if (!initialVisibleClusters || initialVisibleClusters.has(cluster.uid)) populateClusterGenes(clusterLayout, rowOptions, genes);
+      populateClusterGenes(clusterLayout, rowOptions, genes);
       clusters.set(cluster.uid, clusterLayout);
     }
 
@@ -8861,7 +8859,7 @@
 
     const lazyLinks = Boolean(clusterOrder && linkIndexes?.linksByClusterPair && linkIndexes?.linkById?.order);
     const sources = lazyLinks
-      ? adjacentLinkSources(clusterOrder, linksByClusterPair, linkIndexes.linkById, initialVisibleClusters) : data.links.entries();
+      ? adjacentLinkSources(clusterOrder, linksByClusterPair, linkIndexes.linkById) : data.links.entries();
     for (const [order, source] of sources) {
       const linkLayout = createLinkLayout(source, order, {
         genes, loci, areClustersAdjacent, scaleX, scaleGenes, link, linkVisible,
@@ -8891,22 +8889,8 @@
     }
     const links = lazyLinks ? new LazyLinkRecords(linkIndexes.linkById, geometryLinks, linkVisible) : geometryLinks;
 
-    const geneOrder = new Map(); let geneRank = 0;
-    if (initialVisibleClusters) for (const cluster of data.clusters) for(const locus of cluster.loci) for(const gene of locus.genes) geneOrder.set(gene.uid,geneRank++);
     const hitRegions = buildHitRegions(loci, genes);
-    let knownVisibleGroups = null;
-    if (initialVisibleClusters && chrome) {
-      knownVisibleGroups = new Set();
-      for (const cluster of data.clusters) for (const locus of cluster.loci) {
-        const state = getLocusState(locus);
-        for (const gene of locus.genes) {
-          const display = getGeneState(gene);
-          if (display.start < state.start || display.end > state.end + 1) continue;
-          const uid = chrome.legend.groupForGene(gene.uid); if (uid !== null) knownVisibleGroups.add(uid);
-        }
-      }
-    }
-    const chromeLayout = buildChrome(bounds, genes, chrome, knownVisibleGroups);
+    const chromeLayout = buildChrome(bounds, genes, chrome);
     const annotations = projectSceneAnnotations(data.annotationPanels, clusters, bounds, chromeLayout,
       { annotationsEnabled, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
     const scene = {
@@ -8921,7 +8905,7 @@
       bounds,
       ...annotations,
       index: {
-        genes: createSpatialIndex([...genes].map(([uid, gene]) => [uid, gene.bounds, geneOrder.get(uid)]), { sparseOrder: Boolean(initialVisibleClusters) }),
+        genes: createSpatialIndex([...genes].map(([uid, gene]) => [uid, gene.bounds])),
         loci: createSpatialIndex([...loci].map(([uid, locus]) => [uid, locus.bounds])),
         links: createSpatialIndex((function* () {
           for (const [uid, link] of geometryLinks) yield [uid, link.bounds, link.order];
@@ -8936,78 +8920,7 @@
       hitRegions,
       chrome: chromeLayout,
     };
-    if (initialVisibleClusters && lazyLinks) {
-      scene.initialVisibleClusters = new Set(initialVisibleClusters);
-      scene.geometryRevision = 0; scene.geometryDeltas = []; scene.geneOrder = geneOrder;
-      scene.rowProjection = { ...rowOptions, areClustersAdjacent, scaleGenes, link, linkVisible, linkIndexes };
-      scene.ensureRows = ensureSceneRows;
-    }
     return scene;
-  }
-
-  function ensureSceneRows(ids) {
-    const scene = this;
-    const options = scene.rowProjection;
-    const order = scene.clusterOrder;
-    const added = [...ids].filter((id) => !scene.initialVisibleClusters.has(id) && scene.clusters.has(id));
-    if (!added.length) return 0;
-    const rank = new Map(order.map((uid, index) => [uid, index]));
-
-    // Copy touched row records so previously published scenes retain their geometry.
-    scene.clusters = new Map(scene.clusters);
-    scene.loci = new Map(scene.loci);
-    scene.genes = new Map(scene.genes);
-    scene.hitRegions = { ...scene.hitRegions, genes: new Map(scene.hitRegions.genes) };
-    scene.index = { ...scene.index };
-    scene.initialVisibleClusters = new Set(scene.initialVisibleClusters);
-    const newGenes = [], newLinks = new Map();
-    for (const id of added) {
-      const previous = scene.clusters.get(id);
-      const row = { ...previous, loci: [] };
-      scene.clusters.set(id, row);
-      for (const oldLocus of previous.loci) {
-        const locus = { ...oldLocus, genes: [] };
-        scene.loci.set(locus.source.uid, locus);
-        row.loci.push(locus);
-        for (const source of locus.source.genes) {
-          const existing = scene.genes.get(source.uid);
-          const gene = existing ? { ...existing, locus } : createGeneLayout(source, locus, options);
-          locus.genes.push(gene);
-          scene.genes.set(source.uid, gene);
-          newGenes.push(gene);
-        }
-      }
-      scene.initialVisibleClusters.add(id);
-    }
-    const pairs = new Set();
-    for (const id of added) {
-      const index = rank.get(id);
-      if (index > 0) pairs.add(index);
-      if (index + 1 < order.length) pairs.add(index + 1);
-    }
-    for (const index of pairs) {
-      const left = order[index - 1], right = order[index];
-      if (!scene.initialVisibleClusters.has(left) || !scene.initialVisibleClusters.has(right)) continue;
-      for (const [linkOrder, source] of linkSourcesForPair(left, right, scene.linksByClusterPair, options.linkIndexes.linkById)) {
-        newLinks.set(source.uid, createLinkLayout(source, linkOrder, { ...options, genes: scene.genes, loci: scene.loci }));
-      }
-    }
-    scene.links = patchLinkRecords(scene.links, newLinks);
-    scene.index.genes = patchSpatialIndex(scene.index.genes, newGenes.map((gene) =>
-      [gene.source.uid, gene.bounds, scene.geneOrder.get(gene.source.uid)]));
-    scene.index.links = patchSpatialIndex(scene.index.links, [...newLinks.values()].map((link) =>
-      [link.source.uid, link.bounds, link.order]));
-    for (const gene of newGenes) {
-      const hit = createGeneHitRegion(gene);
-      if (hit) scene.hitRegions.genes.set(gene.source.uid, hit);
-    }
-    scene.geometryRevision++;
-    scene.geometryDeltas = [...scene.geometryDeltas, {
-      revision: scene.geometryRevision,
-      genes: newGenes.map((gene) => gene.source.uid),
-      links: [...newLinks.keys()],
-    }].slice(-32);
-    return added.length;
   }
 
   function translateBounds(bounds, x, y = 0) {
@@ -9172,11 +9085,7 @@
         trimIndicators: previous.rawTrimIndicators || previous.trimIndicators,
       } : createLocusLayout(previous.source, cluster, { ...options, geneMidpoint });
       locus.rawTrimIndicators = locus.trimIndicators;
-      // An unmaterialized row retains its updated locus state, but does not
-      // acquire gene geometry until it is needed in the viewport.
-      const sources = scene.initialVisibleClusters && !scene.initialVisibleClusters.has(cluster.source.uid)
-        ? [] : locus.source.genes;
-      for (const source of sources) {
+      for (const source of locus.source.genes) {
         const previousGene = scene.genes.get(source.uid);
         const gene = translated && previousGene ? {
           ...previousGene, locus,
@@ -9246,8 +9155,7 @@
           const position = positions.get(uid);
           if (position === undefined) continue;
           for (const neighbour of [order[position - 1], order[position + 1]]) {
-            if (neighbour !== undefined && (!scene.initialVisibleClusters ||
-                scene.initialVisibleClusters.has(uid) && scene.initialVisibleClusters.has(neighbour))) {
+            if (neighbour !== undefined) {
               pairs.add(clusterPairKey(uid, neighbour));
             }
           }
@@ -9305,11 +9213,10 @@
       { ...options, rowOffset: geneMidpoint }, scene);
     return {
       ...scene, clusters, loci, genes, links, bounds, chrome, hitRegions, ...annotations,
-      ...(scene.rowProjection ? { initialVisibleClusters: new Set(scene.initialVisibleClusters), rowProjection: { ...scene.rowProjection, ...options } } : {}),
       clusterOrder: nextOrder ? [...nextOrder] : scene.clusterOrder,
       changes: { loci: changedLoci, genes: changedGenes, links: new Set(sources.keys()), clusters: requestedClusters },
       index: {
-        genes: updateSpatialIndex(scene.index.genes, [...changedGenes].map(uid=>[uid,genes.get(uid)?.bounds,scene.geneOrder?.get(uid)]), () => [...genes].map(([uid,gene])=>[uid,gene.bounds,scene.geneOrder?.get(uid)])),
+        genes: updateSpatialIndex(scene.index.genes, [...changedGenes].map(uid=>[uid,genes.get(uid)?.bounds]), () => [...genes].map(([uid,gene])=>[uid,gene.bounds])),
         loci: updateSpatialIndex(scene.index.loci, entries(loci, changedLoci), () => entries(loci, loci.keys())),
         links: updateSpatialIndex(scene.index.links, changedLinkBounds,
           function* () {
@@ -14819,10 +14726,6 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     documentRef = document,
   }) {
     if (!scene) throw new Error("Cannot export an SVG before the chart has rendered.");
-    if (scene.ensureRows) {
-      scene = { ...scene, initialVisibleClusters: new Set(scene.initialVisibleClusters) };
-      scene.ensureRows(scene.clusterOrder);
-    }
     config = figureConfig(config);
     const namespace = "http://www.w3.org/2000/svg";
     const svgNode = documentRef.createElementNS(namespace, "svg");
@@ -15739,7 +15642,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return getClusterOrder(chartState).filter((uid) => ids.has(uid));
   }
 
-  function updateScene(data, { sourceScene = null, changes = {}, synchronize = true, sourceData = data, initialVisibleClusters = null } = {}) {
+  function updateScene(data, { sourceScene = null, changes = {}, synchronize = true, sourceData = data } = {}) {
     const modeChanged = geneScaleMode !== config.plot.scaleGenes;
     if (modeChanged) {
       sourceScene = null;
@@ -15782,8 +15685,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       chrome: sceneChromeOptions(data),
     };
     if (!sourceScene) {
-      if (typeof initialVisibleClusters === "function") initialVisibleClusters = initialVisibleClusters(options);
-      currentScene = buildScene(data, initialVisibleClusters ? { ...options, initialVisibleClusters } : options);
+      currentScene = buildScene(data, options);
     } else {
       const loci = new Set(changes.loci || []);
       const clusters = new Set(changes.clusters || []);
@@ -16561,7 +16463,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     if (!scene.clusterOrder || !scene.linksByClusterPair) return [...scene.links.values()];
     const ids = new Set(scene.animationLinkIds || []);
     for (let i = 1; i < scene.clusterOrder.length; i++) {
-      if (scene.initialVisibleClusters && (!scene.initialVisibleClusters.has(scene.clusterOrder[i-1]) || !scene.initialVisibleClusters.has(scene.clusterOrder[i]))) continue;
       for (const uid of scene.linksByClusterPair.get(clusterPairKey(scene.clusterOrder[i - 1], scene.clusterOrder[i])) || []) ids.add(uid);
     }
     return [...ids].map((uid) => scene.links.get(uid)).filter(Boolean).sort((a, b) => comparePainterOrder(a.order, b.order));
@@ -16659,7 +16560,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     return translated;
   }
 
-  function buildGeometry(scene, scales, config, selection = null) {
+  function buildGeometry(scene, scales, config) {
     const genes = geometryBuffer();
     const geneEdges = geometryBuffer(), tracks = geometryBuffer();
     const ranges = { genes: new Map(), loci: new Map() };
@@ -16673,10 +16574,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     for (const uid of scene.loci.keys()) {
       locusSlots.set(uid, nextSlot++);
     }
-    // Incremental uploads need only newly materialized genes. Their insertion
-    // order matches the scene, so do not scan every previously visited row.
-    const selectedGenes = selection ? [...selection].map((uid) => scene.genes.get(uid)).filter(Boolean) : scene.genes.values();
-    for (const gene of selectedGenes) {
+    for (const gene of scene.genes.values()) {
       // Retain hidden genes belonging to committed trims so a later drag can
       // reveal them by changing alpha in-place. Other hidden records stay out
       // of the dense buffer as before.
@@ -16694,7 +16592,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       });
     }
     for (const locus of scene.loci.values()) {
-      if (selection) continue;
       ranges.loci.set(locus.source.uid, {
         tracks: tracks.append(trackVertices(locus, config, null, locusSlots.get(locus.source.uid))),
       });
@@ -17532,85 +17429,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       return true;
     };
 
-    function appendGeometry(target, scales, config) {
-      const changes = target.geometryDeltas.filter((change) => change.revision > sceneRevision);
-      const geneIds = new Set(changes.flatMap((change) => change.genes).filter((uid) => !geometry.ranges.genes.has(uid)));
-      const linkIds = new Set(changes.flatMap((change) => change.links).filter((uid) => !linkRecordIndexByUid.has(uid)));
-      const extra = buildGeometry(target, scales, config, geneIds);
-      const baseFor = (uid, axis) => {
-        const slot = geometry.clusterSlots.get(uid);
-        return slot === undefined ? 0 : clusterBaseOffsets[slot * 2 + axis];
-      };
-      // Newly projected rows already include committed translations. Retained
-      // GPU slots apply those translations at draw time, so store local vertices.
-      for (const [uid, ranges] of extra.ranges.genes) {
-        const cluster = target.genes.get(uid).locus.cluster.uid;
-        for (const [name, stride] of [["genes", 7], ["geneEdges", 10]]) {
-          const range = ranges[name];
-          if (!range) continue;
-          const values = extra.data[name].subarray(range.offset, range.offset + range.length);
-          values.set(translateVertices(values, baseFor(cluster, 0), baseFor(cluster, 1), stride));
-        }
-      }
-      for (const name of ["genes", "geneEdges"]) {
-        const values = extra.data[name];
-        if (!values.length) continue;
-        const parts = geometryBuffers[name], last = parts.at(-1);
-        const offset = last ? last.offset + last.length : 0;
-        const required = offset + values.length;
-        if (required > geometry.data[name].length) {
-          const old = geometry.data[name];
-          const grown = new Float32Array(Math.max(required, Math.ceil(old.length * 1.5), 4096));
-          grown.set(old);
-          geometry.data[name] = grown;
-        }
-        geometry.data[name].set(values, offset);
-        const stride = name === "genes" ? 21 : 10;
-        const limit = Math.min(device.limits?.maxBufferSize ?? Infinity, 1024 * 1024);
-        const capacity = Math.floor(limit / (stride * 4)) * stride;
-        if (!capacity) throw new RangeError("WebGPU geometry limit is too small");
-        let written = 0;
-        while (written < values.length) {
-          let part = parts.at(-1), free = part ? Math.floor(part.buffer.size / 4) - part.length : 0;
-          if (!free) {
-            part = { offset: offset + written, length: 0,
-              buffer: device.createBuffer({ size: capacity * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }) };
-            parts.push(part);
-            free = capacity;
-          }
-          const length = Math.min(free, values.length - written);
-          device.queue.writeBuffer(part.buffer, part.length * 4, values.subarray(written, written + length));
-          part.length += length;
-          written += length;
-        }
-        for (const [uid, ranges] of extra.ranges.genes) {
-          let existing = geometry.ranges.genes.get(uid);
-          if (!existing) geometry.ranges.genes.set(uid, existing = {});
-          if (ranges[name]) existing[name] = { offset: ranges[name].offset + offset, length: ranges[name].length };
-        }
-      }
-      const links = [...linkIds].map((uid) => target.links.get(uid)).filter(Boolean);
-      const records = buildLinkRecords(target, links, scales, config, geometry.locusSlots, device,
-        (uid) => baseFor(uid, 0), (uid) => baseFor(uid, 1));
-      const old = linkRecordValues, values = new Float32Array(old.length + records.values.length);
-      values.set(old);
-      values.set(records.values, old.length);
-      if (values.length > linkRecordCapacity) {
-        checkBufferSize(device, values.length * 4, "link records", true);
-        linkRecordBuffer.destroy();
-        const limit = Math.min(device.limits?.maxBufferSize ?? Infinity, device.limits?.maxStorageBufferBindingSize ?? Infinity);
-        linkRecordCapacity = Math.min(Math.max(values.length, linkRecordCapacity * 2), Math.floor(limit / 4));
-        linkRecordBuffer = device.createBuffer({ size: linkRecordCapacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-        if (values.length) device.queue.writeBuffer(linkRecordBuffer, 0, values);
-        bindGroup = createBindGroup();
-      } else if (records.values.length) {
-        device.queue.writeBuffer(linkRecordBuffer, old.length * 4, records.values);
-      }
-      for (const [uid, index] of records.indexByUid) linkRecordIndexByUid.set(uid, old.length / 16 + index);
-      linkRecordValues = values;
-      clusterPreviewIndexCache = new Map();
-    }
-    let sceneRevision = -1;
     let destroyed = false;
     const deviceError = (event) => {
       event.preventDefault?.();
@@ -17646,15 +17464,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         if (animationBaseScene && nextPreview) { animationBaseScene = null; scene = null; }
         const animatedFrame = Boolean(!nextPreview && (animationBaseScene && scene === nextScene ||
           scene !== nextScene && nextScene.animationLinkIds && adoptAnimationFrame(nextScene, scales, config)));
-        if (scene === nextScene && sceneRevision !== (nextScene.geometryRevision || 0)) {
-          if (nextScene.geometryDeltas[0]?.revision > sceneRevision + 1) scene = null;
-          else {
-            appendGeometry(nextScene, scales, config);
-            sceneRevision = nextScene.geometryRevision;
-          }
-        }
         if (scene !== nextScene) {
-          sceneRevision = nextScene.geometryRevision || 0;
           animationBaseScene = null;
           usePreviewLinkRecords(false);
           geometry = buildGeometry(nextScene, scales, config);
