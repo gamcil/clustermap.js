@@ -541,8 +541,10 @@ function buildGeometry(scene, scales, config, selection = null) {
   for (const uid of scene.loci.keys()) {
     locusSlots.set(uid, nextSlot++);
   }
-  for (const gene of scene.genes.values()) {
-    if (selection && !selection.has(gene.source.uid)) continue;
+  // Incremental uploads need only newly materialized genes. Their insertion
+  // order matches the scene, so do not scan every previously visited row.
+  const selectedGenes = selection ? [...selection].map((uid) => scene.genes.get(uid)).filter(Boolean) : scene.genes.values();
+  for (const gene of selectedGenes) {
     // Retain hidden genes belonging to committed trims so a later drag can
     // reveal them by changing alpha in-place. Other hidden records stay out
     // of the dense buffer as before.

@@ -941,7 +941,7 @@ export default function clusterMap() {
     renderCanvas({ canvas, scene, tree: plotData.tree, treeTrackAnchor: false,
       camera: { x: projection.x, y: projection.y, k: projection.scaleY, kx: projection.scaleX, ky: projection.scaleY },
       config, scales: runtime.scales, dimensions: projection, fullScene: true,
-      trackOpacity: tracksOnly ? Math.min(1, 2 * projection.frame.height * pixelRatio / scene.clusters.size) : 1,
+      trackOpacity: tracksOnly ? Math.min(1, 0.5 * projection.frame.height * pixelRatio / scene.clusters.size) : 1,
       layers: CANVAS_LAYERS.filter((layer) => layer !== "geneLabels" && layer !== "chrome" &&
         (!tracksOnly || layer !== "genes") && (options.showLinks || layer !== "links" && layer !== "linkLabels")),
       pixelRatio });
