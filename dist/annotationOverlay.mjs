@@ -1,5 +1,6 @@
-import { i as installDataEditorStyle, a as installStyle, h as defineAnnotationDataForm, j as createAnnotationPanel, f as defineAnnotationEditor } from './editor/annotation-editor-b9c2111d.mjs';
-import { g as createActionRunner, e as colourHex, j as createControls, k as classifyControl } from './editor/search-field-8b97b3e8.mjs';
+import { i as installDataEditorStyle, a as installStyle, h as defineAnnotationDataForm, j as createAnnotationPanel, f as defineAnnotationEditor } from './editor/annotation-editor-9c5a7f57.mjs';
+import { i as createActionRunner, g as colourHex, k as createControls, n as classifyControl } from './editor/search-field-9dade32f.mjs';
+import { d as defineAppearancePanel } from './editor/appearance-panel-ac46fc75.mjs';
 
 /** Test world bounds after applying a preview translation. */
 
@@ -178,7 +179,94 @@ function createAnnotationControls({ getData, patch, document, panelUids, annotat
   return { node, update() { if (!applying) render(); } };
 }
 
-const css = ".cm-annotation-ui { position:fixed; z-index:4; box-sizing:border-box; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font-size:12px; line-height:1.3; }\n.cm-annotation-selected { z-index:3; }\n.cm-annotation-ui[hidden] { display:none!important; }\n.cm-annotation-frame, .cm-annotation-selected { pointer-events:none; border:1px solid var(--cm-accent,var(--_cm-accent)); border-radius:4px; background:rgba(22,119,255,.025); }\n.cm-annotation-frame button { position:absolute; right:0; top:-28px; pointer-events:auto; }\n.cm-annotation-frame:not(.cm-annotation-add)::before { content:\"\"; position:absolute; top:-28px; right:0; width:48px; height:28px; pointer-events:auto; }\n.cm-annotation-add { border-style:dashed; background:transparent; }\n.cm-annotation-add button { top:50%; right:50%; transform:translate(50%,-50%); font-size:22px; width:32px; height:32px; }\n.cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }\n.cm-annotation-menu p { font-size:11px; color:var(--cm-muted,var(--_cm-muted,#607086)); }\n.cm-annotation-menu { z-index:5; width:280px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; }\n.cm-annotation-menu header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }\n.cm-annotation-menu header strong { flex:1; min-width:0; overflow-wrap:anywhere; }\n.cm-annotation-menu header button { min-width:24px; padding:0; }\n.cm-annotation-menu fieldset { margin:0; padding:0; border:0; min-width:0; }\n.cm-annotation-menu legend { display:none; }\n.cm-annotation-menu label { display:flex; gap:6px; align-items:center; margin:5px 0; }\n.cm-annotation-menu label > span { flex:1; min-width:0; overflow-wrap:anywhere; }\n.cm-annotation-menu input[type=number] { width:72px; }\n.cm-annotation-menu input[type=text],.cm-annotation-menu select { width:132px; }\n.cm-annotation-menu input[type=color] { width:28px; height:22px; padding:0; border:0; background:transparent; }\n.cm-annotation-menu input[type=checkbox] { width:13px; height:13px; margin:0; }\n.cm-annotation-menu details:not(.cm-annotation-data-editor *) { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; }\n.cm-annotation-menu [data-annotation-error] { color:var(--cm-danger,var(--_cm-danger,#b42318)); }\n.cm-annotation-gradient { height:12px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:3px; margin:6px 0; }\n.cm-annotation-range { display:flex; gap:6px; align-items:center; }\n.cm-annotation-range label:first-child { flex:1; }\n.cm-annotation-range label:first-child select { width:78px; }\n.cm-annotation-range label:not(:first-child) > span { display:none; }\n.cm-annotation-range input[type=number] { width:60px; }\n.cm-annotation-menu--data { --_cm-control-height:30px; --_cm-control-padding:4px 8px; --_cm-control-radius:6px; width:760px; display:flex; flex-direction:column; height:min(600px,calc(100vh - 16px)); box-sizing:border-box; }\n.cm-annotation-menu--data > .cm-annotation-data-editor { flex:1; min-height:0; }\n.cm-annotation-hidden { border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; padding:3px 6px; background:var(--cm-surface,var(--_cm-surface,#fff)); cursor:pointer; }\n.cm-annotation-menu .cm-annotation-restore { display:block; width:100%; margin:5px 0; text-align:left; }\n.annotation-tooltip { position:fixed; pointer-events:none; z-index:6; max-width:300px; padding:8px 10px; border:1px solid var(--cm-border,var(--_cm-border)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface)); box-shadow:0 2px 8px rgba(0,0,0,.15); color:var(--cm-foreground,var(--_cm-foreground)); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }\n\n.cm-annotation-selection { margin-bottom:8px; }\n.cm-annotation-selection > label { margin-left:6px; }\n.cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }\n";
+const css$1 = ".cm-annotation-ui { position:fixed; z-index:4; box-sizing:border-box; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font-size:12px; line-height:1.3; }\n.cm-annotation-selected { z-index:3; }\n.cm-annotation-ui[hidden] { display:none!important; }\n.cm-annotation-frame, .cm-annotation-selected, .cm-plot-edit-frame { pointer-events:none; border:1px solid var(--cm-accent,var(--_cm-accent)); border-radius:4px; background:rgba(22,119,255,.025); }\n.cm-annotation-frame button { position:absolute; right:0; top:-28px; pointer-events:auto; }\n.cm-annotation-frame:not(.cm-annotation-add)::before { content:\"\"; position:absolute; top:-28px; right:0; width:48px; height:28px; pointer-events:auto; }\n.cm-annotation-add { border-style:dashed; background:transparent; }\n.cm-annotation-add button { top:50%; right:50%; transform:translate(50%,-50%); font-size:22px; width:32px; height:32px; }\n.cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }\n.cm-annotation-menu p { font-size:11px; color:var(--cm-muted,var(--_cm-muted,#607086)); }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) { z-index:5; width:280px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) header strong { flex:1; min-width:0; overflow-wrap:anywhere; }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) header button { min-width:24px; padding:0; }\n.cm-annotation-menu fieldset { margin:0; padding:0; border:0; min-width:0; }\n.cm-annotation-menu legend { display:none; }\n.cm-annotation-menu label { display:flex; gap:6px; align-items:center; margin:5px 0; }\n.cm-annotation-menu label > span { flex:1; min-width:0; overflow-wrap:anywhere; }\n.cm-annotation-menu input[type=number] { width:72px; }\n.cm-annotation-menu input[type=text],.cm-annotation-menu select { width:132px; }\n.cm-annotation-menu input[type=color] { width:28px; height:22px; padding:0; border:0; background:transparent; }\n.cm-annotation-menu input[type=checkbox] { width:13px; height:13px; margin:0; }\n.cm-annotation-menu details:not(.cm-annotation-data-editor *) { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; }\n.cm-annotation-menu [data-annotation-error] { color:var(--cm-danger,var(--_cm-danger,#b42318)); }\n.cm-annotation-gradient { height:12px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:3px; margin:6px 0; }\n.cm-annotation-range { display:flex; gap:6px; align-items:center; }\n.cm-annotation-range label:first-child { flex:1; }\n.cm-annotation-range label:first-child select { width:78px; }\n.cm-annotation-range label:not(:first-child) > span { display:none; }\n.cm-annotation-range input[type=number] { width:60px; }\n.cm-annotation-menu--data { --_cm-control-height:30px; --_cm-control-padding:4px 8px; --_cm-control-radius:6px; width:760px; display:flex; flex-direction:column; height:min(600px,calc(100vh - 16px)); box-sizing:border-box; }\n.cm-annotation-menu--data > .cm-annotation-data-editor { flex:1; min-height:0; }\n.cm-annotation-hidden { border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; padding:3px 6px; background:var(--cm-surface,var(--_cm-surface,#fff)); cursor:pointer; }\n.cm-annotation-menu .cm-annotation-restore { display:block; width:100%; margin:5px 0; text-align:left; }\n.annotation-tooltip { position:fixed; pointer-events:none; z-index:6; max-width:300px; padding:8px 10px; border:1px solid var(--cm-border,var(--_cm-border)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface)); box-shadow:0 2px 8px rgba(0,0,0,.15); color:var(--cm-foreground,var(--_cm-foreground)); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }\n\n.cm-annotation-selection { margin-bottom:8px; }\n.cm-annotation-selection > label { margin-left:6px; }\n.cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }\n.cm-plot-edit-frame button { position:absolute; top:0; right:auto; pointer-events:auto; }\n.cm-plot-edit-frame::before { display:none; }\n.cm-plot-edit-menu clinker-appearance-panel { display:block; }\n";
+const targets = [
+  { key: "scaleBar", label: "Scale bar", section: "scale-bars", prefix: "scaleBar." },
+  { key: "colourBar", label: "Identity scale", section: "scale-bars", prefix: "colourBar." },
+  { key: "legend", label: "Legend", section: "legend" },
+  { key: "tree", label: "Tree", section: "tree" },
+];
+
+/** Shared renderer-independent direct editing for figure decorations. */
+function createPlotOverlay({ container, chart }) {
+  const doc = container.ownerDocument, win = doc.defaultView;
+  defineAppearancePanel();
+  installDataEditorStyle(container.getRootNode());
+  installStyle(container.getRootNode(), "clustermap-annotation-ui-style", css$1);
+  const make = (tag, className) => { const node = doc.createElement(tag); node.className = className; container.append(node); return node; };
+  const frame = make("div", "cm-ui cm-data-ui cm-annotation-ui cm-plot-edit-frame");
+  frame.hidden = true;
+  const edit = doc.createElement("button"); edit.type = "button"; edit.textContent = "Edit";
+  classifyControl(edit); edit.setAttribute("aria-haspopup", "dialog"); frame.append(edit);
+  const menu = make("div", "cm-ui cm-data-ui cm-popover cm-annotation-ui cm-plot-edit-menu");
+  menu.hidden = true; menu.setAttribute("role", "dialog");
+  let context = null, surface = null, active = null, current = null, cache = null, timer = null;
+  const hide = () => { clearTimeout(timer); timer = null; if (!active) { frame.hidden = true; current = null; } };
+  const scheduleHide = () => { clearTimeout(timer); timer = setTimeout(hide, 250); };
+  const close = (focus = false) => {
+    const hadMenu = Boolean(active);
+    active = null; menu.hidden = true; menu.replaceChildren(); frame.hidden = true; current = null;
+    if (focus && hadMenu) surface?.focus?.({ preventScroll: true });
+  };
+  const rects = () => {
+    const scene = context.getScene(), camera = context.getCamera(), box = surface.getBoundingClientRect();
+    const key = [scene, camera.x, camera.y, camera.k, box.left, box.top, box.width, box.height];
+    if (cache && key.every((value, i) => value === cache.key[i])) return cache.areas;
+    const areas = targets.map((target) => ({ ...target, rect: chart.screenBounds({ [target.key]: true }) })).filter(({ rect }) => rect);
+    cache = { key, areas }; return areas;
+  };
+  const place = (area, x, y) => {
+    const bounds = surface.getBoundingClientRect(), rect = area.rect;
+    const left = Math.max(bounds.left + 2, rect.left - 8, 0), top = Math.max(bounds.top + 2, rect.top - 8, 0);
+    const right = Math.min(bounds.right - 2, rect.right + 8, win.innerWidth), bottom = Math.min(bounds.bottom - 2, rect.bottom + 8, win.innerHeight);
+    if (right <= left || bottom <= top) { frame.hidden = true; return; }
+    frame.hidden = false;
+    Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+    edit.style.left = `${Math.max(0, Math.min(x - left + 10, right - left - 48))}px`;
+    edit.style.top = `${Math.max(0, Math.min(y - top - 30, bottom - top - 26))}px`;
+    edit.setAttribute("aria-label", `Edit ${area.label.toLowerCase()}`);
+  };
+  const move = (event) => {
+    if (active || event.buttons || context.isBusy()) return;
+    const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
+    if (!area) { scheduleHide(); return; }
+    clearTimeout(timer); current = area; place(area, event.clientX, event.clientY);
+  };
+  const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
+  edit.onclick = () => {
+    if (!current) return;
+    active = current; const anchor = edit.getBoundingClientRect();
+    menu.replaceChildren(); menu.setAttribute("aria-label", `${active.label} settings`);
+    const header = doc.createElement("header"), title = doc.createElement("strong"), closeButton = doc.createElement("button");
+    title.textContent = `${active.label} settings`; closeButton.type = "button"; closeButton.textContent = "×";
+    closeButton.setAttribute("aria-label", "Close plot settings"); classifyControl(closeButton); closeButton.onclick = () => close(true);
+    header.append(title, closeButton); menu.append(header);
+    const appearance = doc.createElement("clinker-appearance-panel");
+    appearance.section = active.section; appearance.scopePrefix = active.prefix || null; appearance.chart = chart; menu.append(appearance);
+    menu.hidden = false;
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(anchor.right + 8, win.innerWidth - rect.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(anchor.top, win.innerHeight - rect.height - 8))}px`;
+    frame.hidden = true;
+  };
+  const outside = (event) => { if (active && !event.composedPath().includes(menu) && !event.composedPath().includes(frame)) close(); };
+  const escape = (event) => { if (event.key === "Escape" && active) { event.preventDefault(); close(true); } };
+  const gesture = () => { if (active) close(); else hide(); };
+  frame.addEventListener("pointerenter", () => clearTimeout(timer)); frame.addEventListener("pointerleave", leave);
+  win.addEventListener("click", outside); win.addEventListener("keydown", escape);
+  const detach = () => { if (surface) { surface.removeEventListener("pointermove", move); surface.removeEventListener("pointerleave", leave); surface.removeEventListener("wheel", gesture); surface.removeEventListener("pointerdown", gesture); } };
+  return {
+    update(next) {
+      if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
+      context = next; cache = null;
+    },
+    move,
+    refresh() { cache = null; if (!active) hide(); },
+    dispose() { clearTimeout(timer); detach(); win.removeEventListener("click", outside); win.removeEventListener("keydown", escape); menu.remove(); frame.remove(); },
+  };
+}
+
+const css = ".cm-annotation-ui { position:fixed; z-index:4; box-sizing:border-box; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font-size:12px; line-height:1.3; }\n.cm-annotation-selected { z-index:3; }\n.cm-annotation-ui[hidden] { display:none!important; }\n.cm-annotation-frame, .cm-annotation-selected, .cm-plot-edit-frame { pointer-events:none; border:1px solid var(--cm-accent,var(--_cm-accent)); border-radius:4px; background:rgba(22,119,255,.025); }\n.cm-annotation-frame button { position:absolute; right:0; top:-28px; pointer-events:auto; }\n.cm-annotation-frame:not(.cm-annotation-add)::before { content:\"\"; position:absolute; top:-28px; right:0; width:48px; height:28px; pointer-events:auto; }\n.cm-annotation-add { border-style:dashed; background:transparent; }\n.cm-annotation-add button { top:50%; right:50%; transform:translate(50%,-50%); font-size:22px; width:32px; height:32px; }\n.cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }\n.cm-annotation-menu p { font-size:11px; color:var(--cm-muted,var(--_cm-muted,#607086)); }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) { z-index:5; width:280px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) header strong { flex:1; min-width:0; overflow-wrap:anywhere; }\n:is(.cm-annotation-menu,.cm-plot-edit-menu) header button { min-width:24px; padding:0; }\n.cm-annotation-menu fieldset { margin:0; padding:0; border:0; min-width:0; }\n.cm-annotation-menu legend { display:none; }\n.cm-annotation-menu label { display:flex; gap:6px; align-items:center; margin:5px 0; }\n.cm-annotation-menu label > span { flex:1; min-width:0; overflow-wrap:anywhere; }\n.cm-annotation-menu input[type=number] { width:72px; }\n.cm-annotation-menu input[type=text],.cm-annotation-menu select { width:132px; }\n.cm-annotation-menu input[type=color] { width:28px; height:22px; padding:0; border:0; background:transparent; }\n.cm-annotation-menu input[type=checkbox] { width:13px; height:13px; margin:0; }\n.cm-annotation-menu details:not(.cm-annotation-data-editor *) { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; }\n.cm-annotation-menu [data-annotation-error] { color:var(--cm-danger,var(--_cm-danger,#b42318)); }\n.cm-annotation-gradient { height:12px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:3px; margin:6px 0; }\n.cm-annotation-range { display:flex; gap:6px; align-items:center; }\n.cm-annotation-range label:first-child { flex:1; }\n.cm-annotation-range label:first-child select { width:78px; }\n.cm-annotation-range label:not(:first-child) > span { display:none; }\n.cm-annotation-range input[type=number] { width:60px; }\n.cm-annotation-menu--data { --_cm-control-height:30px; --_cm-control-padding:4px 8px; --_cm-control-radius:6px; width:760px; display:flex; flex-direction:column; height:min(600px,calc(100vh - 16px)); box-sizing:border-box; }\n.cm-annotation-menu--data > .cm-annotation-data-editor { flex:1; min-height:0; }\n.cm-annotation-hidden { border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; padding:3px 6px; background:var(--cm-surface,var(--_cm-surface,#fff)); cursor:pointer; }\n.cm-annotation-menu .cm-annotation-restore { display:block; width:100%; margin:5px 0; text-align:left; }\n.annotation-tooltip { position:fixed; pointer-events:none; z-index:6; max-width:300px; padding:8px 10px; border:1px solid var(--cm-border,var(--_cm-border)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface)); box-shadow:0 2px 8px rgba(0,0,0,.15); color:var(--cm-foreground,var(--_cm-foreground)); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }\n\n.cm-annotation-selection { margin-bottom:8px; }\n.cm-annotation-selection > label { margin-left:6px; }\n.cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }\n.cm-plot-edit-frame button { position:absolute; top:0; right:auto; pointer-events:auto; }\n.cm-plot-edit-frame::before { display:none; }\n.cm-plot-edit-menu clinker-appearance-panel { display:block; }\n";
 
 /** Renderer-independent editing affordances, kept outside the exported scene. */
 function createAnnotationOverlay({ container, getData, patch, annotationApi, editData }) {
@@ -542,4 +630,4 @@ function createAnnotationOverlay({ container, getData, patch, annotationApi, edi
   };
 }
 
-export { createAnnotationOverlay };
+export { createAnnotationOverlay, createPlotOverlay };

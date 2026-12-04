@@ -1,0 +1,91 @@
+import { installDataEditorStyle } from "../editor/shared/styles.mjs";
+import { defineAppearancePanel } from "../editor/components/appearance-panel/appearance-panel.js";
+import { classifyControl } from "../ui/controls.mjs";
+import { installStyle, textAsset } from "../ui/assets.mjs";
+
+const css = await textAsset(new URL("./overlay.css", import.meta.url));
+const targets = [
+  { key: "scaleBar", label: "Scale bar", section: "scale-bars", prefix: "scaleBar." },
+  { key: "colourBar", label: "Identity scale", section: "scale-bars", prefix: "colourBar." },
+  { key: "legend", label: "Legend", section: "legend" },
+  { key: "tree", label: "Tree", section: "tree" },
+];
+
+/** Shared renderer-independent direct editing for figure decorations. */
+export function createPlotOverlay({ container, chart }) {
+  const doc = container.ownerDocument, win = doc.defaultView;
+  defineAppearancePanel();
+  installDataEditorStyle(container.getRootNode());
+  installStyle(container.getRootNode(), "clustermap-annotation-ui-style", css);
+  const make = (tag, className) => { const node = doc.createElement(tag); node.className = className; container.append(node); return node; };
+  const frame = make("div", "cm-ui cm-data-ui cm-annotation-ui cm-plot-edit-frame");
+  frame.hidden = true;
+  const edit = doc.createElement("button"); edit.type = "button"; edit.textContent = "Edit";
+  classifyControl(edit); edit.setAttribute("aria-haspopup", "dialog"); frame.append(edit);
+  const menu = make("div", "cm-ui cm-data-ui cm-popover cm-annotation-ui cm-plot-edit-menu");
+  menu.hidden = true; menu.setAttribute("role", "dialog");
+  let context = null, surface = null, active = null, current = null, cache = null, timer = null;
+  const hide = () => { clearTimeout(timer); timer = null; if (!active) { frame.hidden = true; current = null; } };
+  const scheduleHide = () => { clearTimeout(timer); timer = setTimeout(hide, 250); };
+  const close = (focus = false) => {
+    const hadMenu = Boolean(active);
+    active = null; menu.hidden = true; menu.replaceChildren(); frame.hidden = true; current = null;
+    if (focus && hadMenu) surface?.focus?.({ preventScroll: true });
+  };
+  const rects = () => {
+    const scene = context.getScene(), camera = context.getCamera(), box = surface.getBoundingClientRect();
+    const key = [scene, camera.x, camera.y, camera.k, box.left, box.top, box.width, box.height];
+    if (cache && key.every((value, i) => value === cache.key[i])) return cache.areas;
+    const areas = targets.map((target) => ({ ...target, rect: chart.screenBounds({ [target.key]: true }) })).filter(({ rect }) => rect);
+    cache = { key, areas }; return areas;
+  };
+  const place = (area, x, y) => {
+    const bounds = surface.getBoundingClientRect(), rect = area.rect;
+    const left = Math.max(bounds.left + 2, rect.left - 8, 0), top = Math.max(bounds.top + 2, rect.top - 8, 0);
+    const right = Math.min(bounds.right - 2, rect.right + 8, win.innerWidth), bottom = Math.min(bounds.bottom - 2, rect.bottom + 8, win.innerHeight);
+    if (right <= left || bottom <= top) { frame.hidden = true; return; }
+    frame.hidden = false;
+    Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+    edit.style.left = `${Math.max(0, Math.min(x - left + 10, right - left - 48))}px`;
+    edit.style.top = `${Math.max(0, Math.min(y - top - 30, bottom - top - 26))}px`;
+    edit.setAttribute("aria-label", `Edit ${area.label.toLowerCase()}`);
+  };
+  const move = (event) => {
+    if (active || event.buttons || context.isBusy()) return;
+    const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
+    if (!area) { scheduleHide(); return; }
+    clearTimeout(timer); current = area; place(area, event.clientX, event.clientY);
+  };
+  const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
+  edit.onclick = () => {
+    if (!current) return;
+    active = current; const anchor = edit.getBoundingClientRect();
+    menu.replaceChildren(); menu.setAttribute("aria-label", `${active.label} settings`);
+    const header = doc.createElement("header"), title = doc.createElement("strong"), closeButton = doc.createElement("button");
+    title.textContent = `${active.label} settings`; closeButton.type = "button"; closeButton.textContent = "×";
+    closeButton.setAttribute("aria-label", "Close plot settings"); classifyControl(closeButton); closeButton.onclick = () => close(true);
+    header.append(title, closeButton); menu.append(header);
+    const appearance = doc.createElement("clinker-appearance-panel");
+    appearance.section = active.section; appearance.scopePrefix = active.prefix || null; appearance.chart = chart; menu.append(appearance);
+    menu.hidden = false;
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(anchor.right + 8, win.innerWidth - rect.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(anchor.top, win.innerHeight - rect.height - 8))}px`;
+    frame.hidden = true;
+  };
+  const outside = (event) => { if (active && !event.composedPath().includes(menu) && !event.composedPath().includes(frame)) close(); };
+  const escape = (event) => { if (event.key === "Escape" && active) { event.preventDefault(); close(true); } };
+  const gesture = () => { if (active) close(); else hide(); };
+  frame.addEventListener("pointerenter", () => clearTimeout(timer)); frame.addEventListener("pointerleave", leave);
+  win.addEventListener("click", outside); win.addEventListener("keydown", escape);
+  const detach = () => { if (surface) { surface.removeEventListener("pointermove", move); surface.removeEventListener("pointerleave", leave); surface.removeEventListener("wheel", gesture); surface.removeEventListener("pointerdown", gesture); } };
+  return {
+    update(next) {
+      if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
+      context = next; cache = null;
+    },
+    move,
+    refresh() { cache = null; if (!active) hide(); },
+    dispose() { clearTimeout(timer); detach(); win.removeEventListener("click", outside); win.removeEventListener("keydown", escape); menu.remove(); frame.remove(); },
+  };
+}

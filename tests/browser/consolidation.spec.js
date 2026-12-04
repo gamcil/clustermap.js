@@ -1090,6 +1090,34 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
+  test(`${renderer}: plot decorations expose direct appearance settings`, async ({ page }) => {
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer }, legend: { show: true }, scaleBar: { show: true }, tree: { show: true } });
+    }, renderer);
+    for (const [key, label, field, value] of [
+      ["scaleBar", "scale bar", "Base pairs", "1500"],
+      ["colourBar", "identity scale", "Minimum identity", "0.2"],
+      ["legend", "legend", "Columns", "2"],
+      ["tree", "tree", "Tree width", "190"],
+    ]) {
+      const bounds = await page.evaluate((key) => chart.screenBounds({ [key]: true }), key);
+      expect(bounds).not.toBeNull();
+      await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+      await page.getByRole("button", { name: `Edit ${label}`, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
+      await expect(dialog).toBeVisible();
+      const control = dialog.getByRole("spinbutton", { name: field, exact: true });
+      await control.fill(value); await control.press("Tab");
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Close plot settings" }).click();
+    }
+    expect(await page.evaluate(() => ({ basePair: chart.config().scaleBar.basePair, min: chart.config().colourBar.domain.min, columns: chart.config().legend.columns,
+      width: chart.config().tree.width }))).toEqual({ basePair: 1500, min: 0.2, columns: 2, width: 190 });
+    await page.evaluate(() => chart.undo());
+    expect(await page.evaluate(() => chart.config().tree.width)).toBe(160);
+  });
+
   test(`${renderer}: hover controls rotate and collapse tree rows`, async ({ page }) => {
     const box = await page.locator("circle.tree-node").nth(1).boundingBox();
     await page.evaluate((renderer) => {

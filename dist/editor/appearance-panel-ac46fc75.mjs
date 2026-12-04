@@ -1,5 +1,4 @@
-import { i as color, m as mountComponent, c as createTemplate, b as uiAppearanceStyles, l as lightControlStyles, f as defineSearchField, g as createActionRunner, u as upgradeProperty, e as colourHex } from './search-field-8b97b3e8.mjs';
-import { a as applyEditorTheme, e as editorThemeStyles } from './theme-70e7f5bd.mjs';
+import { j as color, m as mountComponent, c as createTemplate, d as uiAppearanceStyles, l as lightControlStyles, h as defineSearchField, i as createActionRunner, u as upgradeProperty, a as applyEditorTheme, g as colourHex, e as editorThemeStyles } from './search-field-9dade32f.mjs';
 
 const TREE_COLOURING_DEFAULTS = {
   mode: "none",
@@ -292,6 +291,8 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
   #runEdit;
   #hasTree = false;
   #filter = "";
+  #section = null;
+  #scopePrefix = null;
   #expanded = new Set();
   #sections;
   #navigation = 0;
@@ -330,10 +331,20 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
       if (!this.#runEdit(() => this.#chart.config(config))) this.#syncField(input, true);
     });
     upgradeProperty(this, "chart");
+    upgradeProperty(this, "section");
+    upgradeProperty(this, "scopePrefix");
   }
 
   get chart() { return this.#chart; }
   get sections() { return this.#sections.map(({ key }) => key); }
+  get section() { return this.#section; }
+  set section(value) {
+    if (value !== null && !this.#sections.some(({ key }) => key === value)) throw new TypeError(`Unknown appearance section: ${value}`);
+    this.#section = value; this.#render();
+  }
+
+  get scopePrefix() { return this.#scopePrefix; }
+  set scopePrefix(value) { this.#scopePrefix = value || null; this.#render(); }
 
   async openSection(section = null, { focus = true } = {}) {
     const target = section === null ? this.#sections[0] : this.#sections.find(({ key }) => key === section);
@@ -386,7 +397,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
   #render() {
     if (!this.isConnected) return;
     const config = this.#chart?.config?.();
-    this.shadowRoot.querySelector(".toolbar").hidden = !config;
+    this.shadowRoot.querySelector(".toolbar").hidden = !config || Boolean(this.#section);
     this.shadowRoot.querySelector(".settings").hidden = !config;
     if (!config) { this.#config = null; this.#hasTree = false; this.#tree.state = { tree: null }; return; }
     if (this.hidden) return;
@@ -408,10 +419,10 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     let visible = 0;
     for (const { box, details, fields } of this.#sections) {
       for (const { control, row, search } of fields) {
-        this.#syncField(control); row.hidden = Boolean(this.#filter && !search.includes(this.#filter));
+        this.#syncField(control); row.hidden = Boolean((this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#filter && !search.includes(this.#filter)));
         row.classList.toggle("cm-appearance-match", Boolean(this.#filter && !row.hidden));
       }
-      box.hidden = fields.every(({ row }) => row.hidden);
+      box.hidden = Boolean(this.#section && box.dataset.appearanceSection !== this.#section) || fields.every(({ row }) => row.hidden);
       if (!box.hidden) visible++;
       if (details) {
         details.hidden = !fields.some(({ advanced, row }) => advanced && !row.hidden);
@@ -420,7 +431,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     }
     const empty = this.shadowRoot.querySelector(".empty");
     empty.hidden = visible > 0; empty.textContent = `No appearance settings match “${this.#filter}”.`;
-    this.#tree.hidden = !this.#hasTree || Boolean(this.#filter && !/tree|clade|colour|color|annotation|branch|cut|palette/.test(this.#filter));
+    this.#tree.hidden = !this.#hasTree || Boolean(this.#section && this.#section !== "tree") || Boolean(this.#filter && !/tree|clade|colour|color|annotation|branch|cut|palette/.test(this.#filter));
   }
 }
 

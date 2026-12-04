@@ -18371,6 +18371,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let disposeRasterInteraction = () => {};
     let rasterHitSurface = null;
     let retainedOverlay = null;
+    let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null;
+    const clearPlotUiTrigger = () => {
+      if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
+      plotUiTrigger = null;
+    };
     let treeNodeActions = null;
     let updatingTreeMenu = false;
     function updateFromTreeMenu(action) {
@@ -19332,6 +19337,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           if (!isRasterRenderer(runtime.config.plot.renderer) && svgNode) updateSvgAnnotationViewport(viewport.select("g.clusterMapG"), runtime.getScene(), scenePreview,
             worldViewport(getCamera(chartState), svgNode.getBoundingClientRect()));
           annotationOverlay?.refresh();
+          plotOverlay?.refresh();
         },
         onZoomStart: (surface) => surface.attr("cursor", "grabbing"),
         onZoomEnd: (surface) => surface.attr("cursor", "grab"),
@@ -19352,6 +19358,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           treeNodeActions?.hide();
           setCamera(chartState, event.transform);
           annotationOverlay?.refresh();
+          plotOverlay?.refresh();
           scheduleScenePaint();
         },
         onZoomStart: (surface) => {
@@ -19437,7 +19444,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=39e55232fbd9').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=c16e42ad390d').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19454,6 +19461,26 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       } else {
         annotationUiContext = null;
         annotationOverlay?.dispose(); annotationOverlay = null;
+      }
+      plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
+        getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation) };
+      if (plotOverlay) plotOverlay.update(plotUiContext);
+      else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
+        clearPlotUiTrigger();
+        const surface = plotUiContext.surface;
+        const handler = (event) => {
+          clearPlotUiTrigger();
+          const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons };
+          plotUiLoad = import('./annotationOverlay.mjs?v=c16e42ad390d').then(({ createPlotOverlay }) => {
+            if (!plotUiContext || !container) return;
+            plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
+            plotOverlay.update(plotUiContext);
+            if (plotUiContext.surface === surface) plotOverlay.move(point);
+          }).catch((error) => console.error("Could not load plot editing controls", error))
+            .finally(() => { plotUiLoad = null; });
+        };
+        plotUiTrigger = { surface, handler };
+        surface.addEventListener("pointermove", handler);
       }
     }
 
@@ -19926,6 +19953,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       themeMedia?.removeEventListener("change", systemThemeChanged); themeMedia = null;
       annotationUiContext = null;
       annotationOverlay?.dispose(); annotationOverlay = null;
+      plotUiContext = null; clearPlotUiTrigger(); plotOverlay?.dispose(); plotOverlay = null;
       stateSnapshots.reset();
       cancelTreePresentationPreview();
       disposeRasterInteraction();

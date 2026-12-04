@@ -108,6 +108,15 @@ Newick parsing and leaf matching belong to the host application.
 See [TREE_SCHEMA.md](TREE_SCHEMA.md) for fields, validation and styling.
 Try `?fixture=tree-styling&renderer=canvas`.
 
+## Edit figure elements in the plot
+
+Hover over the tree, legend, base-pair scale or identity scale to highlight it
+and reveal **Edit**. The menu contains the corresponding appearance settings;
+changes apply immediately and support undo and redo. These are the same settings
+available in the appearance editor. The tree's node controls and the legend's
+individual group actions remain available for editing specific items. Annotation
+panels have their own in-plot controls.
+
 ## Interface theme and figure background
 
 Use `chart.uiAppearance("auto")` to follow the system appearance, or choose

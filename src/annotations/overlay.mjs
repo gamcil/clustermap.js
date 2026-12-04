@@ -370,3 +370,5 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
     },
   };
 }
+
+export { createPlotOverlay } from "./plotOverlay.mjs";
