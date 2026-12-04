@@ -703,7 +703,10 @@ test("WebGPU stores adjacent pairs under a low device limit and draws reordered 
   const scene = runtime.updateScene(data), options = { nextScene: scene, scales: runtime.scales,
     config: runtime.renderConfig, camera: { x: 0, y: 0, k: 1 }, width: 1000, height: 1000, pixelRatio: 1 };
   scene.links.values = () => { throw new Error("must not scan all retained links"); };
+  const pairLookup = scene.linksByClusterPair.get;
+  scene.linksByClusterPair.get = () => { throw new Error("must not expand projected links again"); };
   renderer.render(options);
+  scene.linksByClusterPair.get = pairLookup;
   assert.equal(getBindings().find((entry) => entry.binding === 2).resource.buffer.size, 320);
   draws.length = 0;
   const preview = createClusterDragPreview(scene, { clusterUid: "f", position: scene.clusters.get("b").y,

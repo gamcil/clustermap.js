@@ -6,6 +6,7 @@ import { color } from "d3-color";
 import { sameCoordinate } from "../utils/values.mjs";
 import { worldViewport } from "../scene/camera.mjs";
 import { sceneRecordsInViewport } from "../scene/viewport.mjs";
+import { allIndexedIds } from "../scene/spatialIndex.mjs";
 import { comparePainterOrder } from "../scene/painterOrder.mjs";
 import { figureConfig } from "../ui/theme.mjs";
 import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint } from "../links/layout.mjs";
@@ -426,6 +427,11 @@ function linkRecordForGpu(scene, link, scales, config, locusSlots, clusterOffset
 }
 
 function sceneLinkCandidates(scene) {
+  // Projected adjacent links are already indexed, including hidden trimmed
+  // links. Reuse them instead of expanding every pair a second time.
+  if (scene.index?.links?.boundsById && !scene.animationLinkIds?.length) {
+    return allIndexedIds(scene.index.links).map((uid) => scene.links.get(uid)).filter(Boolean);
+  }
   if (!scene.clusterOrder || !scene.linksByClusterPair) return [...scene.links.values()];
   const ids = new Set(scene.animationLinkIds || []);
   for (let i = 1; i < scene.clusterOrder.length; i++) {
