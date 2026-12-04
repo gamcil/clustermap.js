@@ -121,6 +121,7 @@ export function createHtmlOverlay({
   return {
     node: tooltip.node(),
     hide,
+    get isOpen() { return !tooltip.property("inert") && Number.parseFloat(tooltip.style("opacity")) > 0; },
     isMenuOpenFor: (tree) => !tooltip.property("inert") && (!treeMenu || menuTree === tree),
     enter: () => {
       tooltip

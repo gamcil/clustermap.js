@@ -12204,6 +12204,7 @@ function createHtmlOverlay({
   return {
     node: tooltip.node(),
     hide,
+    get isOpen() { return !tooltip.property("inert") && Number.parseFloat(tooltip.style("opacity")) > 0; },
     isMenuOpenFor: (tree) => !tooltip.property("inert") && (!treeMenu || menuTree === tree),
     enter: () => {
       tooltip
@@ -18370,7 +18371,11 @@ function clusterMap() {
   let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
   let figureControlScene = null, figureControlRows = [], figureControlLabels = new Map();
   let figureControlRegions = {}, figureControlTimer = null, detachFigureHover = () => {}, hideFigureControls = () => {};
+  const onEditMenuOpen = () => {
+    hideFigureControls(); treeNodeActions?.hide(); plotOverlay?.clearHover(); annotationOverlay?.clearHover();
+  };
   const claimEditHover = (owner) => {
+    if (retainedOverlay?.isOpen) return false;
     if (owner === "decoration" && (annotationOverlay?.hasHover || annotationOverlay?.isOpen)) return false;
     if (owner === "annotation" && plotOverlay?.isOpen) return false;
     hideFigureControls();
@@ -18990,7 +18995,7 @@ function clusterMap() {
       commitInteractionState();
     },
     showTreeActions: (event, uid) => {
-      if (!container) return;
+      if (!container || plotOverlay?.isOpen || annotationOverlay?.isOpen || retainedOverlay?.isOpen) return;
       if (!treeNodeActions) treeNodeActions = createTreeNodeActions(container.node(), {
         rotate: (id) => rendererInteractions.rotateTreeNode(id),
         toggle: (id) => rendererInteractions.activateTreeNode(id),
@@ -19448,11 +19453,11 @@ function clusterMap() {
         surfaces: [useRaster ? canvas.node() : svg.node()],
         getScene: () => runtime.getScene(), getPreview: () => scenePreview,
         getCamera: () => getCamera(chartState),
-        isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover,
+        isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover, onEditMenuOpen,
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=6186f37be8b5').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=b6bbbac02770').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19471,7 +19476,7 @@ function clusterMap() {
       annotationOverlay?.dispose(); annotationOverlay = null;
     }
     plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover };
+      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover, onEditMenuOpen };
     if (!plotSettingsToolbar) {
       const toolbar = container.node().ownerDocument.createElement("div");
       toolbar.className = "cm-plot-settings-toolbar";
@@ -19503,7 +19508,7 @@ function clusterMap() {
           if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 8) { touchStart = null; reveal(null); }
           return;
         }
-        if (plotOverlay?.isOpen || annotationOverlay?.isOpen) { reveal(null); return; }
+        if (plotOverlay?.isOpen || annotationOverlay?.isOpen || retainedOverlay?.isOpen) { reveal(null); return; }
         const button = event.target.closest?.(".cm-plot-settings-toolbar button");
         if (button) { plotOverlay?.clearHover(); annotationOverlay?.clearHover(); reveal(button.dataset.kind); return; }
         if (event.buttons || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { reveal(null); return; }
@@ -19512,7 +19517,7 @@ function clusterMap() {
         if (kind) reveal(kind); else hideLater();
       };
       const touch = (event) => {
-        if (event.pointerType !== "touch" || plotOverlay?.isOpen || annotationOverlay?.isOpen) return;
+        if (event.pointerType !== "touch" || plotOverlay?.isOpen || annotationOverlay?.isOpen || retainedOverlay?.isOpen) return;
         touchStart = { x: event.clientX, y: event.clientY };
         const kind = regionAt(event);
         if (kind) { plotOverlay?.clearHover(); annotationOverlay?.clearHover(); }
@@ -19622,7 +19627,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=6186f37be8b5').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=b6bbbac02770').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);

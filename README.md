@@ -110,8 +110,7 @@ Try `?fixture=tree-styling&renderer=canvas`.
 
 ## Edit figure elements in the plot
 
-Hover over the tree, legend, base-pair scale or identity scale to highlight it
-and reveal **Edit**. Hover the label column or the plot to reveal its **Edit**
+Hover over the tree, legend, base-pair scale or identity scale to reveal **Edit**. Hover the label column or the plot to reveal its **Edit**
 control at the top of that region. These open figure-wide settings without interfering
 with plot interactions. On touch screens, tap the label region or an open area
 of the plot to reveal its control. Each menu contains the corresponding appearance settings;

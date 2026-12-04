@@ -68,10 +68,11 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
   const close = (returnFocus = false) => {
     hideTooltip();
     if (!menuState && !hovered && frame.hidden && addFrame.hidden) return;
-    const opener = menuState?.opener;
+    const previous = menuState, opener = previous?.opener;
     menuState = null; hovered = null; menu.hidden = true; frame.hidden = true; addFrame.hidden = true;
     menu.replaceChildren();
     for (const button of [edit, hiddenButton, add]) button.setAttribute("aria-expanded", "false");
+    if (returnFocus && opener === edit && previous?.kind === "panel") { hovered = previous.uid; showFrame(hovered); }
     if (returnFocus && opener?.isConnected && !opener.hidden && !opener.closest("[hidden]")) opener.focus({ preventScroll: true });
     else if (returnFocus) surfaces[0]?.focus?.({ preventScroll: true });
   };
@@ -86,6 +87,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
     // Keep the menu anchored when creating a panel moves its opener offscreen.
     const anchor = button.closest("[hidden]") ? menuState?.anchor : button.getBoundingClientRect();
     menuState = { kind, uid, anchor, opener: button };
+    context.onEditMenuOpen?.();
     hovered = null; frame.hidden = true; addFrame.hidden = true;
     for (const opener of [edit, hiddenButton, add]) opener.setAttribute("aria-expanded", String(opener === button));
     menu.replaceChildren();
@@ -203,7 +205,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
         patch([{ type: "annotationPanels.create", panel }]); openPanel(panel.uid, add);
       } catch (exception) { form.error = exception.message; }
     });
-    menu.append(form); showAddFrame(); positionMenu();
+    menu.append(form); positionMenu();
     form.focus({ preventScroll: true });
   };
   hiddenButton.onclick = () => {
@@ -245,7 +247,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
       if (!outline) { outline = element("div", "cm-ui cm-annotation-ui cm-annotation-selected"); selectionFrames.set(uid, outline); }
       const area = panelAreas.find((area) => area.uid === uid);
       const rect = area && surfaces[0] && screenArea(area.bounds, surfaces[0]);
-      placeFrame(outline, rect);
+      placeFrame(outline, menuState && selected.size === 1 ? null : rect);
     }
     if (menuState?.kind === "panel" && (menuState.ids.some((uid) => !selected.has(uid)) ||
         menuState.panelOrder.length !== panels.length || panels.some((panel, i) => panel.uid !== menuState.panelOrder[i]))) {
@@ -256,8 +258,8 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
       } else close();
     }
     const active = menuState?.kind === "panel" ? menuState.uid : null;
-    if (active || hovered) showFrame(active || hovered);
-    if (menuState?.kind === "add") showAddFrame();
+    if (!menuState && hovered) showFrame(hovered);
+    else { frame.hidden = true; if (menuState) addFrame.hidden = true; }
     if (active) {
       const ids = menuState.ids, batch = ids.length > 1;
       menu.querySelector("header strong").textContent = batch ? `${ids.length} annotation panels` : panels.find((panel) => panel.uid === active)?.title || active;

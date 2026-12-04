@@ -52,7 +52,9 @@ test("the large legend edit button remains reachable while moving across the leg
   const edit = page.getByRole("button", { name: "Edit legend", exact: true });
   await expect(edit).toBeVisible();
   const start = await edit.boundingBox();
-  const frame = await page.locator(".cm-plot-edit-frame").boundingBox();
+  const frameLocator = page.locator(".cm-plot-edit-frame");
+  await expect(frameLocator).toHaveCSS("border-top-width", "0px");
+  const frame = await frameLocator.boundingBox();
   expect(Math.abs(start.x + start.width - frame.x - frame.width)).toBeLessThanOrEqual(2);
   expect(start.y + start.height).toBeLessThanOrEqual(frame.y + 2);
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2, { steps: 20 });
@@ -727,6 +729,11 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await expect(groupInput).toHaveValue("Renamed"); await expect(groupInput).toBeFocused();
     await expect(tooltip).not.toHaveAttribute("aria-hidden", "true");
     expect(await page.evaluate(() => chart.data().groups[0].label)).toBe("Renamed");
+    const tree = await page.evaluate(() => chart.screenBounds({ treeNodes: ["pair"] }));
+    await page.mouse.move((tree.left + tree.right) / 2, (tree.top + tree.bottom) / 2);
+    await expect(page.locator(".cm-tree-node-actions:not([hidden])")).toHaveCount(0);
+    await expect(page.locator(".cm-plot-edit-frame:not([hidden])")).toHaveCount(0);
+    await expect(groupInput).toBeFocused();
     await page.evaluate(() => chart.undo());
     expect(await page.evaluate(() => chart.data().groups[0].label)).toBe("Rename");
     await expect(tooltip).toHaveAttribute("aria-hidden", "true");
@@ -830,6 +837,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await expect(labelEdit).toHaveCSS("opacity", "1");
     await page.mouse.move(boxes[0].x, boxes[0].y);
     await expect(page.getByRole("button", { name: "Edit annotation panel Panel one" })).toBeVisible();
+    await expect(page.locator(".cm-annotation-frame:not(.cm-annotation-add)")).toHaveCSS("border-top-width", "0px");
     expect(await labelEdit.getAttribute("data-revealed")).toBeNull();
     const beforeCamera = await page.evaluate(() => chart.state().camera);
     await page.mouse.move(boxes[0].x, boxes[0].y);
@@ -844,6 +852,12 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await page.mouse.move(boxes[1].x + 1, boxes[1].y);
     await page.getByRole("button", { name: "Edit 2 annotation panels", exact: true }).click();
     const menu = page.getByRole("dialog", { name: "Annotation panel settings", exact: true });
+    await expect(page.locator(".cm-annotation-frame:not(.cm-annotation-add)")).toBeHidden();
+    const tree = await page.evaluate(() => chart.screenBounds({ treeNodes: ["pair"] }));
+    await page.mouse.move((tree.left + tree.right) / 2, (tree.top + tree.bottom) / 2);
+    await expect(page.locator(".cm-tree-node-actions:not([hidden])")).toHaveCount(0);
+    await expect(page.locator(".cm-plot-edit-frame:not([hidden])")).toHaveCount(0);
+    await expect(menu).toBeVisible();
     expect(await page.evaluate(() => {
       const menu = document.querySelector(".cm-annotation-menu"), outline = document.querySelector(".cm-annotation-selected");
       const rect = outline.getBoundingClientRect(), left = menu.style.left, top = menu.style.top;
@@ -1338,6 +1352,11 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await plotButton.click();
     const plotMenu = page.getByRole("dialog", { name: "Plot settings" });
     await expect(plotMenu.getByText("These settings apply to all clusters in the figure.")).toBeVisible();
+    const tree = await page.evaluate(() => chart.screenBounds({ treeNodes: ["pair"] }));
+    await page.mouse.move((tree.left + tree.right) / 2, (tree.top + tree.bottom) / 2);
+    await expect(page.locator(".cm-tree-node-actions:not([hidden])")).toHaveCount(0);
+    await expect(page.locator(".cm-plot-edit-frame:not([hidden])")).toHaveCount(0);
+    await expect(plotMenu).toBeVisible();
     await expect(plotMenu.getByRole("spinbutton", { name: "Cluster spacing" })).toBeVisible();
     await expect(plotMenu.getByRole("checkbox", { name: "Show gene labels" })).toBeVisible();
     await expect(plotMenu.getByRole("checkbox", { name: "Show links" })).toBeVisible();

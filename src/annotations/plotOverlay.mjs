@@ -83,6 +83,7 @@ export function createPlotOverlay({ container, chart }) {
   const openMenu = (target, button) => {
     if (!target) return;
     active = target; opener = button; anchor = button.getBoundingClientRect();
+    context.onEditMenuOpen?.();
     menu.replaceChildren(); menu.setAttribute("aria-label", `${active.label} settings`);
     const header = doc.createElement("header"), title = doc.createElement("strong"), closeButton = doc.createElement("button");
     title.textContent = `${active.label} settings`; closeButton.type = "button"; closeButton.textContent = "×";
