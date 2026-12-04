@@ -62,6 +62,18 @@ test("the large legend edit button remains reachable while moving across the leg
   await expect(page.getByRole("dialog", { name: "Legend settings" })).toBeVisible();
 });
 
+test("figure settings load on keyboard activation and return focus on close", async ({ page }) => {
+  const button = page.getByRole("button", { name: "Edit cluster labels" });
+  await expect(button).toBeVisible();
+  await expect(page.locator(".cm-plot-edit-menu")).toHaveCount(0);
+  await button.focus(); await button.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Cluster labels settings" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(button).toBeFocused();
+});
+
 test("configuration snapshots and listener payloads cannot mutate live settings", async ({ page }) => {
   const result = await page.evaluate(() => {
     const palette = ["red", "blue"];
@@ -1119,18 +1131,15 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
-  test(`${renderer}: cluster labels and plot background expose scoped figure settings`, async ({ page }) => {
+  test(`${renderer}: figure controls expose scoped settings without hover boxes`, async ({ page }) => {
     await page.evaluate((renderer) => {
       if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
       chart.config({ plot: { renderer } }); chart.clearHistory();
     }, renderer);
     const labels = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
     await page.mouse.move((labels.left + labels.right) / 2, (labels.top + labels.bottom) / 2);
-    const labelButton = page.getByRole("button", { name: "Edit cluster labels" });
-    await expect(labelButton).toBeVisible();
-    const labelButtonBox = await labelButton.boundingBox();
-    await page.mouse.move(labelButtonBox.x + labelButtonBox.width / 2, labelButtonBox.y + labelButtonBox.height / 2, { steps: 15 });
-    await page.mouse.click(labelButtonBox.x + labelButtonBox.width / 2, labelButtonBox.y + labelButtonBox.height / 2);
+    await expect(page.locator(".cm-plot-edit-frame:not([hidden])")).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit cluster labels" }).click();
     const labelMenu = page.getByRole("dialog", { name: "Cluster labels settings" });
     await expect(labelMenu.getByText("These settings apply to all cluster labels.")).toBeVisible();
     await labelMenu.getByRole("combobox", { name: "Label alignment" }).selectOption("right");
@@ -1141,11 +1150,8 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       return { x: (a.left + a.right) / 2, y: (a.bottom + b.top) / 2 };
     });
     await page.mouse.move(point.x, point.y);
-    const plotButton = page.getByRole("button", { name: "Edit plot", exact: true });
-    await expect(plotButton).toBeVisible();
-    const plotButtonBox = await plotButton.boundingBox();
-    await page.mouse.move(plotButtonBox.x + plotButtonBox.width / 2, plotButtonBox.y + plotButtonBox.height / 2, { steps: 30 });
-    await page.mouse.click(plotButtonBox.x + plotButtonBox.width / 2, plotButtonBox.y + plotButtonBox.height / 2);
+    await expect(page.locator(".cm-plot-edit-frame:not([hidden])")).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit plot", exact: true }).click();
     const plotMenu = page.getByRole("dialog", { name: "Plot settings" });
     await expect(plotMenu.getByText("These settings apply to all clusters in the figure.")).toBeVisible();
     await expect(plotMenu.getByRole("spinbutton", { name: "Cluster spacing" })).toBeVisible();

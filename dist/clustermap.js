@@ -11704,75 +11704,6 @@
       indexPrepared: compactLinksChanged };
   }
 
-  function containsRect({ x, y, width, height }, point) {
-    return (
-      point.x >= x &&
-      point.x <= x + width &&
-      point.y >= y &&
-      point.y <= y + height
-    );
-  }
-
-  function pointOnSegment(point, start, end) {
-    const cross =
-      (point.y - start.y) * (end.x - start.x) -
-      (point.x - start.x) * (end.y - start.y);
-    if (Math.abs(cross) > Number.EPSILON) return false;
-    return (
-      point.x >= Math.min(start.x, end.x) &&
-      point.x <= Math.max(start.x, end.x) &&
-      point.y >= Math.min(start.y, end.y) &&
-      point.y <= Math.max(start.y, end.y)
-    );
-  }
-
-  function nearSegment(point, start, end, margin) {
-    const dx = end.x - start.x, dy = end.y - start.y, length = dx * dx + dy * dy;
-    const t = length ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0;
-    return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy) <= margin;
-  }
-
-  function containsPolygon({ points, strokeWidth = 0 }, point) {
-    let inside = false;
-    for (let index = 0, previous = points.length - 2; index < points.length; previous = index, index += 2) {
-      const start = { x: points[previous], y: points[previous + 1] };
-      const end = { x: points[index], y: points[index + 1] };
-      if (pointOnSegment(point, start, end) || strokeWidth > 0 && nearSegment(point, start, end, strokeWidth / 2)) return true;
-      const crosses = (start.y > point.y) !== (end.y > point.y);
-      if (crosses && point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x) {
-        inside = !inside;
-      }
-    }
-    return inside;
-  }
-
-  function containsRegion(region, point) {
-    if (region.type === "circle") return Math.hypot(point.x - region.x, point.y - region.y) <= region.radius + (region.strokeWidth ?? 0) / 2;
-    if (region.type === "rect") return containsRect(region, point);
-    if (region.type === "polygon") return containsPolygon(region, point);
-    return false;
-  }
-
-  /**
-   * Returns the topmost semantic interaction target at a chart-world point.
-   * The spatial indexes limit precise region tests to records whose extents
-   * contain the pointer. Reverse painter order gives genes and trim handles
-   * precedence over a locus move region.
-   */
-  function hitTest(scene, point) {
-    for (const uid of queryPointOrdered(scene.index.genes, point).reverse()) {
-      const region = scene.hitRegions.genes.get(uid);
-      if (region && containsRegion(region, point)) return region;
-    }
-    for (const uid of queryPointOrdered(scene.index.hitLoci, point).reverse()) {
-      const regions = scene.hitRegions.loci.get(uid);
-      for (const region of [regions?.trimRight, regions?.trimLeft, regions?.move]) {
-        if (region && containsRegion(region, point)) return region;
-      }
-    }
-    return null;
-  }
-
   /** Rollup embeds these files; unbundled browser modules load them by URL. */
 
   function installStyle(root, id, css) {
@@ -11857,7 +11788,7 @@ ${attribute("auto")} { --_cm-ui-scheme:light dark; }
   const lightControlStyles = controlStyles.replaceAll(":where(:host,.cm-ui)", ".cm-ui");
 
   const css$1 = uiAppearanceStyles(":where(.cm-chart,.cm-ui)") + lightControlStyles +
-    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n";
+    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; bottom:8px; left:50%; transform:translateX(-50%); display:flex; gap:2px; padding:2px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:5px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { min-height:26px; padding:3px 9px; border:0; border-radius:3px; background:transparent; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
 
   /** Figure colours are independent of the interface/system theme. */
   function figureConfig(config) {
@@ -12524,6 +12455,75 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return { fill, stroke };
   }
 
+  function containsRect({ x, y, width, height }, point) {
+    return (
+      point.x >= x &&
+      point.x <= x + width &&
+      point.y >= y &&
+      point.y <= y + height
+    );
+  }
+
+  function pointOnSegment(point, start, end) {
+    const cross =
+      (point.y - start.y) * (end.x - start.x) -
+      (point.x - start.x) * (end.y - start.y);
+    if (Math.abs(cross) > Number.EPSILON) return false;
+    return (
+      point.x >= Math.min(start.x, end.x) &&
+      point.x <= Math.max(start.x, end.x) &&
+      point.y >= Math.min(start.y, end.y) &&
+      point.y <= Math.max(start.y, end.y)
+    );
+  }
+
+  function nearSegment(point, start, end, margin) {
+    const dx = end.x - start.x, dy = end.y - start.y, length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0;
+    return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy) <= margin;
+  }
+
+  function containsPolygon({ points, strokeWidth = 0 }, point) {
+    let inside = false;
+    for (let index = 0, previous = points.length - 2; index < points.length; previous = index, index += 2) {
+      const start = { x: points[previous], y: points[previous + 1] };
+      const end = { x: points[index], y: points[index + 1] };
+      if (pointOnSegment(point, start, end) || strokeWidth > 0 && nearSegment(point, start, end, strokeWidth / 2)) return true;
+      const crosses = (start.y > point.y) !== (end.y > point.y);
+      if (crosses && point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function containsRegion(region, point) {
+    if (region.type === "circle") return Math.hypot(point.x - region.x, point.y - region.y) <= region.radius + (region.strokeWidth ?? 0) / 2;
+    if (region.type === "rect") return containsRect(region, point);
+    if (region.type === "polygon") return containsPolygon(region, point);
+    return false;
+  }
+
+  /**
+   * Returns the topmost semantic interaction target at a chart-world point.
+   * The spatial indexes limit precise region tests to records whose extents
+   * contain the pointer. Reverse painter order gives genes and trim handles
+   * precedence over a locus move region.
+   */
+  function hitTest(scene, point) {
+    for (const uid of queryPointOrdered(scene.index.genes, point).reverse()) {
+      const region = scene.hitRegions.genes.get(uid);
+      if (region && containsRegion(region, point)) return region;
+    }
+    for (const uid of queryPointOrdered(scene.index.hitLoci, point).reverse()) {
+      const regions = scene.hitRegions.loci.get(uid);
+      for (const region of [regions?.trimRight, regions?.trimLeft, regions?.move]) {
+        if (region && containsRegion(region, point)) return region;
+      }
+    }
+    return null;
+  }
+
   /** Select scene records intersecting a world-space viewport, in painter order. */
   function sceneRecordsInViewport(scene, viewport, include = {}) {
     if (!viewport || !scene?.index) return null;
@@ -12663,10 +12663,10 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return worldViewport(camera, dimensions || canvas.getBoundingClientRect(), overscan);
   }
 
-  function clusterLabelHit(context, scene, point, config, candidates = null) {
+  function clusterLabelHit(context, scene, point, config) {
     const label = clusterLabelLayout(config);
     const measureText = canvasTextMeasurer(context, scene);
-    for (const cluster of (candidates ? candidates.slice().reverse() : [...scene.clusters.values()].reverse())) {
+    for (const cluster of [...scene.clusters.values()].reverse()) {
       if (point.y < cluster.y + label.top || point.y > cluster.y + label.bottom) continue;
       const anchorX = cluster.x + cluster.info.x;
       const width = clusterLabelWidth(clusterDisplayName(cluster.source), cluster.info.locusText, config, measureText);
@@ -18371,7 +18371,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let disposeRasterInteraction = () => {};
     let rasterHitSurface = null;
     let retainedOverlay = null;
-    let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null;
+    let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
     const clearPlotUiTrigger = () => {
       if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
       plotUiTrigger = null;
@@ -19444,7 +19444,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=fb689e4b52a7').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=71834e7324ea').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19462,31 +19462,22 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         annotationUiContext = null;
         annotationOverlay?.dispose(); annotationOverlay = null;
       }
-      let labelRows = null;
       plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-        getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation),
-        plotHit: (event) => {
-          const surface = chartSurface(), scene = runtime.getScene();
-          const point = worldPoint(surface, event, getCamera(chartState));
-          if (hitTest(scene, point)) return null;
-          figureMeasurementContext ||= container.node().ownerDocument.createElement("canvas").getContext("2d");
-          labelRows ||= [...scene.clusters.values()].sort((a, b) => a.y - b.y);
-          const labelLayout = clusterLabelLayout(runtime.renderConfig);
-          let low = 0, high = labelRows.length;
-          while (low < high) {
-            const mid = (low + high) >>> 1;
-            if (labelRows[mid].y < point.y - labelLayout.bottom) low = mid + 1; else high = mid;
-          }
-          const candidates = [];
-          for (let i = low; i < labelRows.length && labelRows[i].y <= point.y - labelLayout.top; i++) candidates.push(labelRows[i]);
-          const label = clusterLabelHit(figureMeasurementContext, scene, point, runtime.renderConfig, candidates);
-          if (label) return { clusterUid: label.clusterUid };
-          const bounds = scene.bounds;
-          if (!bounds || point.x < bounds.minX || point.x > bounds.maxX || point.y < bounds.minY || point.y > bounds.maxY) return null;
-          const rect = surface.getBoundingClientRect(), camera = getCamera(chartState);
-          return { plot: { left: rect.left + camera.x + bounds.minX * camera.k, top: rect.top + camera.y + bounds.minY * camera.k,
-            right: rect.left + camera.x + bounds.maxX * camera.k, bottom: rect.top + camera.y + bounds.maxY * camera.k } };
-        } };
+        getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation) };
+      if (!plotSettingsToolbar) {
+        const toolbar = container.node().ownerDocument.createElement("div");
+        toolbar.className = "cm-plot-settings-toolbar";
+        toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
+        for (const [label, kind] of [["Labels", "labels"], ["Plot", "plot"]]) {
+          const button = container.node().ownerDocument.createElement("button");
+          button.type = "button"; button.textContent = label; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
+          button.setAttribute("aria-haspopup", "dialog");
+          button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));
+          toolbar.append(button);
+        }
+        container.node().append(toolbar); plotSettingsToolbar = toolbar;
+      }
+      plotSettingsToolbar.hidden = !data.clusters?.length;
       if (plotOverlay) plotOverlay.update(plotUiContext);
       else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
         clearPlotUiTrigger();
@@ -19495,17 +19486,23 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           clearPlotUiTrigger();
           const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons,
             shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey };
-          plotUiLoad = import('./annotationOverlay.mjs?v=fb689e4b52a7').then(({ createPlotOverlay }) => {
-            if (!plotUiContext || !container) return;
-            plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
-            plotOverlay.update(plotUiContext);
-            if (plotUiContext.surface === surface) plotOverlay.move(point);
-          }).catch((error) => console.error("Could not load plot editing controls", error))
-            .finally(() => { plotUiLoad = null; });
+          loadPlotUi().then((overlay) => { if (overlay && plotUiContext?.surface === surface) overlay.move(point); });
         };
         plotUiTrigger = { surface, handler };
         surface.addEventListener("pointermove", handler);
       }
+    }
+
+    function loadPlotUi() {
+      if (plotOverlay) return Promise.resolve(plotOverlay);
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=71834e7324ea').then(({ createPlotOverlay }) => {
+        if (!plotUiContext || !container) return null;
+        plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
+        plotOverlay.update(plotUiContext);
+        return plotOverlay;
+      }).catch((error) => { console.error("Could not load plot editing controls", error); return null; })
+        .finally(() => { plotUiLoad = null; });
+      return plotUiLoad;
     }
 
     function fitInitialView(surface, scene) {
@@ -19978,6 +19975,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       annotationUiContext = null;
       annotationOverlay?.dispose(); annotationOverlay = null;
       plotUiContext = null; clearPlotUiTrigger(); plotOverlay?.dispose(); plotOverlay = null;
+      plotSettingsToolbar?.remove(); plotSettingsToolbar = null;
       stateSnapshots.reset();
       cancelTreePresentationPreview();
       disposeRasterInteraction();

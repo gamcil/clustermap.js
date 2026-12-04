@@ -22,3 +22,7 @@
 .cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }
 .cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }
 .cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }
+.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; bottom:8px; left:50%; transform:translateX(-50%); display:flex; gap:2px; padding:2px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:5px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; }
+.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }
+.cm-plot-settings-toolbar button { min-height:26px; padding:3px 9px; border:0; border-radius:3px; background:transparent; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; }
+.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }

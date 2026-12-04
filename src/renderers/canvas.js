@@ -53,10 +53,10 @@ export function canvasWorldViewport(canvas, camera, overscan = 20, dimensions = 
   return worldViewport(camera, dimensions || canvas.getBoundingClientRect(), overscan);
 }
 
-export function clusterLabelHit(context, scene, point, config, candidates = null) {
+function clusterLabelHit(context, scene, point, config) {
   const label = clusterLabelLayout(config);
   const measureText = canvasTextMeasurer(context, scene);
-  for (const cluster of (candidates ? candidates.slice().reverse() : [...scene.clusters.values()].reverse())) {
+  for (const cluster of [...scene.clusters.values()].reverse()) {
     if (point.y < cluster.y + label.top || point.y > cluster.y + label.bottom) continue;
     const anchorX = cluster.x + cluster.info.x;
     const width = clusterLabelWidth(clusterDisplayName(cluster.source), cluster.info.locusText, config, measureText);

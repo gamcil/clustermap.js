@@ -1168,6 +1168,12 @@ test("selection toolbar and minimap remain separate in a narrow plot", async ({ 
     const a = await toolbar.boundingBox(), b = await minimap.boundingBox();
     return a.y >= b.y + b.height || a.x + a.width <= b.x;
   }).toBe(true);
+  const figureControls = page.locator("#plot .cm-plot-settings-toolbar");
+  await expect(figureControls).toBeVisible();
+  for (const other of [toolbar, minimap]) {
+    const a = await figureControls.boundingBox(), b = await other.boundingBox();
+    expect(a.y >= b.y + b.height || b.y >= a.y + a.height || a.x >= b.x + b.width || b.x >= a.x + a.width).toBe(true);
+  }
   await toolbar.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(toolbar).toBeHidden();
 });

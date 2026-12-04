@@ -42,15 +42,12 @@ import { updateSvgAnnotationViewport } from "../annotations/render.mjs";
 import { applyChartOperations } from "../data/operations.mjs";
 import { isTreePresentationOperation, isTreeTopologyOperation, inverseTreeOperation, applyTreeOperation } from "../tree/operations.mjs";
 import { fitCameraForBounds, worldViewport, worldPoint } from "../scene/camera.mjs";
-import { hitTest } from "../scene/hitTest.mjs";
-import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
 import { applyTheme, resolveTheme } from "../ui/theme.mjs";
 import { validateUiAppearance } from "../ui/appearance.mjs";
 import { createHtmlOverlay } from "../ui/overlay.js";
 import { createInteractionController } from "../interaction/controller.mjs";
 import {
   hitTestCanvas,
-  clusterLabelHit,
   renderCanvas,
   CANVAS_LAYERS,
 } from "../renderers/canvas.js";
@@ -177,7 +174,7 @@ export default function clusterMap() {
   let disposeRasterInteraction = () => {};
   let rasterHitSurface = null;
   let retainedOverlay = null;
-  let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null;
+  let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
   const clearPlotUiTrigger = () => {
     if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
     plotUiTrigger = null;
@@ -1268,31 +1265,22 @@ export default function clusterMap() {
       annotationUiContext = null;
       annotationOverlay?.dispose(); annotationOverlay = null;
     }
-    let labelRows = null;
     plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation),
-      plotHit: (event) => {
-        const surface = chartSurface(), scene = runtime.getScene();
-        const point = worldPoint(surface, event, getCamera(chartState));
-        if (hitTest(scene, point)) return null;
-        figureMeasurementContext ||= container.node().ownerDocument.createElement("canvas").getContext("2d");
-        labelRows ||= [...scene.clusters.values()].sort((a, b) => a.y - b.y);
-        const labelLayout = clusterLabelLayout(runtime.renderConfig);
-        let low = 0, high = labelRows.length;
-        while (low < high) {
-          const mid = (low + high) >>> 1;
-          if (labelRows[mid].y < point.y - labelLayout.bottom) low = mid + 1; else high = mid;
-        }
-        const candidates = [];
-        for (let i = low; i < labelRows.length && labelRows[i].y <= point.y - labelLayout.top; i++) candidates.push(labelRows[i]);
-        const label = clusterLabelHit(figureMeasurementContext, scene, point, runtime.renderConfig, candidates);
-        if (label) return { clusterUid: label.clusterUid };
-        const bounds = scene.bounds;
-        if (!bounds || point.x < bounds.minX || point.x > bounds.maxX || point.y < bounds.minY || point.y > bounds.maxY) return null;
-        const rect = surface.getBoundingClientRect(), camera = getCamera(chartState);
-        return { plot: { left: rect.left + camera.x + bounds.minX * camera.k, top: rect.top + camera.y + bounds.minY * camera.k,
-          right: rect.left + camera.x + bounds.maxX * camera.k, bottom: rect.top + camera.y + bounds.maxY * camera.k } };
-      } };
+      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation) };
+    if (!plotSettingsToolbar) {
+      const toolbar = container.node().ownerDocument.createElement("div");
+      toolbar.className = "cm-plot-settings-toolbar";
+      toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
+      for (const [label, kind] of [["Labels", "labels"], ["Plot", "plot"]]) {
+        const button = container.node().ownerDocument.createElement("button");
+        button.type = "button"; button.textContent = label; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
+        button.setAttribute("aria-haspopup", "dialog");
+        button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));
+        toolbar.append(button);
+      }
+      container.node().append(toolbar); plotSettingsToolbar = toolbar;
+    }
+    plotSettingsToolbar.hidden = !data.clusters?.length;
     if (plotOverlay) plotOverlay.update(plotUiContext);
     else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
       clearPlotUiTrigger();
@@ -1301,17 +1289,23 @@ export default function clusterMap() {
         clearPlotUiTrigger();
         const point = { clientX: event.clientX, clientY: event.clientY, buttons: event.buttons,
           shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey };
-        plotUiLoad = import("../annotations/overlay.mjs").then(({ createPlotOverlay }) => {
-          if (!plotUiContext || !container) return;
-          plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
-          plotOverlay.update(plotUiContext);
-          if (plotUiContext.surface === surface) plotOverlay.move(point);
-        }).catch((error) => console.error("Could not load plot editing controls", error))
-          .finally(() => { plotUiLoad = null; });
+        loadPlotUi().then((overlay) => { if (overlay && plotUiContext?.surface === surface) overlay.move(point); });
       };
       plotUiTrigger = { surface, handler };
       surface.addEventListener("pointermove", handler);
     }
+  }
+
+  function loadPlotUi() {
+    if (plotOverlay) return Promise.resolve(plotOverlay);
+    if (!plotUiLoad) plotUiLoad = import("../annotations/overlay.mjs").then(({ createPlotOverlay }) => {
+      if (!plotUiContext || !container) return null;
+      plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
+      plotOverlay.update(plotUiContext);
+      return plotOverlay;
+    }).catch((error) => { console.error("Could not load plot editing controls", error); return null; })
+      .finally(() => { plotUiLoad = null; });
+    return plotUiLoad;
   }
 
   function fitInitialView(surface, scene) {
@@ -1784,6 +1778,7 @@ export default function clusterMap() {
     annotationUiContext = null;
     annotationOverlay?.dispose(); annotationOverlay = null;
     plotUiContext = null; clearPlotUiTrigger(); plotOverlay?.dispose(); plotOverlay = null;
+    plotSettingsToolbar?.remove(); plotSettingsToolbar = null;
     stateSnapshots.reset();
     cancelTreePresentationPreview();
     disposeRasterInteraction();

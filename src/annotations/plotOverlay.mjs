@@ -12,13 +12,13 @@ const targets = [
 ];
 
 const labelTarget = {
-  label: "Cluster labels", section: "clusters-loci", button: "Edit labels",
+  label: "Cluster labels", section: "clusters-loci",
   paths: ["cluster.alignLabels", "cluster.labelAlignment", "cluster.hideLocusLabels", "cluster.hideLocusCoordinates",
     "cluster.nameFontSize", "cluster.lociFontSize"],
   description: "These settings apply to all cluster labels.",
 };
 const plotTarget = {
-  key: "plot", label: "Plot", button: "Edit plot", sections: ["clusters-loci", "genes", "links"],
+  key: "plot", label: "Plot", sections: ["clusters-loci", "genes", "links"],
   paths: ["cluster.spacing", "locus.", "gene.", "link."],
   description: "These settings apply to all clusters in the figure.",
 };
@@ -36,13 +36,14 @@ export function createPlotOverlay({ container, chart }) {
   classifyControl(edit); edit.setAttribute("aria-haspopup", "dialog"); frame.append(edit);
   const menu = make("div", "cm-ui cm-data-ui cm-popover cm-annotation-ui cm-plot-edit-menu");
   menu.hidden = true; menu.setAttribute("role", "dialog");
-  let context = null, surface = null, active = null, current = null, cache = null, timer = null;
+  let context = null, surface = null, active = null, current = null, opener = null, cache = null, timer = null;
   const hide = () => { clearTimeout(timer); timer = null; if (!active) { frame.hidden = true; current = null; } };
   const scheduleHide = () => { clearTimeout(timer); timer = setTimeout(hide, 250); };
   const close = (focus = false) => {
     const hadMenu = Boolean(active);
     active = null; menu.hidden = true; menu.replaceChildren(); frame.hidden = true; current = null;
-    if (focus && hadMenu) surface?.focus?.({ preventScroll: true });
+    if (focus && hadMenu) (opener?.isConnected ? opener : surface)?.focus?.({ preventScroll: true });
+    opener = null;
   };
   const rects = () => {
     const scene = context.getScene(), camera = context.getCamera(), box = surface.getBoundingClientRect();
@@ -57,36 +58,23 @@ export function createPlotOverlay({ container, chart }) {
     const right = Math.min(bounds.right - 2, rect.right + 8, win.innerWidth), bottom = Math.min(bounds.bottom - 2, rect.bottom + 8, win.innerHeight);
     if (right <= left || bottom <= top) { frame.hidden = true; return; }
     frame.hidden = false;
-    frame.classList.toggle("cm-plot-label-frame", area === current && area.label === "Cluster labels");
     Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
-    if (area.label === "Cluster labels") {
-      edit.style.left = right + 100 <= Math.min(bounds.right, win.innerWidth) ? "calc(100% + 6px)" : "auto";
-      edit.style.right = edit.style.left === "auto" ? "calc(100% + 6px)" : "auto";
-      frame.classList.toggle("cm-plot-label-frame--left", edit.style.left === "auto");
-    } else { edit.style.left = ""; edit.style.right = ""; }
-    edit.textContent = area.button || "Edit";
+    edit.textContent = "Edit";
     edit.setAttribute("aria-label", `Edit ${area.label.toLowerCase()}`);
   };
   const move = (event) => {
     if (active || event.buttons || context.isBusy()) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) { hide(); return; }
-    let area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
-    if (!area) {
-      const hit = context.plotHit(event);
-      if (hit?.clusterUid !== undefined) {
-        const rect = chart.screenBounds({ clusterLabels: [hit.clusterUid] });
-        if (rect) area = { ...labelTarget, key: `label:${String(hit.clusterUid)}`, rect };
-      } else if (hit?.plot) area = { ...plotTarget, rect: hit.plot };
-    }
+    const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
     if (!area) { scheduleHide(); return; }
     clearTimeout(timer);
     if (current?.key === area.key && !frame.hidden) return;
     current = area; place(area);
   };
   const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
-  edit.onclick = () => {
-    if (!current) return;
-    active = current; const anchor = edit.getBoundingClientRect();
+  const openMenu = (target, button) => {
+    if (!target) return;
+    active = target; opener = button; const anchor = button.getBoundingClientRect();
     menu.replaceChildren(); menu.setAttribute("aria-label", `${active.label} settings`);
     const header = doc.createElement("header"), title = doc.createElement("strong"), closeButton = doc.createElement("button");
     title.textContent = `${active.label} settings`; closeButton.type = "button"; closeButton.textContent = "×";
@@ -108,7 +96,8 @@ export function createPlotOverlay({ container, chart }) {
     menu.style.top = `${Math.max(8, Math.min(anchor.top, win.innerHeight - rect.height - 8))}px`;
     frame.hidden = true;
   };
-  const outside = (event) => { if (active && !event.composedPath().includes(menu) && !event.composedPath().includes(frame)) close(); };
+  edit.onclick = () => openMenu(current, edit);
+  const outside = (event) => { if (active && !event.composedPath().includes(menu) && !event.composedPath().includes(frame) && !event.composedPath().includes(opener)) close(); };
   const escape = (event) => {
     if (event.key === "Escape" && active) { event.preventDefault(); close(true); }
     else if (!active && ["Shift", "Control", "Meta", "Alt"].includes(event.key)) hide();
@@ -124,6 +113,7 @@ export function createPlotOverlay({ container, chart }) {
       if (!active) hide();
     },
     move,
+    open(kind, button) { openMenu(kind === "labels" ? labelTarget : plotTarget, button); },
     refresh() { cache = null; if (!active) hide(); },
     dispose() { clearTimeout(timer); detach(); win.removeEventListener("click", outside); win.removeEventListener("keydown", escape); menu.remove(); frame.remove(); },
   };
