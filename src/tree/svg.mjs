@@ -56,7 +56,6 @@ export function renderSvgTree(plot, tree, scene, config, interactions, transitio
     .attr("stroke-dasharray", layout.guide.dash.join(" ")).attr("pointer-events", "none");
   const interactive = (selection) => {
     const hint = (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "collapse rows"}; press right arrow for actions or open context menu`;
-    selection.selectAll("title").data((node) => [node]).join("title").text(hint);
     return selection.attr("cursor", "pointer")
     .attr("tabindex", 0).attr("role", "button").attr("aria-label", hint)
     .attr("aria-expanded", (node) => String(!node.rowCollapsed))

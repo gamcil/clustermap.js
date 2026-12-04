@@ -37,7 +37,6 @@ export function createRasterInteraction({
     const locusUid = locusForTarget(target);
     if (setHoverLocus(locusUid) || warm) warmLocus(locusUid);
     setCursor(surface, cursorForTarget(target));
-    surface.title = target?.action === "tree-node" ? actions.treeNodeHint?.(target.nodeUid) || "" : "";
   };
 
   const startGesture = (surface, event, target) => {

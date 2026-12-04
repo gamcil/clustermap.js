@@ -793,9 +793,6 @@ export default function clusterMap() {
     },
     hideTreeActions: () => treeNodeActions?.scheduleHide(),
     focusTreeActions: () => treeNodeActions?.focus(),
-    treeNodeHint: (uid) => model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed
-      ? "Click to expand rows; right-click for tree options"
-      : "Click to collapse rows; right-click for tree options",
     activateTreeNode: (uid) => {
       const collapsed = model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed;
       my.patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],

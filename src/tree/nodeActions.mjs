@@ -9,7 +9,21 @@ export function createTreeNodeActions(host, { rotate, toggle, isCollapsed }) {
   const rotateButton = doc.createElement("button");
   const toggleButton = doc.createElement("button");
   rotateButton.type = toggleButton.type = "button";
-  rotateButton.textContent = "↻";
+  const icon = (paths) => {
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    return svg;
+  };
+  const rotateIcon = icon(["M5 13V3m-2 2 2-2 2 2", "M11 3v10m-2-2 2 2 2-2"]);
+  const collapseIcon = icon(["M8 2v4m-2-2 2 2 2-2", "M8 14v-4m-2 2 2-2 2 2", "M3 8h10"]);
+  const expandIcon = icon(["M8 6V2M6 4l2-2 2 2", "M8 10v4m-2-2 2 2 2-2", "M3 8h10"]);
+  rotateButton.append(rotateIcon);
   rotateButton.title = "Rotate branches";
   rotateButton.setAttribute("aria-label", "Rotate branches");
   panel.append(rotateButton, toggleButton);
@@ -32,7 +46,7 @@ export function createTreeNodeActions(host, { rotate, toggle, isCollapsed }) {
       uid = nodeUid;
       const collapsed = isCollapsed(uid);
       const action = collapsed ? "Expand rows" : "Collapse rows";
-      toggleButton.textContent = collapsed ? "▸" : "▾";
+      toggleButton.replaceChildren(collapsed ? expandIcon : collapseIcon);
       toggleButton.title = action;
       toggleButton.setAttribute("aria-label", action);
       const hostRect = host.getBoundingClientRect();

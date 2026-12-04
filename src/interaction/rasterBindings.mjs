@@ -25,7 +25,6 @@ export function createRasterInteractionBindings({
     actions: {
       geneClick: (event, geneUid) => interactions.onGeneClick?.(event, getGene(geneUid)),
       activateTreeNode: (nodeUid) => interactions.activateTreeNode?.(nodeUid),
-      treeNodeHint: (nodeUid) => interactions.treeNodeHint?.(nodeUid),
       showTreeActions: interactions.showTreeActions,
       hideTreeActions: interactions.hideTreeActions,
       treeMenu: interactions.showTreeMenu,
