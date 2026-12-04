@@ -19466,9 +19466,10 @@ function clusterMap() {
       const toolbar = container.node().ownerDocument.createElement("div");
       toolbar.className = "cm-plot-settings-toolbar";
       toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
-      for (const [label, kind] of [["Labels", "labels"], ["Plot", "plot"]]) {
+      for (const kind of ["labels", "plot"]) {
         const button = container.node().ownerDocument.createElement("button");
-        button.type = "button"; button.textContent = label; button.dataset.kind = kind; button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
+        button.type = "button"; button.textContent = "Edit"; button.dataset.kind = kind;
+        button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
         button.setAttribute("aria-haspopup", "dialog");
         button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));
         toolbar.append(button);

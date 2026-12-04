@@ -1152,6 +1152,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     const labels = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
     const labelButton = page.getByRole("button", { name: "Edit cluster labels" });
     const plotButton = page.getByRole("button", { name: "Edit plot", exact: true });
+    await expect(labelButton).toHaveText("Edit"); await expect(plotButton).toHaveText("Edit");
     await expect(labelButton).toHaveCSS("opacity", "0");
     await expect(plotButton).toHaveCSS("opacity", "0");
     await page.mouse.move((labels.left + labels.right) / 2, (labels.top + labels.bottom) / 2);
