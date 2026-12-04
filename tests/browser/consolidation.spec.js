@@ -33,6 +33,32 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("the large legend edit button remains reachable while moving across the legend", async ({ page }) => {
+  await page.evaluate(async () => {
+    const project = await (await fetch("/fixtures/clinker-project-heatmap.json")).json();
+    chart.data(project.data);
+    chart.config({ ...project.config, plot: { ...project.config.plot, renderer: "canvas", transitionDuration: 0 }, legend: { ...project.config.legend, show: true } });
+    if (project.state) chart.state(project.state);
+    const legend = chart.screenBounds({ legend: true }), state = chart.state();
+    state.camera.x += 200 - legend.left; state.camera.y += 200 - legend.top;
+    chart.state(state);
+  });
+  const box = await page.evaluate(() => chart.screenBounds({ legend: true }));
+  const surface = await page.locator("canvas.clusterMapCanvas").boundingBox();
+  const left = Math.max(box.left, surface.x), right = Math.min(box.right, surface.x + surface.width);
+  const top = Math.max(box.top, surface.y), bottom = Math.min(box.bottom, surface.y + surface.height);
+  expect(right).toBeGreaterThan(left); expect(bottom).toBeGreaterThan(top);
+  await page.mouse.move(left + (right - left) * 0.4, top + (bottom - top) * 0.6);
+  const edit = page.getByRole("button", { name: "Edit legend", exact: true });
+  await expect(edit).toBeVisible();
+  const start = await edit.boundingBox();
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2, { steps: 20 });
+  const end = await edit.boundingBox();
+  expect(end.x).toBeCloseTo(start.x, 1); expect(end.y).toBeCloseTo(start.y, 1);
+  await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
+  await expect(page.getByRole("dialog", { name: "Legend settings" })).toBeVisible();
+});
+
 test("configuration snapshots and listener payloads cannot mutate live settings", async ({ page }) => {
   const result = await page.evaluate(() => {
     const palette = ["red", "blue"];
@@ -1104,7 +1130,14 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const bounds = await page.evaluate((key) => chart.screenBounds({ [key]: true }), key);
       expect(bounds).not.toBeNull();
       await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
-      await page.getByRole("button", { name: `Edit ${label}`, exact: true }).click();
+      const edit = page.getByRole("button", { name: `Edit ${label}`, exact: true });
+      await expect(edit).toBeVisible();
+      const position = await edit.boundingBox();
+      await page.mouse.move(position.x + position.width / 2, position.y + position.height / 2, { steps: 12 });
+      const afterMove = await edit.boundingBox();
+      expect(afterMove.x).toBeCloseTo(position.x, 1);
+      expect(afterMove.y).toBeCloseTo(position.y, 1);
+      await page.mouse.click(position.x + position.width / 2, position.y + position.height / 2);
       const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
       await expect(dialog).toBeVisible();
       const control = dialog.getByRole("spinbutton", { name: field, exact: true });

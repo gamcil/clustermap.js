@@ -54,7 +54,9 @@ export function createPlotOverlay({ container, chart }) {
     if (active || event.buttons || context.isBusy()) return;
     const area = rects().find(({ rect }) => event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8 && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8);
     if (!area) { scheduleHide(); return; }
-    clearTimeout(timer); current = area; place(area, event.clientX, event.clientY);
+    clearTimeout(timer);
+    if (current?.key === area.key && !frame.hidden) return;
+    current = area; place(area, event.clientX, event.clientY);
   };
   const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
   edit.onclick = () => {
@@ -83,6 +85,7 @@ export function createPlotOverlay({ container, chart }) {
     update(next) {
       if (surface !== next.surface) { detach(); surface = next.surface; if (surface) { surface.addEventListener("pointermove", move); surface.addEventListener("pointerleave", leave); surface.addEventListener("wheel", gesture); surface.addEventListener("pointerdown", gesture); } }
       context = next; cache = null;
+      if (!active) hide();
     },
     move,
     refresh() { cache = null; if (!active) hide(); },
