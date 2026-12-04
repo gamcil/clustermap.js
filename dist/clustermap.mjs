@@ -1,3 +1,54 @@
+/** Small screen-sized actions shared by the SVG and raster tree renderers. */
+function createTreeNodeActions(host, { rotate, toggle, isCollapsed }) {
+  const doc = host.ownerDocument;
+  const panel = doc.createElement("div");
+  panel.className = "cm-tree-node-actions";
+  panel.hidden = true;
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", "Tree node actions");
+  const rotateButton = doc.createElement("button");
+  const toggleButton = doc.createElement("button");
+  rotateButton.type = toggleButton.type = "button";
+  rotateButton.textContent = "↻";
+  rotateButton.title = "Rotate branches";
+  rotateButton.setAttribute("aria-label", "Rotate branches");
+  panel.append(rotateButton, toggleButton);
+  host.append(panel);
+  let uid = null, timer = null;
+  const cancelHide = () => { clearTimeout(timer); timer = null; };
+  const hide = () => { cancelHide(); panel.hidden = true; uid = null; };
+  const scheduleHide = () => { cancelHide(); timer = setTimeout(hide, 250); };
+  panel.addEventListener("pointerenter", cancelHide);
+  panel.addEventListener("pointerleave", scheduleHide);
+  panel.addEventListener("focusin", cancelHide);
+  panel.addEventListener("focusout", (event) => { if (!panel.contains(event.relatedTarget)) scheduleHide(); });
+  panel.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.stopPropagation(); hide(); } });
+  rotateButton.addEventListener("click", () => { const target = uid; hide(); rotate(target); });
+  toggleButton.addEventListener("click", () => { const target = uid; hide(); toggle(target); });
+  return {
+    show(event, nodeUid) {
+      cancelHide();
+      if (uid === nodeUid && !panel.hidden) return;
+      uid = nodeUid;
+      const collapsed = isCollapsed(uid);
+      const action = collapsed ? "Expand rows" : "Collapse rows";
+      toggleButton.textContent = collapsed ? "▸" : "▾";
+      toggleButton.title = action;
+      toggleButton.setAttribute("aria-label", action);
+      const hostRect = host.getBoundingClientRect();
+      const rect = event.currentTarget?.getBoundingClientRect?.();
+      const x = event.type === "focus" && rect ? rect.right : event.clientX;
+      const y = event.type === "focus" && rect ? rect.top + rect.height / 2 : event.clientY;
+      panel.hidden = false;
+      panel.style.left = `${Math.max(0, Math.min(x - hostRect.left + 6, hostRect.width - panel.offsetWidth))}px`;
+      panel.style.top = `${Math.max(0, Math.min(y - hostRect.top - panel.offsetHeight / 2, hostRect.height - panel.offsetHeight))}px`;
+    },
+    focus() { if (!panel.hidden) rotateButton.focus(); },
+    hide, scheduleHide,
+    dispose() { hide(); panel.remove(); },
+  };
+}
+
 function isPlainObject(value) {
   if (!value || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
@@ -11731,7 +11782,7 @@ const controlStyles = `
 const lightControlStyles = controlStyles.replaceAll(":where(:host,.cm-ui)", ".cm-ui");
 
 const css$1 = uiAppearanceStyles(":where(.cm-chart,.cm-ui)") + lightControlStyles +
-  ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n";
+  ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:2px; padding:3px; border:1px solid var(--cm-border,var(--_cm-border)); border-radius:5px; background:var(--cm-background,var(--_cm-background)); box-shadow:0 2px 8px #0003; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { width:28px; height:28px; padding:0; cursor:pointer; font:18px sans-serif; color:var(--cm-foreground,var(--_cm-foreground)); background:transparent; border:0; border-radius:3px; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:var(--cm-hover,var(--_cm-hover)); outline:1px solid currentColor; }\n";
 
 /** Figure colours are independent of the interface/system theme. */
 function figureConfig(config) {
@@ -13355,14 +13406,17 @@ function renderSvgTree(plot, tree, scene, config, interactions, transition, anim
     .attr("stroke", layout.guide.colour).attr("stroke-width", layout.guide.width)
     .attr("stroke-dasharray", layout.guide.dash.join(" ")).attr("pointer-events", "none");
   const interactive = (selection) => {
-    const hint = (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "collapse rows"}; open context menu for tree options`;
+    const hint = (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "collapse rows"}; press right arrow for actions or open context menu`;
     selection.selectAll("title").data((node) => [node]).join("title").text(hint);
     return selection.attr("cursor", "pointer")
     .attr("tabindex", 0).attr("role", "button").attr("aria-label", hint)
     .attr("aria-expanded", (node) => String(!node.rowCollapsed))
+    .on("pointerenter focus", (event, node) => interactions.showTreeActions?.(event, node.uid))
+    .on("pointerleave blur", () => interactions.hideTreeActions?.())
     .on("contextmenu", (event, node) => interactions.showTreeMenu?.(event, node.uid))
     .on("keydown", (event, node) => {
-      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) interactions.showTreeMenu?.(event, node.uid);
+      if (event.key === "ArrowRight") { event.preventDefault(); interactions.focusTreeActions?.(); }
+      else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) interactions.showTreeMenu?.(event, node.uid);
       else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); interactions.activateTreeNode?.(node.uid); }
     })
     .on("click", (event, node) => { event.stopPropagation(); interactions.activateTreeNode?.(node.uid); });
@@ -14442,7 +14496,12 @@ function createRasterInteraction({
     if (!gesture) {
       // D3 owns camera panning, so it has no record gesture here. Avoid hover
       // hit testing while a button is held, including drags begun elsewhere.
-      if (!event.buttons) updateAffordance(surface, targetForEvent(surface, event));
+      if (!event.buttons) {
+        const target = targetForEvent(surface, event);
+        updateAffordance(surface, target);
+        if (target?.action === "tree-node") actions.showTreeActions?.(event, target.nodeUid);
+        else actions.hideTreeActions?.();
+      }
       return;
     }
     if (gesture.start && !gesture.moved) {
@@ -14568,7 +14627,7 @@ function createRasterInteraction({
         })
         .on("pointerleave.canvasInteraction", function (event) {
           if (activeSurface === this) activeSurface = null;
-          if (!gesture && !panMode && !event.buttons) updateAffordance(this, null);
+          if (!gesture && !panMode && !event.buttons) { updateAffordance(this, null); actions.hideTreeActions?.(); }
         })
         .on("pointerup.canvasInteraction pointercancel.canvasInteraction", function (event) {
           finishGesture(this, event);
@@ -17922,6 +17981,8 @@ function createRasterInteractionBindings({
       geneClick: (event, geneUid) => interactions.onGeneClick?.(event, getGene(geneUid)),
       activateTreeNode: (nodeUid) => interactions.activateTreeNode?.(nodeUid),
       treeNodeHint: (nodeUid) => interactions.treeNodeHint?.(nodeUid),
+      showTreeActions: interactions.showTreeActions,
+      hideTreeActions: interactions.hideTreeActions,
       treeMenu: interactions.showTreeMenu,
       clusterTreeMenu: interactions.showClusterTreeMenu,
       legendColour: interactions.legendColour,
@@ -18307,6 +18368,7 @@ function clusterMap() {
   let disposeRasterInteraction = () => {};
   let rasterHitSurface = null;
   let retainedOverlay = null;
+  let treeNodeActions = null;
   let updatingTreeMenu = false;
   function updateFromTreeMenu(action) {
     const previous = updatingTreeMenu;
@@ -18914,6 +18976,17 @@ function clusterMap() {
       redraw({ treeMotion });
       commitInteractionState();
     },
+    showTreeActions: (event, uid) => {
+      if (!container) return;
+      if (!treeNodeActions) treeNodeActions = createTreeNodeActions(container.node(), {
+        rotate: (id) => rendererInteractions.rotateTreeNode(id),
+        toggle: (id) => rendererInteractions.activateTreeNode(id),
+        isCollapsed: (id) => Boolean(model.data.tree?.presentation?.subtrees?.[id]?.rowsCollapsed),
+      });
+      treeNodeActions.show(event, uid);
+    },
+    hideTreeActions: () => treeNodeActions?.scheduleHide(),
+    focusTreeActions: () => treeNodeActions?.focus(),
     treeNodeHint: (uid) => model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed
       ? "Click to expand rows; right-click for tree options"
       : "Click to collapse rows; right-click for tree options",
@@ -18929,7 +19002,7 @@ function clusterMap() {
       if (event.shiftKey || event.ctrlKey || event.metaKey) return;
       (runtime.config.gene.shape.onClick || ((_, record) => anchorGene(record)))(event, gene);
     },
-    showTreeMenu: (...args) => retainedOverlay?.showTreeMenu(...args),
+    showTreeMenu: (...args) => { treeNodeActions?.hide(); retainedOverlay?.showTreeMenu(...args); },
     showClusterTreeMenu: (event, cluster) => {
       const leaf = plotData?.tree?.nodes.find((node) => node.cluster === (cluster.uid ?? cluster));
       if (leaf) retainedOverlay?.showTreeMenu(event, leaf.uid);
@@ -19195,6 +19268,7 @@ function clusterMap() {
   }
   function redrawImpl({ animate = true, synchronize = true, treeMotion = null, flippedLoci = null } = {}) {
     if (!model.data || !container) return;
+    treeNodeActions?.hide();
     finishLocusFlip();
     const fonts = container.node().ownerDocument.fonts;
     if (fontSet !== fonts) {
@@ -19248,6 +19322,7 @@ function clusterMap() {
       zoom,
       zoomExtent,
       onZoom: (event, viewport) => {
+        treeNodeActions?.hide();
         setCamera(chartState, event.transform);
         applyCamera(viewport);
         updateFigureSurface();
@@ -19274,6 +19349,7 @@ function clusterMap() {
       zoom: canvasZoom,
       zoomExtent,
       onZoom: (event) => {
+        treeNodeActions?.hide();
         setCamera(chartState, event.transform);
         annotationOverlay?.refresh();
         scheduleScenePaint();
@@ -19857,6 +19933,7 @@ function clusterMap() {
     disposeRasterInteraction = () => {};
     retainedOverlay?.dispose();
     retainedOverlay = null;
+    treeNodeActions?.dispose(); treeNodeActions = null;
     cancelSceneWork();
     rasterMotion.dispose();
     rasterMinimap.clear();

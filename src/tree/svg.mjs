@@ -55,14 +55,17 @@ export function renderSvgTree(plot, tree, scene, config, interactions, transitio
     .attr("stroke", layout.guide.colour).attr("stroke-width", layout.guide.width)
     .attr("stroke-dasharray", layout.guide.dash.join(" ")).attr("pointer-events", "none");
   const interactive = (selection) => {
-    const hint = (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "collapse rows"}; open context menu for tree options`;
+    const hint = (node) => `Tree node ${node.uid}: ${node.rowCollapsed ? "expand rows" : "collapse rows"}; press right arrow for actions or open context menu`;
     selection.selectAll("title").data((node) => [node]).join("title").text(hint);
     return selection.attr("cursor", "pointer")
     .attr("tabindex", 0).attr("role", "button").attr("aria-label", hint)
     .attr("aria-expanded", (node) => String(!node.rowCollapsed))
+    .on("pointerenter focus", (event, node) => interactions.showTreeActions?.(event, node.uid))
+    .on("pointerleave blur", () => interactions.hideTreeActions?.())
     .on("contextmenu", (event, node) => interactions.showTreeMenu?.(event, node.uid))
     .on("keydown", (event, node) => {
-      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) interactions.showTreeMenu?.(event, node.uid);
+      if (event.key === "ArrowRight") { event.preventDefault(); interactions.focusTreeActions?.(); }
+      else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) interactions.showTreeMenu?.(event, node.uid);
       else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); interactions.activateTreeNode?.(node.uid); }
     })
     .on("click", (event, node) => { event.stopPropagation(); interactions.activateTreeNode?.(node.uid); });

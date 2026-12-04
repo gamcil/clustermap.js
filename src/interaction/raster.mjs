@@ -75,7 +75,12 @@ export function createRasterInteraction({
     if (!gesture) {
       // D3 owns camera panning, so it has no record gesture here. Avoid hover
       // hit testing while a button is held, including drags begun elsewhere.
-      if (!event.buttons) updateAffordance(surface, targetForEvent(surface, event));
+      if (!event.buttons) {
+        const target = targetForEvent(surface, event);
+        updateAffordance(surface, target);
+        if (target?.action === "tree-node") actions.showTreeActions?.(event, target.nodeUid);
+        else actions.hideTreeActions?.();
+      }
       return;
     }
     if (gesture.start && !gesture.moved) {
@@ -201,7 +206,7 @@ export function createRasterInteraction({
         })
         .on("pointerleave.canvasInteraction", function (event) {
           if (activeSurface === this) activeSurface = null;
-          if (!gesture && !panMode && !event.buttons) updateAffordance(this, null);
+          if (!gesture && !panMode && !event.buttons) { updateAffordance(this, null); actions.hideTreeActions?.(); }
         })
         .on("pointerup.canvasInteraction pointercancel.canvasInteraction", function (event) {
           finishGesture(this, event);

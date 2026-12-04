@@ -137,8 +137,10 @@ Rotating a node reverses its child array. A more general sibling reorder accepts
 only a permutation of that node's existing children. These operations preserve
 node IDs, cluster associations, topology, branch lengths and support values.
 
-Clicking an internal node collapses or expands its rows. Use “Rotate branches”
-in its context menu to reverse its children. Locus selection remains
+Clicking an internal node collapses or expands its rows. Hover the node for
+rotate and collapse controls, or use “Rotate branches” in its context menu.
+SVG nodes reveal the controls on keyboard focus; press Right Arrow to enter
+them. Locus selection remains
 unrestricted for batch actions such as editing, flipping and trimming.
 
 Vertical dragging permits only orders in which every clade remains contiguous.

@@ -16,3 +16,7 @@
 .cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }
 .cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }
 .cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }
+.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:2px; padding:3px; border:1px solid var(--cm-border,var(--_cm-border)); border-radius:5px; background:var(--cm-background,var(--_cm-background)); box-shadow:0 2px 8px #0003; }
+.cm-chart > .cm-tree-node-actions[hidden] { display:none; }
+.cm-tree-node-actions button { width:28px; height:28px; padding:0; cursor:pointer; font:18px sans-serif; color:var(--cm-foreground,var(--_cm-foreground)); background:transparent; border:0; border-radius:3px; }
+.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:var(--cm-hover,var(--_cm-hover)); outline:1px solid currentColor; }

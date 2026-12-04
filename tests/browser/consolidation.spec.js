@@ -1090,6 +1090,44 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(errors).toEqual([]);
   });
 
+  test(`${renderer}: hover controls rotate and collapse tree rows`, async ({ page }) => {
+    const box = await page.locator("circle.tree-node").nth(1).boundingBox();
+    await page.evaluate((renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      chart.config({ plot: { renderer } });
+    }, renderer);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const children = () => page.evaluate(() => chart.tree().nodes.find((node) => node.uid === "pair").children);
+    const before = await children();
+    await page.mouse.move(point.x, point.y);
+    const actions = page.getByRole("group", { name: "Tree node actions" });
+    await expect(actions).toBeVisible();
+    await actions.getByRole("button", { name: "Rotate branches" }).click();
+    expect(await children()).toEqual([...before].reverse());
+    const svg = await page.evaluate(() => {
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      const circle = svg.querySelectorAll("circle.tree-node")[1], camera = chart.state().camera;
+      return { x: camera.x + Number(circle.getAttribute("cx")) * camera.k,
+        y: camera.y + Number(circle.getAttribute("cy")) * camera.k };
+    });
+    if (renderer === "svg") {
+      const box = await page.locator("circle.tree-node").nth(1).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    } else await page.mouse.move(svg.x, svg.y);
+    await actions.getByRole("button", { name: "Collapse rows" }).click();
+    expect(await page.evaluate(() => chart.tree().presentation.subtrees.pair.rowsCollapsed)).toBe(true);
+    const triangle = await page.evaluate(() => {
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      const p = svg.querySelector("polygon.tree-subtree").getAttribute("points").split(/[ ,]+/).map(Number);
+      const camera = chart.state().camera;
+      return { x: camera.x + (p[0] * 0.4 + p[2] * 0.6) * camera.k,
+        y: camera.y + (p[1] * 0.4 + (p[3] + p[5]) * 0.3) * camera.k };
+    });
+    await page.mouse.move(triangle.x, triangle.y);
+    await actions.getByRole("button", { name: "Expand rows" }).click();
+    expect(await page.evaluate(() => chart.tree().presentation?.subtrees?.pair?.rowsCollapsed)).toBeUndefined();
+  });
+
   test(`${renderer}: node clicks toggle rows without rotating the tree`, async ({ page }) => {
     const point = await page.locator("circle.tree-node").nth(1).boundingBox();
     await page.evaluate((renderer) => {

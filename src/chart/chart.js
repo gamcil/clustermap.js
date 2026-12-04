@@ -1,3 +1,4 @@
+import { createTreeNodeActions } from "../tree/nodeActions.mjs";
 import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
@@ -173,6 +174,7 @@ export default function clusterMap() {
   let disposeRasterInteraction = () => {};
   let rasterHitSurface = null;
   let retainedOverlay = null;
+  let treeNodeActions = null;
   let updatingTreeMenu = false;
   function updateFromTreeMenu(action) {
     const previous = updatingTreeMenu;
@@ -780,6 +782,17 @@ export default function clusterMap() {
       redraw({ treeMotion });
       commitInteractionState();
     },
+    showTreeActions: (event, uid) => {
+      if (!container) return;
+      if (!treeNodeActions) treeNodeActions = createTreeNodeActions(container.node(), {
+        rotate: (id) => rendererInteractions.rotateTreeNode(id),
+        toggle: (id) => rendererInteractions.activateTreeNode(id),
+        isCollapsed: (id) => Boolean(model.data.tree?.presentation?.subtrees?.[id]?.rowsCollapsed),
+      });
+      treeNodeActions.show(event, uid);
+    },
+    hideTreeActions: () => treeNodeActions?.scheduleHide(),
+    focusTreeActions: () => treeNodeActions?.focus(),
     treeNodeHint: (uid) => model.data.tree?.presentation?.subtrees?.[uid]?.rowsCollapsed
       ? "Click to expand rows; right-click for tree options"
       : "Click to collapse rows; right-click for tree options",
@@ -795,7 +808,7 @@ export default function clusterMap() {
       if (event.shiftKey || event.ctrlKey || event.metaKey) return;
       (runtime.config.gene.shape.onClick || ((_, record) => anchorGene(record)))(event, gene);
     },
-    showTreeMenu: (...args) => retainedOverlay?.showTreeMenu(...args),
+    showTreeMenu: (...args) => { treeNodeActions?.hide(); retainedOverlay?.showTreeMenu(...args); },
     showClusterTreeMenu: (event, cluster) => {
       const leaf = plotData?.tree?.nodes.find((node) => node.cluster === (cluster.uid ?? cluster));
       if (leaf) retainedOverlay?.showTreeMenu(event, leaf.uid);
@@ -1061,6 +1074,7 @@ export default function clusterMap() {
   }
   function redrawImpl({ animate = true, synchronize = true, treeMotion = null, flippedLoci = null } = {}) {
     if (!model.data || !container) return;
+    treeNodeActions?.hide();
     finishLocusFlip();
     const fonts = container.node().ownerDocument.fonts;
     if (fontSet !== fonts) {
@@ -1114,6 +1128,7 @@ export default function clusterMap() {
       zoom,
       zoomExtent,
       onZoom: (event, viewport) => {
+        treeNodeActions?.hide();
         setCamera(chartState, event.transform);
         applyCamera(viewport);
         updateFigureSurface();
@@ -1140,6 +1155,7 @@ export default function clusterMap() {
       zoom: canvasZoom,
       zoomExtent,
       onZoom: (event) => {
+        treeNodeActions?.hide();
         setCamera(chartState, event.transform);
         annotationOverlay?.refresh();
         scheduleScenePaint();
@@ -1723,6 +1739,7 @@ export default function clusterMap() {
     disposeRasterInteraction = () => {};
     retainedOverlay?.dispose();
     retainedOverlay = null;
+    treeNodeActions?.dispose(); treeNodeActions = null;
     cancelSceneWork();
     rasterMotion.dispose();
     rasterMinimap.clear();
