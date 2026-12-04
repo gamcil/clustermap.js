@@ -615,9 +615,9 @@ function ensureSceneRows(ids) {
   const scene = this;
   const options = scene.rowProjection;
   const order = scene.clusterOrder;
-  const rank = new Map(order.map((uid, index) => [uid, index]));
   const added = [...ids].filter((id) => !scene.initialVisibleClusters.has(id) && scene.clusters.has(id));
   if (!added.length) return 0;
+  const rank = new Map(order.map((uid, index) => [uid, index]));
 
   // Copy touched row records so previously published scenes retain their geometry.
   scene.clusters = new Map(scene.clusters);
