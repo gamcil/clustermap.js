@@ -6105,8 +6105,14 @@
     }
     const presentation = tree.presentation;
     if (presentation !== undefined) {
-      fields$1(presentation, ["colouring", "subtrees", "nodes"], "presentation");
+      fields$1(presentation, ["colouring", "collapseCut", "subtrees", "nodes"], "presentation");
       validateTreeColouring(presentation.colouring);
+      if (presentation.collapseCut !== undefined) {
+        fields$1(presentation.collapseCut, ["height", "showLine"], "collapseCut");
+        const cut = presentation.collapseCut;
+        if (cut.height !== undefined && (!Number.isFinite(cut.height) || cut.height < 0)) fail$4("collapseCut.height must be non-negative.");
+        if (cut.showLine !== undefined && typeof cut.showLine !== "boolean") fail$4("collapseCut.showLine must be boolean.");
+      }
       const nodes = treeMetrics(tree).nodes;
       for (const scope of ["subtrees", "nodes"]) {
         if (presentation[scope] === undefined) continue;
@@ -7492,21 +7498,22 @@
       };
       Object.assign(scaleBar.label, measureText(scaleBar.label.text, { ...scaleBar, fontSize: scaleBar.fontSize }));
     }
-    let cutLine = null;
-    if (presentation.metric && presentation.policy.showCutLine && horizontal.proportional &&
-        presentation.threshold <= presentation.height && presentation.height > 0) {
-      const x = rootX + width * (1 - presentation.threshold / presentation.height);
+    const cutMark = (threshold, colour) => {
+      if (!horizontal.proportional || threshold > horizontal.maxDistance || horizontal.maxDistance <= 0) return null;
+      const x = rootX + width * (1 - threshold / horizontal.maxDistance);
       const leafYs = tree.nodes.filter((node) => !node.children).map((node) => ys.get(node.uid));
-      cutLine = {
-        x1: x, x2: x, y1: Math.min(...leafYs), y2: Math.max(...leafYs),
-        colour: branch.colour, width: 1,
-        label: { x, y: Math.min(...leafYs) - 8, text: String(Number(presentation.threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily },
-      };
-      Object.assign(cutLine.label, measureText(cutLine.label.text, cutLine.label));
-    }
+      const top = Math.min(...leafYs), bottom = Math.max(...leafYs);
+      const mark = { x1: x, x2: x, y1: top === bottom ? top - 10 : top, y2: top === bottom ? bottom + 10 : bottom, colour, width: 1,
+        label: { x, y: top - 8, text: String(Number(threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily } };
+      Object.assign(mark.label, measureText(mark.label.text, { ...support, fontFamily: mark.label.fontFamily }));
+      return mark;
+    };
+    const cutLine = presentation.metric && presentation.policy.showCutLine ? cutMark(presentation.threshold, branch.colour) : null;
+    const collapseCut = tree.presentation?.collapseCut;
+    const collapseLine = collapseCut?.height !== undefined && collapseCut.showLine !== false ? cutMark(collapseCut.height, "#2876bd") : null;
     return positionTreeLayout({
       background: config.figureStyle?.background || "white", foreground: config.figureStyle?.foreground || "black",
-      cutLine, annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
+      cutLine, collapseLine, annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
       rootX,
       ys, previousYs,
     }, ys);
@@ -7551,9 +7558,9 @@
     }
     for (const label of frame.annotations) points.push([label.x - (label.overhang || 0), label.y], [label.x + label.width, label.y + label.height]);
     for (const label of frame.supports) points.push([label.x - label.width, label.y - label.height], [label.x + (label.overhang || 0), label.y]);
-    if (frame.cutLine) {
-      includeLine(frame.cutLine, frame.cutLine.width);
-      const label = frame.cutLine.label;
+    for (const cut of [frame.cutLine, frame.collapseLine].filter(Boolean)) {
+      includeLine(cut, cut.width);
+      const label = cut.label;
       points.push([label.x - label.width / 2, label.y - label.height], [label.x + label.width / 2, label.y]);
     }
     if (frame.scaleBar) {
@@ -9428,9 +9435,9 @@
       include({ minX: label.x - label.width / 2, maxX: label.x + label.width / 2,
         minY: label.y, maxY: label.y + label.height });
     }
-    if (targets.treeCutLine && layout.cutLine) {
-      line(layout.cutLine, layout.cutLine.width);
-      const label = layout.cutLine.label;
+    for (const cut of targets.treeCutLine ? [layout.cutLine, layout.collapseLine].filter(Boolean) : []) {
+      line(cut, cut.width);
+      const label = cut.label;
       include({ minX: label.x - label.width / 2, maxX: label.x + label.width / 2,
         minY: label.y - label.height, maxY: label.y });
     }
@@ -11081,9 +11088,9 @@
     const result = { type, scope, ...(ids ? { ids } : {}) };
     if (type === "tree.presentation.update") {
       if (!object(operation.changes) || !Object.keys(operation.changes).length) fail$2("tree presentation updates require changes.");
-      const allowed = scope === "tree" ? ["colouring"] : scope === "subtree" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"];
+      const allowed = scope === "tree" ? ["colouring", "collapseCut"] : scope === "subtree" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"];
       if (Object.keys(operation.changes).some((key) => !allowed.includes(key))) fail$2("unsupported tree presentation update field.");
-      const fields = { branch: ["colour", "width"], label: ["text", "colour", "fontSize", "fontWeight", "fontStyle"], colouring: ["mode", "cutHeight", "palette", "showCutLine"] };
+      const fields = { branch: ["colour", "width"], label: ["text", "colour", "fontSize", "fontWeight", "fontStyle"], colouring: ["mode", "cutHeight", "palette", "showCutLine"], collapseCut: ["height", "showLine"] };
       for (const [key, value] of Object.entries(operation.changes)) {
         if (value === null) continue;
         if (key === "collapsed" || key === "rowsCollapsed") {
@@ -12582,8 +12589,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     context.setLineDash(layout.guide.dash);
     traceLines(context, layout.guides);
     context.setLineDash([]);
-    if (layout.cutLine) {
-      const cut = layout.cutLine;
+    for (const cut of [layout.cutLine, layout.collapseLine].filter(Boolean)) {
       context.strokeStyle = cut.colour;
       context.lineWidth = cut.width;
       context.setLineDash([4, 3]);
@@ -13419,7 +13425,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       .data(records, (mark) => mark.uid).join(tag).attr("class", className)
       .attr("fill", "none").attr("stroke", (mark) => mark.style.colour).attr("stroke-width", (mark) => mark.style.width)
       .attr("stroke-linecap", (mark) => mark.lineCap || "butt");
-    const cut = group.selectAll("g.tree-cut").data(layout.cutLine ? [layout.cutLine] : []).join("g")
+    const cut = group.selectAll("g.tree-cut").data([layout.cutLine, layout.collapseLine].filter(Boolean)).join("g")
       .attr("class", "tree-cut").attr("pointer-events", "none");
     cut.selectAll("line").data((line) => [line]).join("line")
       .attr("x1", (line) => line.x1).attr("x2", (line) => line.x2)
@@ -19495,7 +19501,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=fe2233b83582').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=7668b6e71777').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19665,7 +19671,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=fe2233b83582').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=7668b6e71777').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);
@@ -20095,8 +20101,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     my.trimLoci = (ids) => editLoci("trim", trimLocusToGeneBounds, ids);
     /** Restore selected loci to their full bounds as one edit. */
     my.restoreLoci = (ids) => editLoci("restore", restoreLocusBounds, ids);
-    /** Replace row collapses with the maximal clades below a merge-height cut. */
-    my.collapseTree = function (height = null) {
+    function collapseTreeOperations(height) {
       const tree = model.data?.tree;
       if (!tree) throw new Error("Cannot collapse rows without a tree.");
       const wanted = new Set(height === null ? [] : treeCladesBelowHeight(tree, height));
@@ -20107,7 +20112,24 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       const operations = [];
       if (clear.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: clear, changes: { rowsCollapsed: null } });
       if (add.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: add, changes: { rowsCollapsed: true } });
+      const oldHeight = tree.presentation?.collapseCut?.height;
+      if (oldHeight !== (height === null ? undefined : height)) operations.push({ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { height } } });
+      return operations;
+    }
+    /** Replace row collapses with the maximal clades below a merge-height cut. */
+    my.collapseTree = function (height = null) {
+      const cancelled = cancelTreePresentationPreview();
+      const operations = collapseTreeOperations(height);
       if (operations.length) my.patch(operations);
+      else if (cancelled) redraw({ animate: false });
+      return my;
+    };
+    /** Preview a cut without adding history; null cancels it. */
+    my.previewCollapseTree = function (height) {
+      cancelTreePresentationPreview();
+      if (height === null) redraw({ animate: false });
+      else my.previewTreePresentation(collapseTreeOperations(height));
+      emitChange({ type: "tree.preview" });
       return my;
     };
     /** Frame supplied record IDs without changing their selection. */

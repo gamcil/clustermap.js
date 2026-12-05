@@ -43,6 +43,8 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     const colouring = (changes) => [{ type: "tree.presentation.update", scope: "tree", changes: { colouring: changes } }];
     this.#tree.addEventListener("colouring-change", (event) => { if (!runTreeEdit(() => this.#chart.patch(colouring(event.detail)))) event.preventDefault(); });
     this.#tree.addEventListener("colouring-preview", (event) => { if (!runPreview(() => this.#chart?.previewTreePresentation(event.detail ? colouring(event.detail) : null))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-preview", (event) => { if (!runTreeEdit(() => this.#chart.previewCollapseTree(event.detail))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-line", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: event.detail } } }]))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-height", (event) => { if (!runTreeEdit(() => this.#chart.collapseTree(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("reset-styles", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.reset", scope: "manual" }]))) event.preventDefault(); });
     this.#tree.addEventListener("reset-rooting", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.reroot.reset" }]))) event.preventDefault(); });
@@ -173,7 +175,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.#unsubscribe || !this.isConnected || !this.#chart?.on) return;
     this.#unsubscribe = this.#chart.on("change", (change) => {
       if (change.type === "theme.change") applyEditorTheme(this, this.#chart);
-      else if (["config.change", "data.replace", "tree.replace"].includes(change.type) ||
+      else if (["config.change", "data.replace", "tree.replace", "tree.preview"].includes(change.type) ||
           (change.type === "data.apply" && change.operations?.some((op) => op.type.startsWith("tree.")))) this.#render();
     });
   }

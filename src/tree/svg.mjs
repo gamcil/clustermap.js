@@ -38,7 +38,7 @@ export function renderSvgTree(plot, tree, scene, config, interactions, transitio
     .data(records, (mark) => mark.uid).join(tag).attr("class", className)
     .attr("fill", "none").attr("stroke", (mark) => mark.style.colour).attr("stroke-width", (mark) => mark.style.width)
     .attr("stroke-linecap", (mark) => mark.lineCap || "butt");
-  const cut = group.selectAll("g.tree-cut").data(layout.cutLine ? [layout.cutLine] : []).join("g")
+  const cut = group.selectAll("g.tree-cut").data([layout.cutLine, layout.collapseLine].filter(Boolean)).join("g")
     .attr("class", "tree-cut").attr("pointer-events", "none");
   cut.selectAll("line").data((line) => [line]).join("line")
     .attr("x1", (line) => line.x1).attr("x2", (line) => line.x2)

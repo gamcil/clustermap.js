@@ -16,8 +16,7 @@ export function drawCanvasTree(context, layout) {
   context.setLineDash(layout.guide.dash);
   traceLines(context, layout.guides);
   context.setLineDash([]);
-  if (layout.cutLine) {
-    const cut = layout.cutLine;
+  for (const cut of [layout.cutLine, layout.collapseLine].filter(Boolean)) {
     context.strokeStyle = cut.colour;
     context.lineWidth = cut.width;
     context.setLineDash([4, 3]);

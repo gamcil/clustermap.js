@@ -278,6 +278,7 @@ interface PlotTree {
   distance?: { kind: "mergeHeight"; label?: string };
   presentation?: {
     colouring?: Partial<TreeColouring>;
+    collapseCut?: { height?: number; showLine?: boolean };
     subtrees?: Record<string, { branch?: BranchStyle; collapsed?: boolean; rowsCollapsed?: boolean; rowRepresentative?: string | number }>;
     nodes?: Record<string, { branch?: BranchStyle; label?: AnnotationLabel }>;
   };
@@ -420,7 +421,10 @@ rows; a value above the root height collapses the whole tree. Applying a cut
 replaces existing row collapses, including manual choices. Users can expand
 individual clades afterwards; the next cut replaces those choices. The cut is
 an operation rather than a persistent automatic policy: the resulting row
-collapses and representatives are saved in projects and support undo/redo.
+collapses, representatives and last applied height are saved in projects and
+support undo/redo. The tree settings slider previews changes as it moves and
+commits one edit on release. Its collapse cut line is independent of the
+colouring cut line and can be toggled in tree settings.
 
 Updates deep-merge sparse fields. Patch-only null removes a field; empty records
 are pruned. Resetting a subtree removes only its own override, preserving child

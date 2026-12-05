@@ -13,9 +13,10 @@
   <div data-collapse-options>
     <label><span>Apply cut height</span><input type="number" min="0" step="any" data-collapse-height aria-label="Collapse cut height"></label>
     <input type="range" min="0" data-collapse-slider aria-label="Collapse cut height slider">
+    <label><span>Show cut line</span><input type="checkbox" data-collapse-line aria-label="Show collapse cut line"></label>
   </div>
-  <small data-collapse-count></small>
-  <button type="button" data-expand>Expand all</button>
+  <div class="collapse-actions"><small data-collapse-count></small>
+  <button type="button" data-expand>Expand all</button></div>
 </fieldset>
 <button type="button" data-reset title="Clear manual tree styles and labels; keep automatic clade colouring." disabled>Reset all manual styles</button>
 <button type="button" data-reset-root hidden disabled>Reset rooting</button>

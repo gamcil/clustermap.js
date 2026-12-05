@@ -111,9 +111,9 @@ export function measureTreeTargetBounds(context, tree, scene, config, targets = 
     include({ minX: label.x - label.width / 2, maxX: label.x + label.width / 2,
       minY: label.y, maxY: label.y + label.height });
   }
-  if (targets.treeCutLine && layout.cutLine) {
-    line(layout.cutLine, layout.cutLine.width);
-    const label = layout.cutLine.label;
+  for (const cut of targets.treeCutLine ? [layout.cutLine, layout.collapseLine].filter(Boolean) : []) {
+    line(cut, cut.width);
+    const label = cut.label;
     include({ minX: label.x - label.width / 2, maxX: label.x + label.width / 2,
       minY: label.y - label.height, maxY: label.y });
   }

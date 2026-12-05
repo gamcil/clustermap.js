@@ -18,6 +18,7 @@ class TreeAppearance extends HTMLElementBase {
   #previewing = false;
   #cancelled = false;
   #collapseHeight = 0;
+  #collapsePreview = false;
 
   constructor() {
     super();
@@ -29,11 +30,21 @@ class TreeAppearance extends HTMLElementBase {
     root.querySelector("select").onchange = (event) => this.#change({ palette: palettes[event.target.value] || this.#state.policy.palette });
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
-    collapseSlider.oninput = () => { collapseHeight.value = collapseSlider.value; };
+    collapseSlider.oninput = () => {
+      this.#collapseHeight = Number(Number(collapseSlider.value).toPrecision(6));
+      collapseHeight.value = this.#collapseHeight;
+      this.#collapsePreview = true;
+      if (!this.#emit("collapse-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
+    };
+    collapseSlider.onkeydown = (event) => { if (event.key === "Escape" && this.#collapsePreview) { this.#cancelCollapsePreview(); event.preventDefault(); } };
+    collapseSlider.onpointercancel = () => this.#cancelCollapsePreview();
+    root.querySelector("[data-collapse-line]").onchange = (event) => {
+      if (!this.#emit("collapse-line", event.target.checked)) this.#sync();
+    };
     const collapse = () => {
       if (!collapseHeight.reportValidity()) return;
       const previous = this.#collapseHeight;
-      this.#collapseHeight = Number(collapseHeight.value);
+      this.#collapseHeight = Number(collapseHeight.value); this.#collapsePreview = false;
       if (!this.#emit("collapse-height", this.#collapseHeight)) this.#collapseHeight = previous;
       this.#sync();
     };
@@ -60,13 +71,21 @@ class TreeAppearance extends HTMLElementBase {
     let compatible = tree.distance?.kind === "mergeHeight";
     try { validateTreePresentation({ ...tree, presentation: { ...tree.presentation, colouring: { ...policy, mode: "cutHeight" } } }, config); }
     catch { compatible = false; }
-    this.#state = { policy, height, compatible, visibleRows, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    if (!this.#collapsePreview) this.#collapseHeight = tree.presentation?.collapseCut?.height ?? 0;
+    this.#state = { policy, height, compatible, visibleRows, collapseLine: tree.presentation?.collapseCut?.showLine !== false, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
       hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
   }
   set error(message) { const status = this.shadowRoot.querySelector("p"); status.textContent = message; status.hidden = !message; }
-  disconnectedCallback() { if (this.#previewing) this.#cancelPreview(); }
+  disconnectedCallback() {
+    if (this.#previewing) this.#cancelPreview();
+    if (this.#collapsePreview) this.#cancelCollapsePreview();
+  }
+  #cancelCollapsePreview() {
+    if (!this.#collapsePreview) return;
+    this.#collapsePreview = false; this.#emit("collapse-preview", null); this.#sync();
+  }
 
   #emit(type, detail) { return this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true, cancelable: true })); }
   #change(changes) { if (!this.#emit("colouring-change", changes)) this.#cancelPreview(); }
@@ -80,9 +99,10 @@ class TreeAppearance extends HTMLElementBase {
     root.querySelector("[data-collapse]").hidden = false;
     root.querySelector("[data-collapse-options]").hidden = !compatible;
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
-    collapseHeight.value = this.#collapseHeight;
+    if (root.activeElement !== collapseHeight) collapseHeight.value = this.#collapseHeight;
     Object.assign(collapseSlider, { max: String(Math.max(height ? height * 1.001 : 1, this.#collapseHeight)), step: String(height / 1000 || 0.001), value: this.#collapseHeight });
-    root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows · moving the slider replaces manual collapses`;
+    root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
+    root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;
     root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
     root.querySelector("[data-enabled]").checked = policy.mode === "cutHeight";
     root.querySelector("[data-options]").hidden = policy.mode !== "cutHeight";

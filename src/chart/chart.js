@@ -1866,8 +1866,7 @@ export default function clusterMap() {
   my.trimLoci = (ids) => editLoci("trim", trimLocusToGeneBounds, ids);
   /** Restore selected loci to their full bounds as one edit. */
   my.restoreLoci = (ids) => editLoci("restore", restoreLocusBounds, ids);
-  /** Replace row collapses with the maximal clades below a merge-height cut. */
-  my.collapseTree = function (height = null) {
+  function collapseTreeOperations(height) {
     const tree = model.data?.tree;
     if (!tree) throw new Error("Cannot collapse rows without a tree.");
     const wanted = new Set(height === null ? [] : treeCladesBelowHeight(tree, height));
@@ -1878,7 +1877,24 @@ export default function clusterMap() {
     const operations = [];
     if (clear.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: clear, changes: { rowsCollapsed: null } });
     if (add.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: add, changes: { rowsCollapsed: true } });
+    const oldHeight = tree.presentation?.collapseCut?.height;
+    if (oldHeight !== (height === null ? undefined : height)) operations.push({ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { height } } });
+    return operations;
+  }
+  /** Replace row collapses with the maximal clades below a merge-height cut. */
+  my.collapseTree = function (height = null) {
+    const cancelled = cancelTreePresentationPreview();
+    const operations = collapseTreeOperations(height);
     if (operations.length) my.patch(operations);
+    else if (cancelled) redraw({ animate: false });
+    return my;
+  };
+  /** Preview a cut without adding history; null cancels it. */
+  my.previewCollapseTree = function (height) {
+    cancelTreePresentationPreview();
+    if (height === null) redraw({ animate: false });
+    else my.previewTreePresentation(collapseTreeOperations(height));
+    emitChange({ type: "tree.preview" });
     return my;
   };
   /** Frame supplied record IDs without changing their selection. */

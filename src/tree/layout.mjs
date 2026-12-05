@@ -250,21 +250,22 @@ export function layoutTree({
     };
     Object.assign(scaleBar.label, measureText(scaleBar.label.text, { ...scaleBar, fontSize: scaleBar.fontSize }));
   }
-  let cutLine = null;
-  if (presentation.metric && presentation.policy.showCutLine && horizontal.proportional &&
-      presentation.threshold <= presentation.height && presentation.height > 0) {
-    const x = rootX + width * (1 - presentation.threshold / presentation.height);
+  const cutMark = (threshold, colour) => {
+    if (!horizontal.proportional || threshold > horizontal.maxDistance || horizontal.maxDistance <= 0) return null;
+    const x = rootX + width * (1 - threshold / horizontal.maxDistance);
     const leafYs = tree.nodes.filter((node) => !node.children).map((node) => ys.get(node.uid));
-    cutLine = {
-      x1: x, x2: x, y1: Math.min(...leafYs), y2: Math.max(...leafYs),
-      colour: branch.colour, width: 1,
-      label: { x, y: Math.min(...leafYs) - 8, text: String(Number(presentation.threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily },
-    };
-    Object.assign(cutLine.label, measureText(cutLine.label.text, cutLine.label));
-  }
+    const top = Math.min(...leafYs), bottom = Math.max(...leafYs);
+    const mark = { x1: x, x2: x, y1: top === bottom ? top - 10 : top, y2: top === bottom ? bottom + 10 : bottom, colour, width: 1,
+      label: { x, y: top - 8, text: String(Number(threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily } };
+    Object.assign(mark.label, measureText(mark.label.text, { ...support, fontFamily: mark.label.fontFamily }));
+    return mark;
+  };
+  const cutLine = presentation.metric && presentation.policy.showCutLine ? cutMark(presentation.threshold, branch.colour) : null;
+  const collapseCut = tree.presentation?.collapseCut;
+  const collapseLine = collapseCut?.height !== undefined && collapseCut.showLine !== false ? cutMark(collapseCut.height, "#2876bd") : null;
   return positionTreeLayout({
     background: config.figureStyle?.background || "white", foreground: config.figureStyle?.foreground || "black",
-    cutLine, annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
+    cutLine, collapseLine, annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
     rootX,
     ys, previousYs,
   }, ys);
@@ -309,9 +310,9 @@ function positionTreeLayout(layout, ys) {
   }
   for (const label of frame.annotations) points.push([label.x - (label.overhang || 0), label.y], [label.x + label.width, label.y + label.height]);
   for (const label of frame.supports) points.push([label.x - label.width, label.y - label.height], [label.x + (label.overhang || 0), label.y]);
-  if (frame.cutLine) {
-    includeLine(frame.cutLine, frame.cutLine.width);
-    const label = frame.cutLine.label;
+  for (const cut of [frame.cutLine, frame.collapseLine].filter(Boolean)) {
+    includeLine(cut, cut.width);
+    const label = cut.label;
     points.push([label.x - label.width / 2, label.y - label.height], [label.x + label.width / 2, label.y]);
   }
   if (frame.scaleBar) {

@@ -145,8 +145,14 @@ export function validateTreePresentation(tree, config = {}) {
   }
   const presentation = tree.presentation;
   if (presentation !== undefined) {
-    fields(presentation, ["colouring", "subtrees", "nodes"], "presentation");
+    fields(presentation, ["colouring", "collapseCut", "subtrees", "nodes"], "presentation");
     validateTreeColouring(presentation.colouring);
+    if (presentation.collapseCut !== undefined) {
+      fields(presentation.collapseCut, ["height", "showLine"], "collapseCut");
+      const cut = presentation.collapseCut;
+      if (cut.height !== undefined && (!Number.isFinite(cut.height) || cut.height < 0)) fail("collapseCut.height must be non-negative.");
+      if (cut.showLine !== undefined && typeof cut.showLine !== "boolean") fail("collapseCut.showLine must be boolean.");
+    }
     const nodes = treeMetrics(tree).nodes;
     for (const scope of ["subtrees", "nodes"]) {
       if (presentation[scope] === undefined) continue;

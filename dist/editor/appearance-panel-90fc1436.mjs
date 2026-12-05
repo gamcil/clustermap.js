@@ -85,8 +85,14 @@ function validateTreePresentation(tree, config = {}) {
   }
   const presentation = tree.presentation;
   if (presentation !== undefined) {
-    fields(presentation, ["colouring", "subtrees", "nodes"], "presentation");
+    fields(presentation, ["colouring", "collapseCut", "subtrees", "nodes"], "presentation");
     validateTreeColouring(presentation.colouring);
+    if (presentation.collapseCut !== undefined) {
+      fields(presentation.collapseCut, ["height", "showLine"], "collapseCut");
+      const cut = presentation.collapseCut;
+      if (cut.height !== undefined && (!Number.isFinite(cut.height) || cut.height < 0)) fail("collapseCut.height must be non-negative.");
+      if (cut.showLine !== undefined && typeof cut.showLine !== "boolean") fail("collapseCut.showLine must be boolean.");
+    }
     const nodes = treeMetrics(tree).nodes;
     for (const scope of ["subtrees", "nodes"]) {
       if (presentation[scope] === undefined) continue;
@@ -190,8 +196,8 @@ function canRerootTree(tree) {
 }
 
 const [markup$1, css$1] = await Promise.all([
-  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label><span>Apply cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Collapse cut height\"></label>\n    <input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\">\n  </div>\n  <small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
-  ":host { display: block; min-width: 0; color: inherit; font: inherit; }\nfieldset { min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid var(--cm-border,var(--_cm-border, #cbd3de)); border-radius: 6px; }\nlegend { padding: 0 4px; font-weight: 600; }\nlabel { display: flex; align-items: center; gap: 6px; margin: 6px 0; }\nlabel > span { flex: 1; min-width: 0; }\ninput[type=number] { width: 64px; min-width: 0; }\ninput[type=range] { width: 100%; }\nselect { width: 132px; min-width: 0; }\nbutton[aria-pressed=true] { font-weight: 600; }\np { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }\n:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }\n:host([data-plot-popover]) legend { padding:0 6px 0 0; }\n",
+  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label><span>Apply cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Collapse cut height\"></label>\n    <input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\">\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
+  ":host { display: block; min-width: 0; color: inherit; font: inherit; }\nfieldset { min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid var(--cm-border,var(--_cm-border, #cbd3de)); border-radius: 6px; }\nlegend { padding: 0 4px; font-weight: 600; }\nlabel { display: flex; align-items: center; gap: 6px; margin: 6px 0; }\nlabel > span { flex: 1; min-width: 0; }\ninput[type=number] { width: 100px; min-width: 0; }\ninput[type=range] { width: 100%; }\nselect { width: 132px; min-width: 0; }\nbutton[aria-pressed=true] { font-weight: 600; }\np { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }\n:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }\n:host([data-plot-popover]) legend { padding:0 6px 0 0; }\n\n.collapse-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; }\n",
 ]);
 const template$1 = createTemplate(markup$1);
 const palettes = { muted: TREE_COLOURING_DEFAULTS.palette, accessible: ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#d55e00", "#56b4e9"] };
@@ -204,6 +210,7 @@ class TreeAppearance extends HTMLElementBase$1 {
   #previewing = false;
   #cancelled = false;
   #collapseHeight = 0;
+  #collapsePreview = false;
 
   constructor() {
     super();
@@ -215,11 +222,21 @@ class TreeAppearance extends HTMLElementBase$1 {
     root.querySelector("select").onchange = (event) => this.#change({ palette: palettes[event.target.value] || this.#state.policy.palette });
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
-    collapseSlider.oninput = () => { collapseHeight.value = collapseSlider.value; };
+    collapseSlider.oninput = () => {
+      this.#collapseHeight = Number(Number(collapseSlider.value).toPrecision(6));
+      collapseHeight.value = this.#collapseHeight;
+      this.#collapsePreview = true;
+      if (!this.#emit("collapse-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
+    };
+    collapseSlider.onkeydown = (event) => { if (event.key === "Escape" && this.#collapsePreview) { this.#cancelCollapsePreview(); event.preventDefault(); } };
+    collapseSlider.onpointercancel = () => this.#cancelCollapsePreview();
+    root.querySelector("[data-collapse-line]").onchange = (event) => {
+      if (!this.#emit("collapse-line", event.target.checked)) this.#sync();
+    };
     const collapse = () => {
       if (!collapseHeight.reportValidity()) return;
       const previous = this.#collapseHeight;
-      this.#collapseHeight = Number(collapseHeight.value);
+      this.#collapseHeight = Number(collapseHeight.value); this.#collapsePreview = false;
       if (!this.#emit("collapse-height", this.#collapseHeight)) this.#collapseHeight = previous;
       this.#sync();
     };
@@ -246,13 +263,21 @@ class TreeAppearance extends HTMLElementBase$1 {
     let compatible = tree.distance?.kind === "mergeHeight";
     try { validateTreePresentation({ ...tree, presentation: { ...tree.presentation, colouring: { ...policy, mode: "cutHeight" } } }, config); }
     catch { compatible = false; }
-    this.#state = { policy, height, compatible, visibleRows, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    if (!this.#collapsePreview) this.#collapseHeight = tree.presentation?.collapseCut?.height ?? 0;
+    this.#state = { policy, height, compatible, visibleRows, collapseLine: tree.presentation?.collapseCut?.showLine !== false, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
       hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
   }
   set error(message) { const status = this.shadowRoot.querySelector("p"); status.textContent = message; status.hidden = !message; }
-  disconnectedCallback() { if (this.#previewing) this.#cancelPreview(); }
+  disconnectedCallback() {
+    if (this.#previewing) this.#cancelPreview();
+    if (this.#collapsePreview) this.#cancelCollapsePreview();
+  }
+  #cancelCollapsePreview() {
+    if (!this.#collapsePreview) return;
+    this.#collapsePreview = false; this.#emit("collapse-preview", null); this.#sync();
+  }
 
   #emit(type, detail) { return this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true, cancelable: true })); }
   #change(changes) { if (!this.#emit("colouring-change", changes)) this.#cancelPreview(); }
@@ -266,9 +291,10 @@ class TreeAppearance extends HTMLElementBase$1 {
     root.querySelector("[data-collapse]").hidden = false;
     root.querySelector("[data-collapse-options]").hidden = !compatible;
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
-    collapseHeight.value = this.#collapseHeight;
+    if (root.activeElement !== collapseHeight) collapseHeight.value = this.#collapseHeight;
     Object.assign(collapseSlider, { max: String(Math.max(height ? height * 1.001 : 1, this.#collapseHeight)), step: String(height / 1000 || 0.001), value: this.#collapseHeight });
-    root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows · moving the slider replaces manual collapses`;
+    root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
+    root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;
     root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
     root.querySelector("[data-enabled]").checked = policy.mode === "cutHeight";
     root.querySelector("[data-options]").hidden = policy.mode !== "cutHeight";
@@ -348,6 +374,8 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     const colouring = (changes) => [{ type: "tree.presentation.update", scope: "tree", changes: { colouring: changes } }];
     this.#tree.addEventListener("colouring-change", (event) => { if (!runTreeEdit(() => this.#chart.patch(colouring(event.detail)))) event.preventDefault(); });
     this.#tree.addEventListener("colouring-preview", (event) => { if (!runPreview(() => this.#chart?.previewTreePresentation(event.detail ? colouring(event.detail) : null))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-preview", (event) => { if (!runTreeEdit(() => this.#chart.previewCollapseTree(event.detail))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-line", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: event.detail } } }]))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-height", (event) => { if (!runTreeEdit(() => this.#chart.collapseTree(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("reset-styles", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.reset", scope: "manual" }]))) event.preventDefault(); });
     this.#tree.addEventListener("reset-rooting", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.reroot.reset" }]))) event.preventDefault(); });
@@ -478,7 +506,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.#unsubscribe || !this.isConnected || !this.#chart?.on) return;
     this.#unsubscribe = this.#chart.on("change", (change) => {
       if (change.type === "theme.change") applyEditorTheme(this, this.#chart);
-      else if (["config.change", "data.replace", "tree.replace"].includes(change.type) ||
+      else if (["config.change", "data.replace", "tree.replace", "tree.preview"].includes(change.type) ||
           (change.type === "data.apply" && change.operations?.some((op) => op.type.startsWith("tree.")))) this.#render();
     });
   }

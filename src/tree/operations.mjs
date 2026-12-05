@@ -43,9 +43,9 @@ export function normalizeTreeOperation(tree, operation) {
   const result = { type, scope, ...(ids ? { ids } : {}) };
   if (type === "tree.presentation.update") {
     if (!object(operation.changes) || !Object.keys(operation.changes).length) fail("tree presentation updates require changes.");
-    const allowed = scope === "tree" ? ["colouring"] : scope === "subtree" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"];
+    const allowed = scope === "tree" ? ["colouring", "collapseCut"] : scope === "subtree" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"];
     if (Object.keys(operation.changes).some((key) => !allowed.includes(key))) fail("unsupported tree presentation update field.");
-    const fields = { branch: ["colour", "width"], label: ["text", "colour", "fontSize", "fontWeight", "fontStyle"], colouring: ["mode", "cutHeight", "palette", "showCutLine"] };
+    const fields = { branch: ["colour", "width"], label: ["text", "colour", "fontSize", "fontWeight", "fontStyle"], colouring: ["mode", "cutHeight", "palette", "showCutLine"], collapseCut: ["height", "showLine"] };
     for (const [key, value] of Object.entries(operation.changes)) {
       if (value === null) continue;
       if (key === "collapsed" || key === "rowsCollapsed") {
