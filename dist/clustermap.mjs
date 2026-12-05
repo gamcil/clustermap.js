@@ -19358,6 +19358,7 @@ function clusterMap() {
       onZoom: (event, viewport) => {
         treeNodeActions?.hide();
         setCamera(chartState, event.transform);
+        if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
         positionFigureControls();
         applyCamera(viewport);
         updateFigureSurface();
@@ -19387,6 +19388,7 @@ function clusterMap() {
       onZoom: (event) => {
         treeNodeActions?.hide();
         setCamera(chartState, event.transform);
+        if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
         positionFigureControls();
         annotationOverlay?.refresh();
         plotOverlay?.refresh();

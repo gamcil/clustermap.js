@@ -12,8 +12,8 @@ function eventMatches(event, selector) {
 
 const isEditingEvent = (event) => eventMatches(event, editable);
 
-const toolbarTemplate = createTemplate("<strong></strong>\n<button type=\"button\" data-action=\"focus\">Focus</button>\n<button type=\"button\" data-action=\"keep\" title=\"Hide other clusters or loci\">Keep only</button>\n<button type=\"button\" data-action=\"flip\">Flip</button>\n<button type=\"button\" data-action=\"trim\">Trim</button>\n<clinker-action-menu label=\"Loci…\" data-loci-menu hidden>\n  <button type=\"button\" data-action=\"restore\">Restore full loci</button>\n</clinker-action-menu>\n<clinker-action-menu label=\"More…\" data-more-menu>\n  <button type=\"button\" data-action=\"edit\">Edit data…</button>\n</clinker-action-menu>\n<button type=\"button\" data-action=\"remove\">Remove…</button>\n<button type=\"button\" data-action=\"clear\">Clear</button>\n\n<span class=\"cm-selection-hint\">Shift-click to add or remove</span>\n");
-const css$2 = ".cm-plot-selection-toolbar { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; flex-wrap: wrap; max-width: calc(100% - 24px); box-sizing: border-box; align-items: center; gap: 6px; padding: 7px 8px; border: 1px solid var(--cm-border,var(--_cm-border,#c7d9f1)); border-radius: 8px; background: var(--cm-surface,var(--_cm-surface,rgba(255,255,255,.94))); box-shadow: 0 3px 12px rgba(23,36,54,.12); color: var(--cm-foreground,var(--_cm-foreground,#273444)); font: var(--cm-font,var(--_cm-font)); }\n.cm-plot-selection-toolbar[hidden] { display: none; }\n.cm-plot-selection-toolbar strong { padding: 4px 6px; border-radius: 5px; background: var(--cm-hover,var(--_cm-hover,#e7f0ff)); color: var(--cm-accent,var(--_cm-accent,#184a86)); }\n\n.cm-selection-hint { color:var(--cm-muted,var(--_cm-muted,#667386)); font-size:11px; }\n";
+const toolbarTemplate = createTemplate("<strong title=\"Shift-click to add or remove items from the selection\"></strong>\n<button type=\"button\" data-action=\"focus\">Focus</button>\n<button type=\"button\" data-action=\"keep\" title=\"Hide other clusters or loci\">Keep only</button>\n<button type=\"button\" data-action=\"flip\">Flip</button>\n<button type=\"button\" data-action=\"trim\">Trim</button>\n<clinker-action-menu label=\"Loci…\" data-loci-menu hidden>\n  <button type=\"button\" data-action=\"restore\">Restore full loci</button>\n</clinker-action-menu>\n<clinker-action-menu label=\"More…\" data-more-menu>\n  <button type=\"button\" data-action=\"edit\">Edit data…</button>\n</clinker-action-menu>\n<button type=\"button\" data-action=\"remove\">Remove…</button>\n<button type=\"button\" data-action=\"clear\">Clear</button>\n");
+const css$2 = ".cm-plot-selection-toolbar { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; flex-wrap: wrap; max-width: calc(100% - 24px); box-sizing: border-box; align-items: center; gap: 6px; padding: 7px 8px; border: 1px solid var(--cm-border,var(--_cm-border,#c7d9f1)); border-radius: 8px; background: var(--cm-surface,var(--_cm-surface,rgba(255,255,255,.94))); box-shadow: 0 3px 12px rgba(23,36,54,.12); color: var(--cm-foreground,var(--_cm-foreground,#273444)); font: var(--cm-font,var(--_cm-font)); }\n.cm-plot-selection-toolbar[hidden] { display: none; }\n.cm-plot-selection-toolbar strong { padding: 4px 6px; border-radius: 5px; background: var(--cm-hover,var(--_cm-hover,#e7f0ff)); color: var(--cm-accent,var(--_cm-accent,#184a86)); }\n";
 
 let activeToolbar = null;
 
@@ -39,12 +39,32 @@ function mountPlotSelectionToolbar(chart, container, { editor = null } = {}) {
       observedMinimap = minimap;
       if (minimap) resizeObserver.observe(minimap);
     }
+    if (root.hidden) return;
     const box = container.getBoundingClientRect(), toolbarBox = root.getBoundingClientRect();
+    const view = { left: Math.max(box.left, 0), top: Math.max(box.top, 0),
+      right: Math.min(box.right, document.defaultView.innerWidth), bottom: Math.min(box.bottom, document.defaultView.innerHeight) };
+    const { kind, ids } = chart.selection();
+    const bounds = chart.screenBounds({ [kind]: ids });
+    const visible = bounds && bounds.right > view.left && bounds.left < view.right && bounds.bottom > view.top && bounds.top < view.bottom;
+    const clamp = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
+    const margin = 8;
+    let x = view.left + margin, y = view.top + margin;
+    if (visible) {
+      const left = Math.max(bounds.left, view.left), right = Math.min(bounds.right, view.right);
+      const top = Math.max(bounds.top, view.top), bottom = Math.min(bounds.bottom, view.bottom);
+      x = clamp((left + right - toolbarBox.width) / 2, view.left + margin, view.right - toolbarBox.width - margin);
+      const above = top - toolbarBox.height - margin;
+      y = above >= view.top + margin ? above : bottom + margin;
+      y = clamp(y, view.top + margin, view.bottom - toolbarBox.height - margin);
+    }
     const miniBox = minimap?.getBoundingClientRect();
-    const overlaps = !root.hidden && miniBox?.width && miniBox.height &&
-      toolbarBox.right + 8 > miniBox.left && miniBox.left < box.right;
-    const top = overlaps ? `${Math.max(12, miniBox.bottom - box.top + 8)}px` : "12px";
-    if (root.style.top !== top) root.style.top = top;
+    if (miniBox?.width && miniBox.height && x < miniBox.right && x + toolbarBox.width > miniBox.left &&
+        y < miniBox.bottom && y + toolbarBox.height > miniBox.top) {
+      const below = miniBox.bottom + margin, above = miniBox.top - toolbarBox.height - margin;
+      y = below + toolbarBox.height <= view.bottom - margin ? below : clamp(above, view.top + margin, view.bottom - toolbarBox.height - margin);
+    }
+    root.style.left = `${x - box.left}px`;
+    root.style.top = `${y - box.top}px`;
   };
   const resizeObserver = new ResizeObserver(position);
   resizeObserver.observe(container); resizeObserver.observe(root);
@@ -90,16 +110,22 @@ function mountPlotSelectionToolbar(chart, container, { editor = null } = {}) {
     for (const menu of root.querySelectorAll("clinker-action-menu[open]")) menu.open = false;
   });
   const onKeyDown = (event) => {
+    if (["Shift", "Control", "Meta"].includes(event.key) && !isEditingEvent(event)) root.style.pointerEvents = "none";
     if (activeToolbar !== root || event.key !== "Escape" || event.defaultPrevented || !chart.selection().ids.length) return;
     if (isEditingEvent(event)) return;
     event.preventDefault(); clear();
   };
+  const restorePointerEvents = () => { root.style.pointerEvents = ""; };
+  const onKeyUp = (event) => { if (!event.shiftKey && !event.ctrlKey && !event.metaKey) restorePointerEvents(); };
   container.addEventListener("pointerdown", activate);
   container.addEventListener("focusin", activate);
   document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("keyup", onKeyUp);
+  document.defaultView.addEventListener("blur", restorePointerEvents);
+  document.defaultView.addEventListener("scroll", position, true);
   const unsubscribe = chart.on("change", (change) => {
     if (["theme.change", "config.change"].includes(change.type)) applyEditorTheme(root, chart);
-    if (change.type === "config.change") position();
+    if (["config.change", "camera.change"].includes(change.type)) position();
     if (["selection.change", "state.replace", "data.apply", "data.replace"].includes(change.type)) sync();
   });
   container.append(root);
@@ -111,6 +137,9 @@ function mountPlotSelectionToolbar(chart, container, { editor = null } = {}) {
     container.removeEventListener("pointerdown", activate);
     container.removeEventListener("focusin", activate);
     document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("keyup", onKeyUp);
+    document.defaultView.removeEventListener("blur", restorePointerEvents);
+    document.defaultView.removeEventListener("scroll", position, true);
     root.remove();
   };
 }

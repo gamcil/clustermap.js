@@ -19364,6 +19364,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         onZoom: (event, viewport) => {
           treeNodeActions?.hide();
           setCamera(chartState, event.transform);
+          if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
           positionFigureControls();
           applyCamera(viewport);
           updateFigureSurface();
@@ -19393,6 +19394,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         onZoom: (event) => {
           treeNodeActions?.hide();
           setCamera(chartState, event.transform);
+          if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
           positionFigureControls();
           annotationOverlay?.refresh();
           plotOverlay?.refresh();

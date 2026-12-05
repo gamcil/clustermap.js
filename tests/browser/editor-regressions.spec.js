@@ -1155,6 +1155,22 @@ async function selectAt(page, renderer, selector, modifiers = ["Shift"]) {
 const plotToolbar = (page) => page.locator("#plot .cm-plot-selection-toolbar");
 const expectSelection = async (page, kind, ids) => expect.poll(() => page.evaluate(() => chart.selection())).toEqual({ kind, ids });
 
+test("selection toolbar follows visible rows and stays reachable off-screen", async ({ page }) => {
+  await selectionFixture(page, "canvas");
+  await page.evaluate(() => chart.clusterSelection(["a"]));
+  const toolbar = plotToolbar(page);
+  await expect(toolbar).toBeVisible();
+  const first = await toolbar.boundingBox();
+  const selected = await page.evaluate(() => chart.screenBounds({ clusters: ["a"] }));
+  expect(Math.abs(first.y + first.height - selected.top)).toBeLessThan(16);
+  await page.evaluate(() => { const camera = chart.camera(); chart.camera({ ...camera, y: camera.y + 80 }); });
+  await expect.poll(async () => (await toolbar.boundingBox()).y).toBeGreaterThan(first.y + 50);
+  await page.evaluate(() => { const camera = chart.camera(); chart.camera({ ...camera, y: camera.y - 5000 }); });
+  const offscreen = await toolbar.boundingBox(), plot = await page.locator("#plot").boundingBox();
+  expect(offscreen.y).toBeGreaterThanOrEqual(plot.y);
+  expect(offscreen.y + offscreen.height).toBeLessThanOrEqual(plot.y + plot.height);
+});
+
 test("selection toolbar and minimap remain separate in a narrow plot", async ({ page }) => {
   await selectionFixture(page, "canvas");
   await page.evaluate(() => {
@@ -1225,7 +1241,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await selectAt(page, renderer, clusterLabel("b"), ["Alt", "Shift"]);
     await expectSelection(page, "clusters", ["c", "d"]);
     await expect(plotToolbar(page)).toContainText("2 clusters selected");
-    await expect(plotToolbar(page)).toContainText("Shift-click to add or remove");
+    await expect(plotToolbar(page).locator("strong")).toHaveAttribute("title", /Shift-click/);
     await expect(plotToolbar(page).getByRole("button", { name: "Remove selected clusters" })).toBeVisible();
     await expect(plotToolbar(page).locator("summary").filter({ hasText: /^Loci…$/ })).toBeVisible();
     await selectAt(page, renderer, locusTrack("locus-a"));

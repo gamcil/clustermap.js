@@ -32,12 +32,32 @@ export function mountPlotSelectionToolbar(chart, container, { editor = null } = 
       observedMinimap = minimap;
       if (minimap) resizeObserver.observe(minimap);
     }
+    if (root.hidden) return;
     const box = container.getBoundingClientRect(), toolbarBox = root.getBoundingClientRect();
+    const view = { left: Math.max(box.left, 0), top: Math.max(box.top, 0),
+      right: Math.min(box.right, document.defaultView.innerWidth), bottom: Math.min(box.bottom, document.defaultView.innerHeight) };
+    const { kind, ids } = chart.selection();
+    const bounds = chart.screenBounds({ [kind]: ids });
+    const visible = bounds && bounds.right > view.left && bounds.left < view.right && bounds.bottom > view.top && bounds.top < view.bottom;
+    const clamp = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
+    const margin = 8;
+    let x = view.left + margin, y = view.top + margin;
+    if (visible) {
+      const left = Math.max(bounds.left, view.left), right = Math.min(bounds.right, view.right);
+      const top = Math.max(bounds.top, view.top), bottom = Math.min(bounds.bottom, view.bottom);
+      x = clamp((left + right - toolbarBox.width) / 2, view.left + margin, view.right - toolbarBox.width - margin);
+      const above = top - toolbarBox.height - margin;
+      y = above >= view.top + margin ? above : bottom + margin;
+      y = clamp(y, view.top + margin, view.bottom - toolbarBox.height - margin);
+    }
     const miniBox = minimap?.getBoundingClientRect();
-    const overlaps = !root.hidden && miniBox?.width && miniBox.height &&
-      toolbarBox.right + 8 > miniBox.left && miniBox.left < box.right;
-    const top = overlaps ? `${Math.max(12, miniBox.bottom - box.top + 8)}px` : "12px";
-    if (root.style.top !== top) root.style.top = top;
+    if (miniBox?.width && miniBox.height && x < miniBox.right && x + toolbarBox.width > miniBox.left &&
+        y < miniBox.bottom && y + toolbarBox.height > miniBox.top) {
+      const below = miniBox.bottom + margin, above = miniBox.top - toolbarBox.height - margin;
+      y = below + toolbarBox.height <= view.bottom - margin ? below : clamp(above, view.top + margin, view.bottom - toolbarBox.height - margin);
+    }
+    root.style.left = `${x - box.left}px`;
+    root.style.top = `${y - box.top}px`;
   };
   const resizeObserver = new ResizeObserver(position);
   resizeObserver.observe(container); resizeObserver.observe(root);
@@ -83,16 +103,22 @@ export function mountPlotSelectionToolbar(chart, container, { editor = null } = 
     for (const menu of root.querySelectorAll("clinker-action-menu[open]")) menu.open = false;
   });
   const onKeyDown = (event) => {
+    if (["Shift", "Control", "Meta"].includes(event.key) && !isEditingEvent(event)) root.style.pointerEvents = "none";
     if (activeToolbar !== root || event.key !== "Escape" || event.defaultPrevented || !chart.selection().ids.length) return;
     if (isEditingEvent(event)) return;
     event.preventDefault(); clear();
   };
+  const restorePointerEvents = () => { root.style.pointerEvents = ""; };
+  const onKeyUp = (event) => { if (!event.shiftKey && !event.ctrlKey && !event.metaKey) restorePointerEvents(); };
   container.addEventListener("pointerdown", activate);
   container.addEventListener("focusin", activate);
   document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("keyup", onKeyUp);
+  document.defaultView.addEventListener("blur", restorePointerEvents);
+  document.defaultView.addEventListener("scroll", position, true);
   const unsubscribe = chart.on("change", (change) => {
     if (["theme.change", "config.change"].includes(change.type)) applyEditorTheme(root, chart);
-    if (change.type === "config.change") position();
+    if (["config.change", "camera.change"].includes(change.type)) position();
     if (["selection.change", "state.replace", "data.apply", "data.replace"].includes(change.type)) sync();
   });
   container.append(root);
@@ -104,6 +130,9 @@ export function mountPlotSelectionToolbar(chart, container, { editor = null } = 
     container.removeEventListener("pointerdown", activate);
     container.removeEventListener("focusin", activate);
     document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("keyup", onKeyUp);
+    document.defaultView.removeEventListener("blur", restorePointerEvents);
+    document.defaultView.removeEventListener("scroll", position, true);
     root.remove();
   };
 }
