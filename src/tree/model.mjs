@@ -198,6 +198,22 @@ export function invalidateTreeTopology(tree) {
   stylesCache.delete(tree);
 }
 
+/** Maximal internal clades below a merge-height cut, in stable order. */
+export function treeCladesBelowHeight(tree, threshold) {
+  const metrics = treeMetrics(tree);
+  if (tree.distance?.kind !== "mergeHeight" || !metrics.ultrametric) {
+    throw new TypeError("Tree height cuts require an ultrametric merge-height tree.");
+  }
+  if (!Number.isFinite(threshold) || threshold < 0) throw new TypeError("Cut height must be a finite non-negative number.");
+  if (!threshold) return [];
+  const heightFor = (uid) => Math.max(0, metrics.height - metrics.distances.get(uid));
+  return metrics.canonical.filter((node) => {
+    if (!node.children || heightFor(node.uid) >= threshold) return false;
+    const parent = metrics.parents.get(node.uid);
+    return parent === undefined || heightFor(parent) >= threshold;
+  }).map((node) => node.uid);
+}
+
 /** Resolve properties once per presentation/config revision, never per tween. */
 export function resolveTreePresentation(tree, config = {}) {
   const defaults = { ...TREE_COLOURING_DEFAULTS, ...config.colouring };
@@ -210,13 +226,8 @@ export function resolveTreePresentation(tree, config = {}) {
   const threshold = policy.cutHeight === "auto" ? metrics.height * 0.7 : policy.cutHeight;
   const groups = new Map();
   if (policy.mode === "cutHeight" && threshold > 0) {
-    const heightFor = (uid) => Math.max(0, metrics.height - metrics.distances.get(uid));
-    for (const node of metrics.canonical) {
-      if (!node.children || heightFor(node.uid) >= threshold) continue;
-      const parent = metrics.parents.get(node.uid);
-      if (parent === undefined || heightFor(parent) >= threshold) {
-        groups.set(node.uid, policy.palette[groups.size % policy.palette.length]);
-      }
+    for (const uid of treeCladesBelowHeight(tree, threshold)) {
+      groups.set(uid, policy.palette[groups.size % policy.palette.length]);
     }
   }
   const base = { colour: config.branch?.colour || "#555", width: Number(config.branch?.width) || 1.5 };

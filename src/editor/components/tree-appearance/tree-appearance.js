@@ -17,6 +17,7 @@ class TreeAppearance extends HTMLElementBase {
   #slider;
   #previewing = false;
   #cancelled = false;
+  #collapseHeight = 0;
 
   constructor() {
     super();
@@ -27,6 +28,21 @@ class TreeAppearance extends HTMLElementBase {
     root.querySelector("[data-auto]").onclick = () => this.#change({ cutHeight: "auto" });
     root.querySelector("select").onchange = (event) => this.#change({ palette: palettes[event.target.value] || this.#state.policy.palette });
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
+    const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
+    collapseSlider.oninput = () => { collapseHeight.value = collapseSlider.value; };
+    const collapse = () => {
+      if (!collapseHeight.reportValidity()) return;
+      const previous = this.#collapseHeight;
+      this.#collapseHeight = Number(collapseHeight.value);
+      if (!this.#emit("collapse-height", this.#collapseHeight)) this.#collapseHeight = previous;
+      this.#sync();
+    };
+    collapseSlider.onchange = collapse; collapseHeight.onchange = collapse;
+    root.querySelector("[data-expand]").onclick = () => {
+      const previous = this.#collapseHeight; this.#collapseHeight = 0;
+      if (!this.#emit("collapse-height", null)) this.#collapseHeight = previous;
+      this.#sync();
+    };
     root.querySelector("[data-reset]").onclick = () => this.#emit("reset-styles");
     root.querySelector("[data-reset-root]").onclick = () => this.#emit("reset-rooting");
     this.#slider.oninput = () => {
@@ -38,13 +54,14 @@ class TreeAppearance extends HTMLElementBase {
     this.#slider.onpointercancel = () => this.#cancelPreview();
   }
 
-  set state({ tree, config }) {
+  set state({ tree, config, visibleRows }) {
     if (!tree) { if (this.#previewing) this.#cancelPreview(); this.#state = null; return; }
     const { policy, height } = resolveTreePresentation(tree, config);
     let compatible = tree.distance?.kind === "mergeHeight";
     try { validateTreePresentation({ ...tree, presentation: { ...tree.presentation, colouring: { ...policy, mode: "cutHeight" } } }, config); }
     catch { compatible = false; }
-    this.#state = { policy, height, compatible, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    this.#state = { policy, height, compatible, visibleRows, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+      hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
   }
@@ -58,8 +75,15 @@ class TreeAppearance extends HTMLElementBase {
   }
   #sync() {
     if (!this.#state) return;
-    const { policy, height, compatible, canReset, canRoot, canResetRoot } = this.#state, root = this.shadowRoot;
+    const { policy, height, compatible, visibleRows, canReset, canRoot, canResetRoot } = this.#state, root = this.shadowRoot;
     root.querySelector("fieldset").hidden = !compatible;
+    root.querySelector("[data-collapse]").hidden = false;
+    root.querySelector("[data-collapse-options]").hidden = !compatible;
+    const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
+    collapseHeight.value = this.#collapseHeight;
+    Object.assign(collapseSlider, { max: String(Math.max(height ? height * 1.001 : 1, this.#collapseHeight)), step: String(height / 1000 || 0.001), value: this.#collapseHeight });
+    root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows · moving the slider replaces manual collapses`;
+    root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
     root.querySelector("[data-enabled]").checked = policy.mode === "cutHeight";
     root.querySelector("[data-options]").hidden = policy.mode !== "cutHeight";
     const actual = policy.cutHeight === "auto" ? height * 0.7 : policy.cutHeight;

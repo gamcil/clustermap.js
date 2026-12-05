@@ -129,6 +129,22 @@ function validateTreePresentation(tree, config = {}) {
   }
 }
 
+/** Maximal internal clades below a merge-height cut, in stable order. */
+function treeCladesBelowHeight(tree, threshold) {
+  const metrics = treeMetrics(tree);
+  if (tree.distance?.kind !== "mergeHeight" || !metrics.ultrametric) {
+    throw new TypeError("Tree height cuts require an ultrametric merge-height tree.");
+  }
+  if (!Number.isFinite(threshold) || threshold < 0) throw new TypeError("Cut height must be a finite non-negative number.");
+  if (!threshold) return [];
+  const heightFor = (uid) => Math.max(0, metrics.height - metrics.distances.get(uid));
+  return metrics.canonical.filter((node) => {
+    if (!node.children || heightFor(node.uid) >= threshold) return false;
+    const parent = metrics.parents.get(node.uid);
+    return parent === undefined || heightFor(parent) >= threshold;
+  }).map((node) => node.uid);
+}
+
 /** Resolve properties once per presentation/config revision, never per tween. */
 function resolveTreePresentation(tree, config = {}) {
   const defaults = { ...TREE_COLOURING_DEFAULTS, ...config.colouring };
@@ -141,13 +157,8 @@ function resolveTreePresentation(tree, config = {}) {
   const threshold = policy.cutHeight === "auto" ? metrics.height * 0.7 : policy.cutHeight;
   const groups = new Map();
   if (policy.mode === "cutHeight" && threshold > 0) {
-    const heightFor = (uid) => Math.max(0, metrics.height - metrics.distances.get(uid));
-    for (const node of metrics.canonical) {
-      if (!node.children || heightFor(node.uid) >= threshold) continue;
-      const parent = metrics.parents.get(node.uid);
-      if (parent === undefined || heightFor(parent) >= threshold) {
-        groups.set(node.uid, policy.palette[groups.size % policy.palette.length]);
-      }
+    for (const uid of treeCladesBelowHeight(tree, threshold)) {
+      groups.set(uid, policy.palette[groups.size % policy.palette.length]);
     }
   }
   const base = { colour: config.branch?.colour || "#555", width: Number(config.branch?.width) || 1.5 };
@@ -179,7 +190,7 @@ function canRerootTree(tree) {
 }
 
 const [markup$1, css$1] = await Promise.all([
-  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
+  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label><span>Apply cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Collapse cut height\"></label>\n    <input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\">\n  </div>\n  <small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
   ":host { display: block; min-width: 0; color: inherit; font: inherit; }\nfieldset { min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid var(--cm-border,var(--_cm-border, #cbd3de)); border-radius: 6px; }\nlegend { padding: 0 4px; font-weight: 600; }\nlabel { display: flex; align-items: center; gap: 6px; margin: 6px 0; }\nlabel > span { flex: 1; min-width: 0; }\ninput[type=number] { width: 64px; min-width: 0; }\ninput[type=range] { width: 100%; }\nselect { width: 132px; min-width: 0; }\nbutton[aria-pressed=true] { font-weight: 600; }\np { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }\n:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }\n:host([data-plot-popover]) legend { padding:0 6px 0 0; }\n",
 ]);
 const template$1 = createTemplate(markup$1);
@@ -192,6 +203,7 @@ class TreeAppearance extends HTMLElementBase$1 {
   #slider;
   #previewing = false;
   #cancelled = false;
+  #collapseHeight = 0;
 
   constructor() {
     super();
@@ -202,6 +214,21 @@ class TreeAppearance extends HTMLElementBase$1 {
     root.querySelector("[data-auto]").onclick = () => this.#change({ cutHeight: "auto" });
     root.querySelector("select").onchange = (event) => this.#change({ palette: palettes[event.target.value] || this.#state.policy.palette });
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
+    const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
+    collapseSlider.oninput = () => { collapseHeight.value = collapseSlider.value; };
+    const collapse = () => {
+      if (!collapseHeight.reportValidity()) return;
+      const previous = this.#collapseHeight;
+      this.#collapseHeight = Number(collapseHeight.value);
+      if (!this.#emit("collapse-height", this.#collapseHeight)) this.#collapseHeight = previous;
+      this.#sync();
+    };
+    collapseSlider.onchange = collapse; collapseHeight.onchange = collapse;
+    root.querySelector("[data-expand]").onclick = () => {
+      const previous = this.#collapseHeight; this.#collapseHeight = 0;
+      if (!this.#emit("collapse-height", null)) this.#collapseHeight = previous;
+      this.#sync();
+    };
     root.querySelector("[data-reset]").onclick = () => this.#emit("reset-styles");
     root.querySelector("[data-reset-root]").onclick = () => this.#emit("reset-rooting");
     this.#slider.oninput = () => {
@@ -213,13 +240,14 @@ class TreeAppearance extends HTMLElementBase$1 {
     this.#slider.onpointercancel = () => this.#cancelPreview();
   }
 
-  set state({ tree, config }) {
+  set state({ tree, config, visibleRows }) {
     if (!tree) { if (this.#previewing) this.#cancelPreview(); this.#state = null; return; }
     const { policy, height } = resolveTreePresentation(tree, config);
     let compatible = tree.distance?.kind === "mergeHeight";
     try { validateTreePresentation({ ...tree, presentation: { ...tree.presentation, colouring: { ...policy, mode: "cutHeight" } } }, config); }
     catch { compatible = false; }
-    this.#state = { policy, height, compatible, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    this.#state = { policy, height, compatible, visibleRows, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+      hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
   }
@@ -233,8 +261,15 @@ class TreeAppearance extends HTMLElementBase$1 {
   }
   #sync() {
     if (!this.#state) return;
-    const { policy, height, compatible, canReset, canRoot, canResetRoot } = this.#state, root = this.shadowRoot;
+    const { policy, height, compatible, visibleRows, canReset, canRoot, canResetRoot } = this.#state, root = this.shadowRoot;
     root.querySelector("fieldset").hidden = !compatible;
+    root.querySelector("[data-collapse]").hidden = false;
+    root.querySelector("[data-collapse-options]").hidden = !compatible;
+    const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
+    collapseHeight.value = this.#collapseHeight;
+    Object.assign(collapseSlider, { max: String(Math.max(height ? height * 1.001 : 1, this.#collapseHeight)), step: String(height / 1000 || 0.001), value: this.#collapseHeight });
+    root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows · moving the slider replaces manual collapses`;
+    root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
     root.querySelector("[data-enabled]").checked = policy.mode === "cutHeight";
     root.querySelector("[data-options]").hidden = policy.mode !== "cutHeight";
     const actual = policy.cutHeight === "auto" ? height * 0.7 : policy.cutHeight;
@@ -313,6 +348,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     const colouring = (changes) => [{ type: "tree.presentation.update", scope: "tree", changes: { colouring: changes } }];
     this.#tree.addEventListener("colouring-change", (event) => { if (!runTreeEdit(() => this.#chart.patch(colouring(event.detail)))) event.preventDefault(); });
     this.#tree.addEventListener("colouring-preview", (event) => { if (!runPreview(() => this.#chart?.previewTreePresentation(event.detail ? colouring(event.detail) : null))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-height", (event) => { if (!runTreeEdit(() => this.#chart.collapseTree(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("reset-styles", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.reset", scope: "manual" }]))) event.preventDefault(); });
     this.#tree.addEventListener("reset-rooting", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.reroot.reset" }]))) event.preventDefault(); });
     this.#sections = [...root.querySelectorAll("fieldset")].map((box) => ({ box, key: box.dataset.appearanceSection, details: box.querySelector("details"),
@@ -442,7 +478,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.#unsubscribe || !this.isConnected || !this.#chart?.on) return;
     this.#unsubscribe = this.#chart.on("change", (change) => {
       if (change.type === "theme.change") applyEditorTheme(this, this.#chart);
-      else if (["config.change", "data.replace"].includes(change.type) ||
+      else if (["config.change", "data.replace", "tree.replace"].includes(change.type) ||
           (change.type === "data.apply" && change.operations?.some((op) => op.type.startsWith("tree.")))) this.#render();
     });
   }
@@ -455,7 +491,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.hidden) return;
     this.#config = figureConfig(config);
     const tree = this.#chart.data()?.tree;
-    this.#hasTree = Boolean(tree); this.#tree.state = { tree, config: this.#config.tree };
+    this.#hasTree = Boolean(tree); this.#tree.state = { tree, config: this.#config.tree, visibleRows: this.#chart.visibleData()?.clusters.length };
     this.#sync();
   }
 

@@ -406,6 +406,22 @@ chart.patch([{ type: "tree.presentation.update", scope: "subtree", ids: ["node-1
 ```
 
 
+To collapse all clades below a merge-height cut in one undoable edit:
+
+```js
+chart.collapseTree(0.4); // Apply a cut.
+chart.collapseTree(null); // Expand all collapsed rows.
+```
+
+The tree must have `distance.kind: "mergeHeight"` and complete ultrametric
+branch lengths, as for clade colouring. Internal nodes strictly below the cut
+are collapsed into maximal non-overlapping clades. A cut of zero expands all
+rows; a value above the root height collapses the whole tree. Applying a cut
+replaces existing row collapses, including manual choices. Users can expand
+individual clades afterwards; the next cut replaces those choices. The cut is
+an operation rather than a persistent automatic policy: the resulting row
+collapses and representatives are saved in projects and support undo/redo.
+
 Updates deep-merge sparse fields. Patch-only null removes a field; empty records
 are pruned. Resetting a subtree removes only its own override, preserving child
 overrides. Resetting all manual styles preserves the colouring policy. A batch

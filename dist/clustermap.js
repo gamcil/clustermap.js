@@ -6158,6 +6158,22 @@
     stylesCache.delete(tree);
   }
 
+  /** Maximal internal clades below a merge-height cut, in stable order. */
+  function treeCladesBelowHeight(tree, threshold) {
+    const metrics = treeMetrics(tree);
+    if (tree.distance?.kind !== "mergeHeight" || !metrics.ultrametric) {
+      throw new TypeError("Tree height cuts require an ultrametric merge-height tree.");
+    }
+    if (!Number.isFinite(threshold) || threshold < 0) throw new TypeError("Cut height must be a finite non-negative number.");
+    if (!threshold) return [];
+    const heightFor = (uid) => Math.max(0, metrics.height - metrics.distances.get(uid));
+    return metrics.canonical.filter((node) => {
+      if (!node.children || heightFor(node.uid) >= threshold) return false;
+      const parent = metrics.parents.get(node.uid);
+      return parent === undefined || heightFor(parent) >= threshold;
+    }).map((node) => node.uid);
+  }
+
   /** Resolve properties once per presentation/config revision, never per tween. */
   function resolveTreePresentation(tree, config = {}) {
     const defaults = { ...TREE_COLOURING_DEFAULTS, ...config.colouring };
@@ -6170,13 +6186,8 @@
     const threshold = policy.cutHeight === "auto" ? metrics.height * 0.7 : policy.cutHeight;
     const groups = new Map();
     if (policy.mode === "cutHeight" && threshold > 0) {
-      const heightFor = (uid) => Math.max(0, metrics.height - metrics.distances.get(uid));
-      for (const node of metrics.canonical) {
-        if (!node.children || heightFor(node.uid) >= threshold) continue;
-        const parent = metrics.parents.get(node.uid);
-        if (parent === undefined || heightFor(parent) >= threshold) {
-          groups.set(node.uid, policy.palette[groups.size % policy.palette.length]);
-        }
+      for (const uid of treeCladesBelowHeight(tree, threshold)) {
+        groups.set(uid, policy.palette[groups.size % policy.palette.length]);
       }
     }
     const base = { colour: config.branch?.colour || "#555", width: Number(config.branch?.width) || 1.5 };
@@ -19484,7 +19495,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=c47e3a23c22a').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=fe2233b83582').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19654,7 +19665,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=c47e3a23c22a').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=fe2233b83582').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);
@@ -20084,6 +20095,21 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     my.trimLoci = (ids) => editLoci("trim", trimLocusToGeneBounds, ids);
     /** Restore selected loci to their full bounds as one edit. */
     my.restoreLoci = (ids) => editLoci("restore", restoreLocusBounds, ids);
+    /** Replace row collapses with the maximal clades below a merge-height cut. */
+    my.collapseTree = function (height = null) {
+      const tree = model.data?.tree;
+      if (!tree) throw new Error("Cannot collapse rows without a tree.");
+      const wanted = new Set(height === null ? [] : treeCladesBelowHeight(tree, height));
+      const current = new Set(Object.entries(tree.presentation?.subtrees || {})
+        .filter(([, entry]) => entry.rowsCollapsed).map(([uid]) => uid));
+      const clear = [...current].filter((uid) => !wanted.has(uid));
+      const add = [...wanted].filter((uid) => !current.has(uid));
+      const operations = [];
+      if (clear.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: clear, changes: { rowsCollapsed: null } });
+      if (add.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: add, changes: { rowsCollapsed: true } });
+      if (operations.length) my.patch(operations);
+      return my;
+    };
     /** Frame supplied record IDs without changing their selection. */
     my.focus = function (ids) {
       const isScoped = ids && typeof ids === "object" && !Array.isArray(ids) && typeof ids[Symbol.iterator] !== "function";

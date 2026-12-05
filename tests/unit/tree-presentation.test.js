@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveTreePresentation, validateTreePresentation } from "../../src/tree/model.mjs";
+import { resolveTreePresentation, validateTreePresentation, treeCladesBelowHeight } from "../../src/tree/model.mjs";
 import { createChartRuntime } from "../../src/chart/runtime.js";
 
 function example(cutHeight = 3) {
@@ -20,6 +20,17 @@ function example(cutHeight = 3) {
   };
 }
 const config = { branch: { colour: "#555", width: 1.5 } };
+
+test("merge-height cuts find maximal clades at strict boundaries", () => {
+  const tree = example();
+  assert.deepEqual(treeCladesBelowHeight(tree, 0), []);
+  assert.deepEqual(treeCladesBelowHeight(tree, 2), []);
+  assert.deepEqual(treeCladesBelowHeight(tree, 3), ["x"]);
+  assert.deepEqual(treeCladesBelowHeight(tree, 5), ["x", "y"]);
+  assert.deepEqual(treeCladesBelowHeight(tree, 11), ["root"]);
+  assert.throws(() => treeCladesBelowHeight(tree, -1), /non-negative/);
+  assert.throws(() => treeCladesBelowHeight({ ...tree, distance: { kind: "other" } }, 3), /ultrametric/);
+});
 
 test("cut colouring owns a merge connector/outgoing edges but leaves the clade's incoming edge neutral", () => {
   const styles = resolveTreePresentation(example(), config);

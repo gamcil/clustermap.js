@@ -33,6 +33,39 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("merge-height row cuts apply, undo and restore through the tree controls", async ({ page }) => {
+  await page.evaluate(() => {
+    const tree = chart.tree(); tree.distance = { kind: "mergeHeight" };
+    for (const node of tree.nodes) {
+      if (node.uid === "pair") node.branchLength = 0.6;
+      if (node.uid === "leaf-a" || node.uid === "leaf-b") node.branchLength = 0.2;
+    }
+    chart.tree(tree); chart.clearHistory();
+  });
+  await page.evaluate(() => chart.collapseTree(0.3));
+  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(2);
+  await page.evaluate(() => chart.undo());
+  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(3);
+  await page.evaluate(() => { chart.redo(); chart.loadProject(chart.exportProject()); });
+  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(2);
+  await page.evaluate(() => chart.collapseTree(null));
+  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(3);
+  await page.evaluate(() => chart.collapseTree(0.81));
+  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(1);
+  await page.evaluate(() => chart.collapseTree(null));
+  const bounds = await page.evaluate(() => chart.screenBounds({ tree: true }));
+  await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+  const edit = page.getByRole("button", { name: "Edit tree", exact: true });
+  await edit.click();
+  const dialog = page.getByRole("dialog", { name: "Tree settings" });
+  const height = dialog.getByRole("spinbutton", { name: "Collapse cut height" });
+  await height.fill("0.3"); await height.press("Tab");
+  await expect(dialog.getByText(/2 visible rows/)).toBeVisible();
+  await expect(height).toHaveValue("0.3");
+  await dialog.getByRole("button", { name: "Expand all", exact: true }).click();
+  await expect(dialog.getByText(/3 visible rows/)).toBeVisible();
+});
+
 test("the large legend edit button remains reachable while moving across the legend", async ({ page }) => {
   await page.evaluate(async () => {
     const project = await (await fetch("/fixtures/clinker-project-heatmap.json")).json();

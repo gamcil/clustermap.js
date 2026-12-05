@@ -6,7 +6,7 @@ import { linkQuery } from "../data/linkQuery.mjs";
 import { projectBlob, projectObject } from "./projectBlob.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
-import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation } from "../tree/model.mjs";
+import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
 import { createFigureSurface } from "../renderers/figure.mjs";
 import { visibleChartData } from "../data/visibility.mjs";
 import { animate as runAnimation, afterPaint } from "../renderers/animation.mjs";
@@ -1866,6 +1866,21 @@ export default function clusterMap() {
   my.trimLoci = (ids) => editLoci("trim", trimLocusToGeneBounds, ids);
   /** Restore selected loci to their full bounds as one edit. */
   my.restoreLoci = (ids) => editLoci("restore", restoreLocusBounds, ids);
+  /** Replace row collapses with the maximal clades below a merge-height cut. */
+  my.collapseTree = function (height = null) {
+    const tree = model.data?.tree;
+    if (!tree) throw new Error("Cannot collapse rows without a tree.");
+    const wanted = new Set(height === null ? [] : treeCladesBelowHeight(tree, height));
+    const current = new Set(Object.entries(tree.presentation?.subtrees || {})
+      .filter(([, entry]) => entry.rowsCollapsed).map(([uid]) => uid));
+    const clear = [...current].filter((uid) => !wanted.has(uid));
+    const add = [...wanted].filter((uid) => !current.has(uid));
+    const operations = [];
+    if (clear.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: clear, changes: { rowsCollapsed: null } });
+    if (add.length) operations.push({ type: "tree.presentation.update", scope: "subtree", ids: add, changes: { rowsCollapsed: true } });
+    if (operations.length) my.patch(operations);
+    return my;
+  };
   /** Frame supplied record IDs without changing their selection. */
   my.focus = function (ids) {
     const isScoped = ids && typeof ids === "object" && !Array.isArray(ids) && typeof ids[Symbol.iterator] !== "function";
