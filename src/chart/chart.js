@@ -639,6 +639,7 @@ export default function clusterMap() {
   function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
     const sourceScene = runtime.getScene();
     const previousRows = collapsedRowsKey();
+    const sceneRows = collapsedRowsKey(plotData?.tree);
     sceneCommit = null;
     const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state, groups });
     if (result.refilterLinks) runtime.invalidateLinkFilter();
@@ -647,7 +648,7 @@ export default function clusterMap() {
       chartState = result.state;
       runtime.setChartState(chartState);
     }
-    if (!result.restoringAutomatic && previousRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
+    if (!result.restoringAutomatic && previousRows === collapsedRowsKey() && sceneRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
     return commitEdit(() => ({ change: result.history ? { ...result.history,
       ...(result.history.undoState ? { redoState: stateSnapshots.serialize(chartState, model.data) } : {}),
     } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
@@ -1753,13 +1754,13 @@ export default function clusterMap() {
     finishLocusFlip();
     cancelTreePresentationPreview();
     const sourceScene = runtime.getScene();
+    const sceneRows = collapsedRowsKey(plotData?.tree);
     if (sourceScene) sceneCommit = { sourceScene, changes: { presentationOnly: true } };
     if (operations) {
       const undo = inverseTreeOperation(tree);
-      const previousRows = collapsedRowsKey();
       try { applyChartOperations(model.data, model.index, operations, runtime.config.tree); }
       catch (error) { redraw({ animate: false }); throw error; }
-      if (previousRows !== collapsedRowsKey()) sceneCommit = null;
+      if (sceneRows !== collapsedRowsKey()) sceneCommit = null;
       treePresentationPreview = { tree, undo };
       plotDataDirty = true;
     }

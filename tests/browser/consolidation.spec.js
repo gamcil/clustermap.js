@@ -67,6 +67,10 @@ test("merge-height row cuts apply, undo and restore through the tree controls", 
   await expect(dialog.getByText(/2 visible rows/)).toBeVisible();
   expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(2);
   expect(await page.evaluate(() => chart.tree().presentation.collapseCut.height)).toBe(0.3);
+  await slider.evaluate((input) => { input.value = "0"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(await page.evaluate(() => new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("g.cluster").length)).toBe(3);
+  await expect(dialog.getByText(/3 visible rows/)).toBeVisible();
+  await slider.evaluate((input) => { input.value = "0.3"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await slider.evaluate((input) => input.dispatchEvent(new Event("change", { bubbles: true })));
   expect(await page.evaluate(() => new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll(".tree-cut").length)).toBe(1);
   await page.evaluate(() => chart.undo());
