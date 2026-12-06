@@ -67,8 +67,9 @@ export function createPlotOverlay({ container, chart }) {
     if (right <= left || bottom <= top) { frame.hidden = true; return; }
     frame.hidden = false;
     Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
-    edit.textContent = "Edit";
-    edit.setAttribute("aria-label", `Edit ${area.label.toLowerCase()}`);
+    edit.textContent = `Edit ${area.label.toLowerCase()}`;
+    edit.setAttribute("aria-label", edit.textContent);
+    frame.style.setProperty("--cm-edit-button-width", `${edit.offsetWidth}px`);
   };
   const move = (event) => {
     if (active || event.buttons || context.isBusy()) return;

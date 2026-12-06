@@ -888,7 +888,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     const labelEdit = page.getByRole("button", { name: "Edit cluster labels" });
     await expect(labelEdit).toHaveCSS("opacity", "1");
     await page.mouse.move(boxes[0].x, boxes[0].y);
-    await expect(page.getByRole("button", { name: "Edit annotation panel Panel one" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Edit annotation panel Panel one" })).toHaveText("Edit annotation");
     await expect(page.locator(".cm-annotation-frame:not(.cm-annotation-add)")).toHaveCSS("border-top-width", "0px");
     expect(await labelEdit.getAttribute("data-revealed")).toBeNull();
     const beforeCamera = await page.evaluate(() => chart.state().camera);
@@ -1367,7 +1367,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     const labels = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
     const labelButton = page.getByRole("button", { name: "Edit cluster labels" });
     const plotButton = page.getByRole("button", { name: "Edit plot", exact: true });
-    await expect(labelButton).toHaveText("Edit"); await expect(plotButton).toHaveText("Edit");
+    await expect(labelButton).toHaveText("Edit labels"); await expect(plotButton).toHaveText("Edit plot");
     await expect(labelButton).toHaveCSS("opacity", "0");
     await expect(plotButton).toHaveCSS("opacity", "0");
     await page.mouse.move((labels.left + labels.right) / 2, (labels.top + labels.bottom) / 2);
@@ -1459,6 +1459,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
       const edit = page.getByRole("button", { name: `Edit ${label}`, exact: true });
       await expect(edit).toBeVisible();
+      await expect(edit).toHaveText(`Edit ${label}`);
       const position = await edit.boundingBox();
       await page.mouse.move(position.x + position.width / 2, position.y + position.height / 2, { steps: 12 });
       const afterMove = await edit.boundingBox();

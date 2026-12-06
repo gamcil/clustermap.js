@@ -21,7 +21,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
     const node = document.createElement(tag); node.className = className; classifyControl(node); parent.append(node); return node;
   };
   const frame = element("div", "cm-ui cm-data-ui cm-annotation-ui cm-annotation-frame"); frame.hidden = true;
-  const edit = element("button", "", frame); edit.type = "button"; edit.textContent = "Edit";
+  const edit = element("button", "", frame); edit.type = "button"; edit.textContent = "Edit annotation";
   edit.setAttribute("aria-haspopup", "dialog"); edit.setAttribute("aria-expanded", "false");
   const addFrame = element("div", "cm-ui cm-data-ui cm-annotation-ui cm-annotation-frame cm-annotation-add"); addFrame.hidden = true;
   const add = element("button", "", addFrame); add.type = "button"; add.textContent = "+";
@@ -133,6 +133,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
     const rect = area && surfaces[0] && screenArea(area.bounds, surfaces[0]);
     placeFrame(frame, rect);
     if (!rect) return;
+    frame.style.setProperty("--cm-edit-button-width", `${edit.offsetWidth}px`);
     edit.setAttribute("aria-label", selected.has(uid) && selected.size > 1
       ? `Edit ${selected.size} annotation panels` : `Edit annotation panel ${area.title || uid}`);
   };

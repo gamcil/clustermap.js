@@ -4,7 +4,7 @@
 .cm-annotation-frame, .cm-plot-edit-frame { pointer-events:none; border:0; background:transparent; }
 .cm-annotation-selected { pointer-events:none; border:1px solid var(--cm-accent,var(--_cm-accent)); border-radius:4px; background:rgba(22,119,255,.025); }
 :is(.cm-annotation-frame,.cm-plot-edit-frame) button { position:absolute; right:0; top:-28px; pointer-events:auto; }
-:is(.cm-annotation-frame:not(.cm-annotation-add),.cm-plot-edit-frame)::before { content:""; position:absolute; top:-28px; right:0; width:48px; height:28px; pointer-events:auto; }
+:is(.cm-annotation-frame:not(.cm-annotation-add),.cm-plot-edit-frame)::before { content:""; position:absolute; top:-28px; right:0; width:var(--cm-edit-button-width,48px); height:28px; pointer-events:auto; }
 .cm-annotation-add { background:transparent; }
 .cm-annotation-add button { top:50%; right:50%; transform:translate(50%,-50%); font-size:22px; width:32px; height:32px; }
 .cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }

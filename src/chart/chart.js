@@ -1293,7 +1293,7 @@ export default function clusterMap() {
       toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
       for (const kind of ["labels", "plot"]) {
         const button = container.node().ownerDocument.createElement("button");
-        button.type = "button"; button.textContent = "Edit"; button.dataset.kind = kind;
+        button.type = "button"; button.textContent = kind === "labels" ? "Edit labels" : "Edit plot"; button.dataset.kind = kind;
         button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
         button.setAttribute("aria-haspopup", "dialog");
         button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));

@@ -19496,7 +19496,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=7668b6e71777').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=731b3acd2705').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19522,7 +19522,7 @@ function clusterMap() {
       toolbar.setAttribute("role", "group"); toolbar.setAttribute("aria-label", "Figure settings");
       for (const kind of ["labels", "plot"]) {
         const button = container.node().ownerDocument.createElement("button");
-        button.type = "button"; button.textContent = "Edit"; button.dataset.kind = kind;
+        button.type = "button"; button.textContent = kind === "labels" ? "Edit labels" : "Edit plot"; button.dataset.kind = kind;
         button.setAttribute("aria-label", `Edit ${kind === "labels" ? "cluster labels" : "plot"}`);
         button.setAttribute("aria-haspopup", "dialog");
         button.onclick = () => loadPlotUi().then((overlay) => overlay?.open(kind, button));
@@ -19666,7 +19666,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=7668b6e71777').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=731b3acd2705').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);
