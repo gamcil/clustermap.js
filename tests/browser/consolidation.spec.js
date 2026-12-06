@@ -1460,6 +1460,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const edit = page.getByRole("button", { name: `Edit ${label}`, exact: true });
       await expect(edit).toBeVisible();
       await expect(edit).toHaveText(`Edit ${label}`);
+      await expect(edit).toHaveCSS("white-space", "nowrap");
       const position = await edit.boundingBox();
       await page.mouse.move(position.x + position.width / 2, position.y + position.height / 2, { steps: 12 });
       const afterMove = await edit.boundingBox();
