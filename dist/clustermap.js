@@ -19615,11 +19615,17 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       const bounds = scene.bounds;
       const x1 = box.left + camera.x + bounds.minX * camera.k, x2 = box.left + camera.x + bounds.maxX * camera.k;
       const y1 = box.top + camera.y + bounds.minY * camera.k, y2 = box.top + camera.y + bounds.maxY * camera.k;
-      const position = (button, right, top) => {
+      const position = (button, right, top, left = null) => {
         button.hidden = false;
         const width = button.offsetWidth, height = button.offsetHeight;
         let x = Math.max(box.left + 4, Math.min(right - width, box.right - width - 4));
         let y = Math.max(box.top + 4, Math.min(top - height - 4, box.bottom - height - 4));
+        // If there is no room above a label column, put the control beside it
+        // rather than covering the first label's click and drag target.
+        if (left !== null && top - height - 4 < box.top + 4) {
+          if (right + width + 8 <= box.right) x = right + 4;
+          else if (left - width - 8 >= box.left) x = left - width - 4;
+        }
         const root = container.node(), nearby = root.parentElement || root;
         const obstacles = [root.querySelector("canvas.clusterMapMinimap"), nearby.querySelector(".cm-plot-selection-toolbar")];
         for (const element of obstacles) {
@@ -19627,6 +19633,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           if (!other?.width || !other.height || x >= other.right || x + width <= other.left || y >= other.bottom || y + height <= other.top) continue;
           if (other.bottom + height + 4 <= box.bottom) y = other.bottom + 4;
           else if (other.left - width - 4 >= box.left) x = other.left - width - 4;
+        }
+        if (left !== null && y + height > top && x < right && x + width > left) {
+          if (right + width + 8 <= box.right) x = right + 4;
+          else if (left - width - 8 >= box.left) x = left - width - 4;
         }
         button.style.left = `${x - host.left}px`; button.style.top = `${y - host.top}px`;
       };
@@ -19667,7 +19677,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       figureControlRegions.labels = labels.hidden ? null : { left: Math.max(box.left, labelLeft - 8), right: Math.min(box.right, labelRight + 8),
         top: Math.max(box.top, box.top + camera.y + (figureControlRows[low].y + label.top) * camera.k),
         bottom: Math.min(box.bottom, box.top + camera.y + (figureControlRows[end - 1].y + label.bottom) * camera.k) };
-      if (labelBounds) position(labels, Math.min(labelBounds.right, box.right - 4), Math.max(labelBounds.top, box.top));
+      if (labelBounds) position(labels, Math.min(labelRight, box.right - 4), Math.max(labelBounds.top, box.top), labelLeft);
     }
 
     function loadPlotUi() {
