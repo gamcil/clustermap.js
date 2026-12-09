@@ -16848,6 +16848,8 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     ],
   });
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
+  // Multisampling smooths polygon edges and thin strokes at any zoom level.
+  const multisample = { count: 4 };
   const target = [{
     format,
     blend: {
@@ -16862,25 +16864,25 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
     layout: pipelineLayout,
     vertex: { module, entryPoint: "vertexMain", buffers: vertexBuffers },
     fragment: { module, entryPoint: "fragmentMain", targets: target },
-    primitive: { topology: "triangle-list" },
+    primitive: { topology: "triangle-list" }, multisample,
   });
   const strokePipeline = await createPipeline({
     layout: pipelineLayout,
     vertex: { module, entryPoint: "strokeVertex", buffers: strokeVertexBuffers },
     fragment: { module, entryPoint: "fragmentMain", targets: target },
-    primitive: { topology: "triangle-list" },
+    primitive: { topology: "triangle-list" }, multisample,
   });
   const linkPipeline = await createPipeline({
     layout: pipelineLayout,
     vertex: { module, entryPoint: "linkFillVertex" },
     fragment: { module, entryPoint: "fragmentMain", targets: target },
-    primitive: { topology: "triangle-list" },
+    primitive: { topology: "triangle-list" }, multisample,
   });
   const linkLinePipeline = await createPipeline({
     layout: pipelineLayout,
     vertex: { module, entryPoint: "linkEdgeVertex" },
     fragment: { module, entryPoint: "fragmentMain", targets: target },
-    primitive: { topology: "triangle-list" },
+    primitive: { topology: "triangle-list" }, multisample,
   });
   // Annotation-only pipeline: ordinary synteny charts never compile it.
   let rectanglePipeline = null;
@@ -16896,7 +16898,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       ],
     }] },
     fragment: { module, entryPoint: "fragmentMain", targets: target },
-    primitive: { topology: "triangle-list" },
+    primitive: { topology: "triangle-list" }, multisample,
   };
   const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   let clusterOffsetBuffer = device.createBuffer({
@@ -16952,7 +16954,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
   let geometry = null, geometryConfig = null, animationBaseScene = null;
   let patchedRecords = null;
   let trimLinks = null;
-  let configured = false;
+  let configured = false, antialiasTexture = null;
   let annotationBuffer = null, annotationKeyBuffer = null;
   let annotationCount = 0, annotationKeyCount = 0;
   let annotationPanels = null, annotationKeyPreview = null, annotationGroupRows = null;
@@ -17604,6 +17606,9 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         canvas.height = pixelHeight;
       }
       if (resized || !configured) {
+        antialiasTexture?.destroy();
+        antialiasTexture = device.createTexture({ size: [pixelWidth, pixelHeight], sampleCount: multisample.count,
+          format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
         context.configure({ device, format, alphaMode: "premultiplied" });
         configured = true;
       }
@@ -17688,10 +17693,11 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       }
       const pass = encoder.beginRenderPass({
         colorAttachments: [{
-          view: context.getCurrentTexture().createView(),
+          view: antialiasTexture.createView(),
+          resolveTarget: context.getCurrentTexture().createView(),
           clearValue: [0, 0, 0, 0],
           loadOp: "clear",
-          storeOp: "store",
+          storeOp: "discard",
         }],
       });
       pass.setPipeline(pipeline);
@@ -17746,6 +17752,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
       destroyed = true;
       device.removeEventListener?.("uncapturederror", deviceError);
       context.unconfigure?.();
+      antialiasTexture?.destroy();
       for (const chunks of Object.values(geometryBuffers)) for (const chunk of chunks) chunk.buffer.destroy();
       linkRecordBuffer.destroy();
       previewLinkRecordBuffer.destroy();

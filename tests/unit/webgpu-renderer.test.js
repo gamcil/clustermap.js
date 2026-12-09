@@ -17,7 +17,7 @@ import { projectSceneEndpoint } from "../../src/links/layout.mjs";
 // Exercise retained geometry without requiring a platform GPU adapter. This
 // checks buffer contents/lifetimes; browser tests cover native initialization.
 async function gpuHarness(t, options, limits) {
-  const buffers = [], writes = [], draws = [];
+  const buffers = [], writes = [], draws = [], textures = [], pipelines = [], passes = [];
   let bindings, pipeline, vertexBuffer;
   const pass = {
     setPipeline(value) { pipeline = value; }, setBindGroup() {},
@@ -29,10 +29,10 @@ async function gpuHarness(t, options, limits) {
     limits,
     createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
     createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}),
-    createRenderPipeline: (descriptor) => descriptor,
+    createRenderPipeline: (descriptor) => { pipelines.push(descriptor); return descriptor; },
     createBindGroup: (descriptor) => { bindings = descriptor.entries; return {}; },
-    createTexture: () => ({ createView: () => ({}), destroy() {} }),
-    createCommandEncoder: () => ({ beginRenderPass: () => pass, finish: () => ({}) }),
+    createTexture: (descriptor) => { const texture = { descriptor, destroyed: false, createView: () => ({}), destroy() { this.destroyed = true; } }; textures.push(texture); return texture; },
+    createCommandEncoder: () => ({ beginRenderPass: (descriptor) => { passes.push(descriptor); return pass; }, finish: () => ({}) }),
     createBuffer: ({ size, usage }) => {
       const buffer = { size, usage, data: new Uint8Array(size), destroyed: false, destroy() { this.destroyed = true; } };
       buffers.push(buffer); return buffer;
@@ -65,8 +65,31 @@ async function gpuHarness(t, options, limits) {
   const context = { configure() {}, unconfigure() { this.unconfigured = true; }, getCurrentTexture: () => ({ createView: () => ({}) }) };
   const renderer = await createWebGpuRenderer({ width: 0, height: 0, getContext: () => context }, options);
   t.after(() => renderer.destroy());
-  return { renderer, buffers, writes, draws, context, events, loseDevice, getBindings: () => bindings };
+  return { renderer, buffers, writes, draws, textures, pipelines, passes, context, events, loseDevice, getBindings: () => bindings };
 }
+
+test("WebGPU antialiases all geometry and replaces the multisample target on resize", async (t) => {
+  const gpu = await gpuHarness(t);
+  const data = normalizeChartData(createLargeTestingData({ clusterCount: 2, genesPerCluster: 2 }));
+  const runtime = createChartRuntime();
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(createChartState(data));
+  const scene = runtime.updateScene(data);
+  const frame = { nextScene: scene, scales: runtime.scales, config: runtime.renderConfig,
+    camera: { x: 0, y: 0, k: 1 }, width: 800, height: 400, pixelRatio: 1 };
+  gpu.renderer.render(frame);
+  assert.ok(gpu.pipelines.every((pipeline) => pipeline.multisample.count === 4));
+  assert.deepEqual(gpu.textures[0].descriptor.size, [800, 400]);
+  assert.equal(gpu.textures[0].descriptor.sampleCount, 4);
+  assert.ok(gpu.passes[0].colorAttachments[0].resolveTarget);
+  gpu.renderer.render(frame);
+  assert.equal(gpu.textures.length, 1);
+  gpu.renderer.render({ ...frame, width: 500, pixelRatio: 2 });
+  assert.equal(gpu.textures.length, 2);
+  assert.equal(gpu.textures[0].destroyed, true);
+  assert.deepEqual(gpu.textures[1].descriptor.size, [1000, 800]);
+  gpu.renderer.destroy();
+  assert.equal(gpu.textures[1].destroyed, true);
+});
 
 test("WebGPU stores span endpoints and respects alignment orientation", async (t) => {
   const { renderer, getBindings } = await gpuHarness(t);

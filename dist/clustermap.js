@@ -16854,6 +16854,8 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       ],
     });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
+    // Multisampling smooths polygon edges and thin strokes at any zoom level.
+    const multisample = { count: 4 };
     const target = [{
       format,
       blend: {
@@ -16868,25 +16870,25 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       layout: pipelineLayout,
       vertex: { module, entryPoint: "vertexMain", buffers: vertexBuffers },
       fragment: { module, entryPoint: "fragmentMain", targets: target },
-      primitive: { topology: "triangle-list" },
+      primitive: { topology: "triangle-list" }, multisample,
     });
     const strokePipeline = await createPipeline({
       layout: pipelineLayout,
       vertex: { module, entryPoint: "strokeVertex", buffers: strokeVertexBuffers },
       fragment: { module, entryPoint: "fragmentMain", targets: target },
-      primitive: { topology: "triangle-list" },
+      primitive: { topology: "triangle-list" }, multisample,
     });
     const linkPipeline = await createPipeline({
       layout: pipelineLayout,
       vertex: { module, entryPoint: "linkFillVertex" },
       fragment: { module, entryPoint: "fragmentMain", targets: target },
-      primitive: { topology: "triangle-list" },
+      primitive: { topology: "triangle-list" }, multisample,
     });
     const linkLinePipeline = await createPipeline({
       layout: pipelineLayout,
       vertex: { module, entryPoint: "linkEdgeVertex" },
       fragment: { module, entryPoint: "fragmentMain", targets: target },
-      primitive: { topology: "triangle-list" },
+      primitive: { topology: "triangle-list" }, multisample,
     });
     // Annotation-only pipeline: ordinary synteny charts never compile it.
     let rectanglePipeline = null;
@@ -16902,7 +16904,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         ],
       }] },
       fragment: { module, entryPoint: "fragmentMain", targets: target },
-      primitive: { topology: "triangle-list" },
+      primitive: { topology: "triangle-list" }, multisample,
     };
     const uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     let clusterOffsetBuffer = device.createBuffer({
@@ -16958,7 +16960,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let geometry = null, geometryConfig = null, animationBaseScene = null;
     let patchedRecords = null;
     let trimLinks = null;
-    let configured = false;
+    let configured = false, antialiasTexture = null;
     let annotationBuffer = null, annotationKeyBuffer = null;
     let annotationCount = 0, annotationKeyCount = 0;
     let annotationPanels = null, annotationKeyPreview = null, annotationGroupRows = null;
@@ -17610,6 +17612,9 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           canvas.height = pixelHeight;
         }
         if (resized || !configured) {
+          antialiasTexture?.destroy();
+          antialiasTexture = device.createTexture({ size: [pixelWidth, pixelHeight], sampleCount: multisample.count,
+            format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
           context.configure({ device, format, alphaMode: "premultiplied" });
           configured = true;
         }
@@ -17694,10 +17699,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         }
         const pass = encoder.beginRenderPass({
           colorAttachments: [{
-            view: context.getCurrentTexture().createView(),
+            view: antialiasTexture.createView(),
+            resolveTarget: context.getCurrentTexture().createView(),
             clearValue: [0, 0, 0, 0],
             loadOp: "clear",
-            storeOp: "store",
+            storeOp: "discard",
           }],
         });
         pass.setPipeline(pipeline);
@@ -17752,6 +17758,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         destroyed = true;
         device.removeEventListener?.("uncapturederror", deviceError);
         context.unconfigure?.();
+        antialiasTexture?.destroy();
         for (const chunks of Object.values(geometryBuffers)) for (const chunk of chunks) chunk.buffer.destroy();
         linkRecordBuffer.destroy();
         previewLinkRecordBuffer.destroy();
