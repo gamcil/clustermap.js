@@ -3,6 +3,7 @@ import { FactorisedMatches } from "./factorisedMatches.mjs";
 import { MixedLinkStore } from "./mixedLinkStore.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
 import { treeMetrics } from "../tree/model.mjs";
+import { organizationRows } from "./organization.mjs";
 import { collapsedRowCount } from "../scene/clusterLabels.mjs";
 /** Prune absent leaves and collapse unary ancestors without changing source records. */
 export function visibleTree(tree, clusterIds, aliases = new Map(), collapsedRows = new Map()) {
@@ -96,24 +97,29 @@ function collapsedTreeRows(tree, available) {
 }
 
 /** A display view; source records and saved annotation values remain intact. */
-export function visibleChartData(data, state) {
+export function visibleChartData(data, state, organization = null) {
   const hasRowCollapse = Object.values(data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
-  if (!state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
+  if (!organization && !state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
   let clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
     const loci = cluster.loci.filter((locus) => !state.excludedLoci.has(locus.uid));
     return loci.length === cluster.loci.length ? cluster : { ...cluster, loci };
   });
   const available = new Set(clusters.map((cluster) => cluster.uid));
-  const { result: collapsedRows, hidden } = hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
-  const counts = new Map([...collapsedRows.values()].map(({ representative, count }) => [representative, count]));
+  const treeRows = !organization && hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
+  const collapsedRows = treeRows.result;
+  const { hidden, counts } = organization ? organizationRows(organization, available) : { hidden: treeRows.hidden, counts: new Map([...collapsedRows.values()].map(({ representative, count }) => [representative, count])) };
   clusters = clusters.filter((cluster) => !hidden.has(cluster.uid)).map((cluster) => counts.has(cluster.uid)
     ? { ...cluster, [collapsedRowCount]: counts.get(cluster.uid) } : cluster);
+  if (organization) {
+    const positions = new Map(organization.order.map((uid, index) => [uid, index]));
+    clusters.sort((a, b) => (positions.get(a.uid) ?? Infinity) - (positions.get(b.uid) ?? Infinity));
+  }
   const clusterIds = new Set(clusters.map((cluster) => cluster.uid));
   const rowIds = new Set(clusters.map((cluster) => String(cluster.uid)));
   const geneIds = new Set(clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.map((gene) => gene.uid))));
   const locusIds = new Set(clusters.flatMap((cluster) => cluster.loci.map((locus) => locus.uid)));
   const aliases = new Map();
-  const tree = visibleTree(data.tree, clusterIds, aliases, collapsedRows);
+  const tree = organization ? null : visibleTree(data.tree, clusterIds, aliases, collapsedRows);
   const nodeIds = new Set(tree?.nodes.map((node) => node.uid));
   const hasEndpoint = (endpoint) => endpoint.kind === "span"
     ? locusIds.has(endpoint.locusId) : geneIds.has(endpointGeneId(endpoint));

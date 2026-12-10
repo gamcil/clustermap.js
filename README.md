@@ -713,3 +713,36 @@ drawing remains culled to the viewport. A hidden browser tab may delay the paint
 destroying the chart rejects an outstanding promise with an `AbortError`; call `whenReady()`
 again for the replacement. Rendering errors reject the promise. Initial synchronous work
 still blocks the main thread, so this signal does not by itself make loading faster.
+
+### Experimental supplied row organization
+
+A host can temporarily organize rows without replacing the tree or underlying
+cluster and link data:
+
+```js
+chart.organizationView({
+  id: "content", label: "Gene content",
+  order: ["cluster-a", "cluster-b", "cluster-c"],
+  groups: [{ id: "pattern-1", representative: "cluster-a", members: ["cluster-a", "cluster-b"] }],
+  expanded: []
+});
+chart.expandOrganizationGroup("pattern-1", true);
+chart.expandOrganizationGroup("pattern-1", false);
+chart.organizationView(null); // Return to the committed tree and row order.
+```
+
+`order` must contain each source cluster once. Group members must be known,
+unique, non-overlapping and contiguous in that order; the representative must
+be a member. Unlisted clusters remain visible. Right-click a grouped cluster
+label to expand or collapse its group. A collapsed group shows its representative
+and the number of visible members; if the representative is excluded, the first
+visible member in the supplied order is used. Links describe the actual visible
+regions, not group aggregates. Cluster row dragging is disabled in this view.
+
+This is an experimental host-supplied view: it hides the displayed tree without
+changing it and does not change edit history. `chart.organizationView()`
+returns the current definition and expansion state for a host to save; these
+are not yet embedded in project exports. Replacing or loading data clears the
+view. Hosts must invalidate or recompute it when relevant data changes; removed
+members are ignored and newly added clusters appear as individual rows until
+then. View changes emit `organization.change` events.

@@ -9758,6 +9758,49 @@ function createFigureSurface() {
     } };
 }
 
+/** Validate an externally supplied row view against the committed cluster IDs. */
+function normalizeOrganizationView(view, clusters) {
+  const fail = (message) => { throw new TypeError(`Invalid organization view: ${message}.`); };
+  if (!view || typeof view !== "object" || Array.isArray(view)) fail("expected an object");
+  if (typeof view.id !== "string" || !view.id) fail("id must be nonempty text");
+  if (typeof view.label !== "string" || !view.label) fail("label must be nonempty text");
+  const ids = new Set(clusters.map((cluster) => cluster.uid));
+  if (!Array.isArray(view.order) || view.order.length !== ids.size || new Set(view.order).size !== ids.size || view.order.some((id) => !ids.has(id))) fail("order must contain every cluster exactly once");
+  if (view.groups !== undefined && !Array.isArray(view.groups)) fail("groups must be an array");
+  const positions = new Map(view.order.map((id, i) => [id, i])), groupIds = new Set(), members = new Set();
+  const groups = (view.groups || []).map((group) => {
+    if (!group || typeof group !== "object" || typeof group.id !== "string" || !group.id || groupIds.has(group.id)) fail("groups require unique nonempty IDs");
+    groupIds.add(group.id);
+    if (group.label !== undefined && typeof group.label !== "string") fail("group labels must be text");
+    if (!Array.isArray(group.members) || !group.members.length) fail("groups require members");
+    const sorted = [...group.members].sort((a, b) => positions.get(a) - positions.get(b));
+    for (const [i, id] of sorted.entries()) {
+      if (!isRecordId(id) || !ids.has(id) || members.has(id)) fail("group members must be unique known clusters");
+      if (i && positions.get(id) !== positions.get(sorted[i - 1]) + 1) fail("group members must be contiguous in order");
+      members.add(id);
+    }
+    if (!sorted.includes(group.representative)) fail("representative must be a group member");
+    return { id: group.id, ...(group.label === undefined ? {} : { label: group.label }), representative: group.representative, members: sorted };
+  });
+  const expanded = view.expanded ?? [];
+  if (!Array.isArray(expanded) || new Set(expanded).size !== expanded.length || expanded.some((id) => !groupIds.has(id))) fail("expanded must contain unique group IDs");
+  return { id: view.id, label: view.label, ...(view.description === undefined ? {} : { description: String(view.description) }), order: [...view.order], groups, expanded: [...expanded] };
+}
+
+/** Resolve groups against currently available rows without modifying the view. */
+function organizationRows(view, available) {
+  const hidden = new Set(), counts = new Map(), expanded = new Set(view.expanded);
+  for (const group of view.groups) {
+    if (expanded.has(group.id)) continue;
+    const visible = group.members.filter((id) => available.has(id));
+    if (!visible.length) continue;
+    const representative = visible.includes(group.representative) ? group.representative : visible[0];
+    counts.set(representative, visible.length);
+    for (const id of visible) if (id !== representative) hidden.add(id);
+  }
+  return { hidden, counts };
+}
+
 /** Prune absent leaves and collapse unary ancestors without changing source records. */
 function visibleTree(tree, clusterIds, aliases = new Map(), collapsedRows = new Map()) {
   if (!tree) return tree;
@@ -9850,24 +9893,29 @@ function collapsedTreeRows(tree, available) {
 }
 
 /** A display view; source records and saved annotation values remain intact. */
-function visibleChartData(data, state) {
+function visibleChartData(data, state, organization = null) {
   const hasRowCollapse = Object.values(data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
-  if (!state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
+  if (!organization && !state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
   let clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
     const loci = cluster.loci.filter((locus) => !state.excludedLoci.has(locus.uid));
     return loci.length === cluster.loci.length ? cluster : { ...cluster, loci };
   });
   const available = new Set(clusters.map((cluster) => cluster.uid));
-  const { result: collapsedRows, hidden } = hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
-  const counts = new Map([...collapsedRows.values()].map(({ representative, count }) => [representative, count]));
+  const treeRows = !organization && hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
+  const collapsedRows = treeRows.result;
+  const { hidden, counts } = organization ? organizationRows(organization, available) : { hidden: treeRows.hidden, counts: new Map([...collapsedRows.values()].map(({ representative, count }) => [representative, count])) };
   clusters = clusters.filter((cluster) => !hidden.has(cluster.uid)).map((cluster) => counts.has(cluster.uid)
     ? { ...cluster, [collapsedRowCount]: counts.get(cluster.uid) } : cluster);
+  if (organization) {
+    const positions = new Map(organization.order.map((uid, index) => [uid, index]));
+    clusters.sort((a, b) => (positions.get(a.uid) ?? Infinity) - (positions.get(b.uid) ?? Infinity));
+  }
   const clusterIds = new Set(clusters.map((cluster) => cluster.uid));
   const rowIds = new Set(clusters.map((cluster) => String(cluster.uid)));
   const geneIds = new Set(clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.map((gene) => gene.uid))));
   const locusIds = new Set(clusters.flatMap((cluster) => cluster.loci.map((locus) => locus.uid)));
   const aliases = new Map();
-  const tree = visibleTree(data.tree, clusterIds, aliases, collapsedRows);
+  const tree = organization ? null : visibleTree(data.tree, clusterIds, aliases, collapsedRows);
   const nodeIds = new Set(tree?.nodes.map((node) => node.uid));
   const hasEndpoint = (endpoint) => endpoint.kind === "span"
     ? locusIds.has(endpoint.locusId) : geneIds.has(endpointGeneId(endpoint));
@@ -15790,9 +15838,12 @@ function sceneChromeOptions(data) {
   };
 }
 
+let displayOrder = null;
 function clusterOrderForData(data) {
   const ids = new Set(data.clusters.map((cluster) => cluster.uid));
-  return getClusterOrder(chartState).filter((uid) => ids.has(uid));
+  const order = displayOrder || getClusterOrder(chartState);
+  const ordered = new Set(order);
+  return [...order.filter((uid) => ids.has(uid)), ...data.clusters.map((cluster) => cluster.uid).filter((uid) => !ordered.has(uid))];
 }
 
 function updateScene(data, { sourceScene = null, changes = {}, synchronize = true, sourceData = data } = {}) {
@@ -15976,6 +16027,7 @@ function reset() {
 
 return {
   reset,
+  setDisplayOrder(order) { displayOrder = order; },
   invalidateTextMetrics() { textMetricsRevision++; },
   invalidateLinkFilter,
   config,
@@ -18391,10 +18443,11 @@ function clusterMap() {
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
   const model = createChartModel();
   let plotData = null, plotIndex = null;
-  let plotDataDirty = true;
+  let plotDataDirty = true, organization = null;
   const displayClusterOrder = () => {
     const ids = new Set(plotData.clusters.map((cluster) => cluster.uid));
-    return getClusterOrder(chartState).filter((uid) => ids.has(uid));
+    const order = organization?.order || getClusterOrder(chartState), known = new Set(order);
+    return [...order.filter((uid) => ids.has(uid)), ...plotData.clusters.map((cluster) => cluster.uid).filter((uid) => !known.has(uid))];
   };
   let figureMeasurementContext = null;
   let highlightGeneIds = new Set();
@@ -18539,6 +18592,7 @@ function clusterMap() {
       setDragging(chartState, dragging);
     },
     previewClusterDrag: (uid, position, order, positions = new Map([[uid, position]])) => {
+      if (organization) return;
       cancelClusterCommit?.();
       cancelClusterCommit = null;
       for (const [clusterUid, clusterPosition] of positions) {
@@ -18802,6 +18856,7 @@ function clusterMap() {
     cancelTreePresentationPreview();
     sceneCommit = null;
     model.install({ data, index });
+    organization = null; runtime.setDisplayOrder(null);
     plotDataDirty = true;
     chartState = state;
     runtime.setChartIndex(index);
@@ -19063,7 +19118,20 @@ function clusterMap() {
     },
     showTreeMenu: (...args) => { treeNodeActions?.hide(); retainedOverlay?.showTreeMenu(...args); },
     showClusterTreeMenu: (event, cluster) => {
-      const leaf = plotData?.tree?.nodes.find((node) => node.cluster === (cluster.uid ?? cluster));
+      const uid = cluster.uid ?? cluster;
+      const group = organization?.groups.find((entry) => entry.members.includes(uid));
+      if (group) {
+        event.preventDefault(); event.stopPropagation();
+        const expanded = organization.expanded.includes(group.id);
+        const contents = container.node().ownerDocument.createElement("div");
+        contents.className = "tooltip-contents";
+        const button = contents.ownerDocument.createElement("button"); button.type = "button";
+        button.textContent = expanded ? "Collapse group" : "Expand group";
+        button.onclick = () => { retainedOverlay.hide(); my.expandOrganizationGroup(group.id, !expanded); };
+        contents.append(button); retainedOverlay?.show(event, select(contents));
+        return;
+      }
+      const leaf = plotData?.tree?.nodes.find((node) => node.cluster === uid);
       if (leaf) retainedOverlay?.showTreeMenu(event, leaf.uid);
     },
     showGeneMenu: (...args) => retainedOverlay?.showGeneMenu(...args),
@@ -19351,7 +19419,8 @@ function clusterMap() {
       retainedOverlay?.hide(true);
     }
     if (plotDataDirty) {
-      plotData = visibleChartData(model.data, chartState);
+      plotData = visibleChartData(model.data, chartState, organization);
+      runtime.setDisplayOrder(organization?.order || null);
       plotIndex = plotData === model.data ? model.index : createChartIndex(plotData);
       runtime.setChartIndex(plotIndex);
       plotDataDirty = false;
@@ -19764,6 +19833,29 @@ function clusterMap() {
     clearHistory(false);
     emitChange({ type: "data.replace" });
     emitHistoryChange();
+    return my;
+  };
+  /** Supplied presentation-only organization; null returns to the committed tree order. */
+  my.organizationView = function (view) {
+    if (!arguments.length) return organization ? clonePlainValue(organization) : null;
+    if (!container || !model.data) throw new Error("A mounted chart is required.");
+    const next = view === null ? null : normalizeOrganizationView(view, model.data.clusters);
+    cancelTreePresentationPreview(); cancelSceneWork();
+    organization = next; plotDataDirty = true; sceneCommit = null;
+    redraw({ animate: false });
+    emitChange({ type: "organization.change", organization: my.organizationView() });
+    return my;
+  };
+  /** Expand or collapse one supplied display group without changing the source data. */
+  my.expandOrganizationGroup = function (id, expanded = true) {
+    if (!organization || !organization.groups.some((group) => group.id === id)) throw new TypeError("Unknown organization group.");
+    if (typeof expanded !== "boolean") throw new TypeError("Expanded must be a boolean.");
+    const next = new Set(organization.expanded);
+    if (expanded) next.add(id); else next.delete(id);
+    if (next.size === organization.expanded.length && organization.expanded.every((value) => next.has(value))) return my;
+    organization = { ...organization, expanded: [...next] };
+    plotDataDirty = true; sceneCommit = null; cancelSceneWork(); redraw({ animate: false });
+    emitChange({ type: "organization.change", organization: my.organizationView() });
     return my;
   };
   /** Wait for the initial interactive drawing and a browser paint opportunity. */
@@ -20225,6 +20317,7 @@ function clusterMap() {
       .remove();
     container = null;
     plotData = plotIndex = null;
+    organization = null;
     plotDataDirty = true;
     figureMeasurementContext = null;
     zoom = null;

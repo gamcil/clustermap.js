@@ -9,6 +9,7 @@ import { includeBounds } from "../scene/bounds.mjs";
 import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
 import { createFigureSurface } from "../renderers/figure.mjs";
 import { visibleChartData } from "../data/visibility.mjs";
+import { normalizeOrganizationView } from "../data/organization.mjs";
 import { animate as runAnimation, afterPaint } from "../renderers/animation.mjs";
 import { select } from "d3-selection";
 import { transition as createTransition } from "d3-transition";
@@ -155,10 +156,11 @@ export default function clusterMap() {
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
   const model = createChartModel();
   let plotData = null, plotIndex = null;
-  let plotDataDirty = true;
+  let plotDataDirty = true, organization = null;
   const displayClusterOrder = () => {
     const ids = new Set(plotData.clusters.map((cluster) => cluster.uid));
-    return getClusterOrder(chartState).filter((uid) => ids.has(uid));
+    const order = organization?.order || getClusterOrder(chartState), known = new Set(order);
+    return [...order.filter((uid) => ids.has(uid)), ...plotData.clusters.map((cluster) => cluster.uid).filter((uid) => !known.has(uid))];
   };
   let figureMeasurementContext = null;
   let highlightGeneIds = new Set();
@@ -303,6 +305,7 @@ export default function clusterMap() {
       setDragging(chartState, dragging);
     },
     previewClusterDrag: (uid, position, order, positions = new Map([[uid, position]])) => {
+      if (organization) return;
       cancelClusterCommit?.();
       cancelClusterCommit = null;
       for (const [clusterUid, clusterPosition] of positions) {
@@ -566,6 +569,7 @@ export default function clusterMap() {
     cancelTreePresentationPreview();
     sceneCommit = null;
     model.install({ data, index });
+    organization = null; runtime.setDisplayOrder(null);
     plotDataDirty = true;
     chartState = state;
     runtime.setChartIndex(index);
@@ -827,7 +831,20 @@ export default function clusterMap() {
     },
     showTreeMenu: (...args) => { treeNodeActions?.hide(); retainedOverlay?.showTreeMenu(...args); },
     showClusterTreeMenu: (event, cluster) => {
-      const leaf = plotData?.tree?.nodes.find((node) => node.cluster === (cluster.uid ?? cluster));
+      const uid = cluster.uid ?? cluster;
+      const group = organization?.groups.find((entry) => entry.members.includes(uid));
+      if (group) {
+        event.preventDefault(); event.stopPropagation();
+        const expanded = organization.expanded.includes(group.id);
+        const contents = container.node().ownerDocument.createElement("div");
+        contents.className = "tooltip-contents";
+        const button = contents.ownerDocument.createElement("button"); button.type = "button";
+        button.textContent = expanded ? "Collapse group" : "Expand group";
+        button.onclick = () => { retainedOverlay.hide(); my.expandOrganizationGroup(group.id, !expanded); };
+        contents.append(button); retainedOverlay?.show(event, select(contents));
+        return;
+      }
+      const leaf = plotData?.tree?.nodes.find((node) => node.cluster === uid);
       if (leaf) retainedOverlay?.showTreeMenu(event, leaf.uid);
     },
     showGeneMenu: (...args) => retainedOverlay?.showGeneMenu(...args),
@@ -1115,7 +1132,8 @@ export default function clusterMap() {
       retainedOverlay?.hide(true);
     }
     if (plotDataDirty) {
-      plotData = visibleChartData(model.data, chartState);
+      plotData = visibleChartData(model.data, chartState, organization);
+      runtime.setDisplayOrder(organization?.order || null);
       plotIndex = plotData === model.data ? model.index : createChartIndex(plotData);
       runtime.setChartIndex(plotIndex);
       plotDataDirty = false;
@@ -1528,6 +1546,29 @@ export default function clusterMap() {
     clearHistory(false);
     emitChange({ type: "data.replace" });
     emitHistoryChange();
+    return my;
+  };
+  /** Supplied presentation-only organization; null returns to the committed tree order. */
+  my.organizationView = function (view) {
+    if (!arguments.length) return organization ? clonePlainValue(organization) : null;
+    if (!container || !model.data) throw new Error("A mounted chart is required.");
+    const next = view === null ? null : normalizeOrganizationView(view, model.data.clusters);
+    cancelTreePresentationPreview(); cancelSceneWork();
+    organization = next; plotDataDirty = true; sceneCommit = null;
+    redraw({ animate: false });
+    emitChange({ type: "organization.change", organization: my.organizationView() });
+    return my;
+  };
+  /** Expand or collapse one supplied display group without changing the source data. */
+  my.expandOrganizationGroup = function (id, expanded = true) {
+    if (!organization || !organization.groups.some((group) => group.id === id)) throw new TypeError("Unknown organization group.");
+    if (typeof expanded !== "boolean") throw new TypeError("Expanded must be a boolean.");
+    const next = new Set(organization.expanded);
+    if (expanded) next.add(id); else next.delete(id);
+    if (next.size === organization.expanded.length && organization.expanded.every((value) => next.has(value))) return my;
+    organization = { ...organization, expanded: [...next] };
+    plotDataDirty = true; sceneCommit = null; cancelSceneWork(); redraw({ animate: false });
+    emitChange({ type: "organization.change", organization: my.organizationView() });
     return my;
   };
   /** Wait for the initial interactive drawing and a browser paint opportunity. */
@@ -1989,6 +2030,7 @@ export default function clusterMap() {
       .remove();
     container = null;
     plotData = plotIndex = null;
+    organization = null;
     plotDataDirty = true;
     figureMeasurementContext = null;
     zoom = null;

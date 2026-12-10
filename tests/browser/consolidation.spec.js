@@ -85,6 +85,34 @@ test("merge-height row cuts apply, undo and restore through the tree controls", 
   await expect(dialog.getByText(/3 visible rows/)).toBeVisible();
 });
 
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: supplied organization groups preserve tree, exclusions and edit history`, async ({ page }) => {
+  await page.evaluate((renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer } }); chart.clearHistory();
+    chart.patch([{ type: "clusters.update", ids: ["c"], changes: { name: "Edited c" } }]);
+    chart.organizationView({ id: "content", label: "Content", order: ["b", "a", "c"], groups: [
+      { id: "ab", representative: "a", members: ["a", "b"] },
+    ] });
+  }, renderer);
+  const inspect = () => page.evaluate(() => {
+    const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+    return { names: [...svg.querySelectorAll("text.clusterText")].map((node) => node.textContent),
+      tree: svg.querySelectorAll("g.phylogenetic-tree").length, history: chart.canUndo() };
+  });
+  expect(await inspect()).toEqual({ names: ["Cluster a (2 regions)", "Edited c"], tree: 0, history: true });
+  const point = await page.evaluate(() => chart.screenBounds({ clusterLabels: ["a"] }));
+  await page.mouse.click((point.left + point.right) / 2, (point.top + point.bottom) / 2, { button: "right" });
+  await page.getByRole("button", { name: "Expand group" }).click();
+  expect((await inspect()).names).toEqual(["Cluster b", "Cluster a", "Edited c"]);
+  await page.evaluate(() => chart.expandOrganizationGroup("ab", false));
+  await page.evaluate(() => { const state = chart.state(); state.excludedClusters = ["a"]; chart.state(state); });
+  expect((await inspect()).names).toEqual(["Cluster b", "Edited c"]);
+  await page.evaluate(() => { const state = chart.state(); state.excludedClusters = []; chart.state(state); chart.organizationView(null); });
+  expect(await inspect()).toEqual({ names: ["Cluster a", "Cluster b", "Edited c"], tree: 1, history: true });
+  await page.evaluate(() => { chart.undo(); chart.undo(); chart.undo(); });
+  expect((await inspect()).names).toEqual(["Cluster a", "Cluster b", "Cluster c"]);
+});
+
 test("the large legend edit button remains reachable while moving across the legend", async ({ page }) => {
   await page.evaluate(async () => {
     const project = await (await fetch("/fixtures/clinker-project-heatmap.json")).json();

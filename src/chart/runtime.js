@@ -268,9 +268,12 @@ function sceneChromeOptions(data) {
   };
 }
 
+let displayOrder = null;
 function clusterOrderForData(data) {
   const ids = new Set(data.clusters.map((cluster) => cluster.uid));
-  return getClusterOrder(chartState).filter((uid) => ids.has(uid));
+  const order = displayOrder || getClusterOrder(chartState);
+  const ordered = new Set(order);
+  return [...order.filter((uid) => ids.has(uid)), ...data.clusters.map((cluster) => cluster.uid).filter((uid) => !ordered.has(uid))];
 }
 
 function updateScene(data, { sourceScene = null, changes = {}, synchronize = true, sourceData = data } = {}) {
@@ -454,6 +457,7 @@ function reset() {
 
 return {
   reset,
+  setDisplayOrder(order) { displayOrder = order; },
   invalidateTextMetrics() { textMetricsRevision++; },
   invalidateLinkFilter,
   config,

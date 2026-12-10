@@ -81,6 +81,24 @@ source.then((loaded) => {
   if (testMode) { window.__demoChart = chart; window.d3 = d3; }
   d3.select("#plot").selectAll("div").data([data]).join("div").attr("class", "chart-host").call(chart);
   if (project?.state) chart.state(project.state);
+  if (params.get("organization") === "trial") {
+    const order = chart.state().clusterOrder.length ? chart.state().clusterOrder : data.clusters.map((cluster) => cluster.uid);
+    let trial = { id: "example", label: "Example groups", order, groups: [] };
+    // Illustrative groups only: no biological similarity is implied.
+    for (let i = 0; i + 1 < order.length; i += 5) {
+      const members = order.slice(i, i + 5);
+      if (members.length > 1) trial.groups.push({ id: `example-${i}`, representative: members[0], members });
+    }
+    const select = document.createElement("select"), label = document.createElement("label");
+    label.textContent = "Organization "; select.setAttribute("aria-label", "Organization");
+    for (const [value, text] of [["tree", "Tree / original"], ["example", "Example groups (illustrative)"]]) {
+      const option = document.createElement("option"); option.value = value; option.textContent = text; select.append(option);
+    }
+    select.value = "example"; label.append(select); document.querySelector("#toolbar").append(label);
+    chart.organizationView(trial);
+    chart.on("change", (change) => { if (change.type === "organization.change" && change.organization) trial = change.organization; });
+    select.onchange = () => chart.organizationView(select.value === "example" ? trial : null);
+  }
   editor.chart = chart;
   editor.addEventListener("clinker-editor-open", () => document.querySelector("#btn-editor").setAttribute("aria-expanded", "true"));
   editor.addEventListener("clinker-editor-close", () => document.querySelector("#btn-editor").setAttribute("aria-expanded", "false"));
