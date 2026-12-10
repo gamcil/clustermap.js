@@ -86,12 +86,12 @@ source.then((loaded) => {
     let trial = geneContentTrial(data);
     const select = document.createElement("select"), label = document.createElement("label");
     label.textContent = "Organization "; select.setAttribute("aria-label", "Organization");
+    select.title = "Exact assigned gene-group sets; order, orientation and copy number are not compared. Unassigned regions remain separate.";
     for (const [value, text] of [["tree", "Tree / original"], ["example", "Gene content (exact sets)"]]) {
       const option = document.createElement("option"); option.value = value; option.textContent = text; select.append(option);
     }
     select.value = "example"; label.append(select); document.querySelector("#toolbar").append(label);
     chart.organizationView(trial);
-    status.textContent = "Exact assigned gene-group sets; order, orientation and copy number are not compared. Unassigned regions remain separate.";
     chart.on("change", (change) => { if (change.type === "organization.change" && change.organization) trial = change.organization; });
     select.onchange = () => chart.organizationView(select.value === "example" ? trial : null);
   }
