@@ -3,6 +3,7 @@ import { ClusterMap } from "../dist/clustermap.mjs";
 import { mountPlotSelectionToolbar } from "../dist/editor.mjs";
 import { createLargeTestingData, SYNTHETIC_FIXTURES } from "../fixtures/synthetic.mjs";
 import { applyTheme } from "../src/ui/theme.mjs";
+import { geneContentTrial } from "./organizationTrial.mjs";
 
 const params = new URLSearchParams(location.search);
 const testMode = params.has("test");
@@ -82,20 +83,15 @@ source.then((loaded) => {
   d3.select("#plot").selectAll("div").data([data]).join("div").attr("class", "chart-host").call(chart);
   if (project?.state) chart.state(project.state);
   if (params.get("organization") === "trial") {
-    const order = chart.state().clusterOrder.length ? chart.state().clusterOrder : data.clusters.map((cluster) => cluster.uid);
-    let trial = { id: "example", label: "Example groups", order, groups: [] };
-    // Illustrative groups only: no biological similarity is implied.
-    for (let i = 0; i + 1 < order.length; i += 5) {
-      const members = order.slice(i, i + 5);
-      if (members.length > 1) trial.groups.push({ id: `example-${i}`, representative: members[0], members });
-    }
+    let trial = geneContentTrial(data);
     const select = document.createElement("select"), label = document.createElement("label");
     label.textContent = "Organization "; select.setAttribute("aria-label", "Organization");
-    for (const [value, text] of [["tree", "Tree / original"], ["example", "Example groups (illustrative)"]]) {
+    for (const [value, text] of [["tree", "Tree / original"], ["example", "Gene content (exact sets)"]]) {
       const option = document.createElement("option"); option.value = value; option.textContent = text; select.append(option);
     }
     select.value = "example"; label.append(select); document.querySelector("#toolbar").append(label);
     chart.organizationView(trial);
+    status.textContent = "Exact assigned gene-group sets; order, orientation and copy number are not compared. Unassigned regions remain separate.";
     chart.on("change", (change) => { if (change.type === "organization.change" && change.organization) trial = change.organization; });
     select.onchange = () => chart.organizationView(select.value === "example" ? trial : null);
   }

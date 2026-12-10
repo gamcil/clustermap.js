@@ -1,3 +1,4 @@
+import { createOrganizationControls } from "../ui/organizationControls.mjs";
 import { createTreeNodeActions } from "../tree/nodeActions.mjs";
 import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
@@ -195,7 +196,14 @@ export default function clusterMap() {
     if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
     plotUiTrigger = null;
   };
-  let treeNodeActions = null;
+  let treeNodeActions = null, organizationControls = null;
+  function updateOrganizationControls() {
+    if (!container || !organization) { organizationControls?.dispose(); organizationControls = null; return; }
+    organizationControls ||= createOrganizationControls(container.node(), (id) =>
+      my.expandOrganizationGroup(id, !organization.expanded.includes(id)));
+    organizationControls.update({ view: organization, scene: runtime.getScene(), camera: getCamera(chartState),
+      config: runtime.renderConfig, surface: chartSurface(), clusters: model.data.clusters, excluded: chartState.excludedClusters });
+  }
   let updatingOverlayMenu = false;
   function updateFromOverlayMenu(action) {
     const previous = updatingOverlayMenu;
@@ -1167,6 +1175,7 @@ export default function clusterMap() {
         setCamera(chartState, event.transform);
         if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
         positionFigureControls();
+        updateOrganizationControls();
         applyCamera(viewport);
         updateFigureSurface();
         const svgNode = viewport.node()?.ownerSVGElement;
@@ -1197,6 +1206,7 @@ export default function clusterMap() {
         setCamera(chartState, event.transform);
         if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
         positionFigureControls();
+        updateOrganizationControls();
         annotationOverlay?.refresh();
         plotOverlay?.refresh();
         scheduleScenePaint();
@@ -1276,6 +1286,7 @@ export default function clusterMap() {
       if (!hasInitialView) fitInitialView(svg, scene);
     }
     updateFigureSurface();
+    updateOrganizationControls();
     if (runtime.config.annotations.enabled && plotData.clusters?.length) {
       annotationUiContext = {
         surfaces: [useRaster ? canvas.node() : svg.node()],
@@ -2011,6 +2022,7 @@ export default function clusterMap() {
     retainedOverlay?.dispose();
     retainedOverlay = null;
     treeNodeActions?.dispose(); treeNodeActions = null;
+    organizationControls?.dispose(); organizationControls = null;
     cancelSceneWork();
     rasterMotion.dispose();
     rasterMinimap.clear();

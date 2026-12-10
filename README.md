@@ -733,8 +733,9 @@ chart.organizationView(null); // Return to the committed tree and row order.
 
 `order` must contain each source cluster once. Group members must be known,
 unique, non-overlapping and contiguous in that order; the representative must
-be a member. Unlisted clusters remain visible. Right-click a grouped cluster
-label to expand or collapse its group. A collapsed group shows its representative
+be a member. Unlisted clusters remain visible. Use the triangle beside a grouped
+row to expand or collapse its group. Controls are limited to visible rows and
+may be spaced out when the figure is zoomed far out. A collapsed group shows its representative
 and the number of visible members; if the representative is excluded, the first
 visible member in the supplied order is used. Links describe the actual visible
 regions, not group aggregates. Cluster row dragging is disabled in this view.

@@ -4,6 +4,153 @@
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, factory(global.ClusterMap = {}));
 })(this, (function (exports) { 'use strict';
 
+  function textFont({ fontSize, fontFamily, fontWeight = 400, fontStyle = "normal" }) {
+    return `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
+  }
+
+  const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
+
+  function measure(value, { fontSize, fontFamily, fontWeight = 400, fontStyle = "normal", baseline = "alphabetic" }, measureText) {
+    const text = String(value ?? "");
+    if (!text) return { width: 0, left: 0, right: 0, top: 0, bottom: 0 };
+    const metrics = measureText?.(text, { fontSize, fontFamily, fontWeight, fontStyle, textBaseline: baseline });
+    const width = finite(metrics?.width, text.length * fontSize * 0.6);
+    const top = baseline === "top" ? 0 : baseline === "middle" ? -fontSize / 2 : -fontSize * 0.8;
+    return { width,
+      left: -finite(metrics?.actualBoundingBoxLeft, 0),
+      right: finite(metrics?.actualBoundingBoxRight, width),
+      top: -finite(metrics?.actualBoundingBoxAscent, -top),
+      bottom: finite(metrics?.actualBoundingBoxDescent, top + fontSize),
+    };
+  }
+
+  /** Unrotated layout dimensions include glyph overhang and the advance width. */
+  function textDimensions(value, style, measureText) {
+    const box = measure(value, style, measureText);
+    const overhang = Math.max(0, -box.left, box.right - box.width);
+    return { width: box.width + overhang * 2, overhang,
+      height: Math.max(style.fontSize, box.bottom - box.top) };
+  }
+
+  /** Ink bounds relative to the text anchor and baseline, in chart units. */
+  function textBounds(value, style, measureText) {
+    const box = measure(value, style, measureText);
+    const shift = style.anchor === "end" ? -box.width : style.anchor === "middle" ? -box.width / 2 : 0;
+    const angle = (style.rotation || 0) * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+    const points = [[box.left, box.top], [box.right, box.top], [box.left, box.bottom], [box.right, box.bottom]]
+      .map(([x, y]) => [(x + shift) * cos - y * sin, (x + shift) * sin + y * cos]);
+    return { minX: Math.min(...points.map(([x]) => x)), maxX: Math.max(...points.map(([x]) => x)),
+      minY: Math.min(...points.map(([, y]) => y)), maxY: Math.max(...points.map(([, y]) => y)) };
+  }
+
+  // The count belongs to the derived display view, not the source cluster.
+  const collapsedRowCount = Symbol("collapsed row count");
+  function clusterDisplayName(cluster) {
+    const name = String(cluster?.name ?? "");
+    const count = cluster?.[collapsedRowCount];
+    return count > 1 ? `${name} (${count} regions)` : name;
+  }
+
+  /** Shared label positions for drawing, figure bounds and interaction. */
+  function clusterLabelLayout(config) {
+    const nameSize = config.cluster.nameFontSize;
+    if (config.cluster.hideLocusLabels) {
+      const shape = config.gene.shape;
+      const nameY = shape.tipHeight + shape.bodyHeight / 2;
+      return { nameY, nameBaseline: "middle", top: nameY - nameSize / 2, bottom: nameY + nameSize / 2 };
+    }
+    return { nameY: 8, nameBaseline: "alphabetic", top: 8 - nameSize, bottom: 12 + config.cluster.lociFontSize };
+  }
+
+  /** Width shared by label layout, tree placement and hit testing. */
+  function clusterLabelWidth(name, locusText, config, measureText) {
+    const width = (text, fontSize, fontWeight) =>
+      textDimensions(text, { fontSize, fontWeight, fontFamily: config.plot.fontFamily }, measureText).width;
+    return Math.max(width(name, config.cluster.nameFontSize, 700),
+      width(locusText, config.cluster.lociFontSize, 400));
+  }
+
+  /** Project the same label blocks for committed geometry and live previews. */
+  function layoutClusterLabels(clusters, { alignLabels = true, labelAlignment = "right", contentStart,
+    startFor = (locus) => locus.worldStart, textFor = (cluster) => cluster.info.locusText,
+    widthFor = (cluster) => cluster.info.width } = {}) {
+    const left = labelAlignment === "left", labels = [];
+    let firstStart = Infinity, maxWidth = 0;
+    for (const cluster of clusters) {
+      let start = Infinity;
+      for (const locus of cluster.loci) start = Math.min(start, startFor(locus));
+      firstStart = Math.min(firstStart, start);
+      const locusText = textFor(cluster), width = left ? widthFor(cluster, locusText) : 0;
+      maxWidth = Math.max(maxWidth, width);
+      labels.push({ cluster, start: Number.isFinite(start) ? start : cluster.x, locusText, width });
+    }
+    const sharedStart = contentStart ?? firstStart;
+    return new Map(labels.map(({ cluster, start, locusText, width }) => {
+      const edge = alignLabels && Number.isFinite(sharedStart) ? sharedStart : start;
+      const blockWidth = left ? (alignLabels ? maxWidth : width) : 0;
+      return [cluster.source.uid, { x: edge - cluster.x - 10 - blockWidth,
+        y: 0, locusText, width, anchor: left ? "start" : "end" }];
+    }));
+  }
+
+  /** Small, viewport-limited group controls; biological marks stay in the renderer. */
+  function createOrganizationControls(host, toggle) {
+    const document = host.ownerDocument, layer = document.createElement("div");
+    layer.className = "cm-organization-controls"; host.append(layer);
+    const context = document.createElement("canvas").getContext("2d");
+    const buttons = new Map();
+    let lastScene = null, lastView = null, anchors = [], widths = new Map();
+    const measure = (text, style) => { context.font = textFont(style); return context.measureText(text); };
+    const clear = () => { layer.replaceChildren(); buttons.clear(); lastScene = lastView = null; anchors = []; widths.clear(); };
+    return {
+      update({ view, scene, camera, config, surface, clusters, excluded }) {
+        if (!view || !scene || !surface?.isConnected) { clear(); return; }
+        if (lastScene !== scene || lastView !== view) {
+          lastScene = scene; lastView = view; widths.clear();
+          const expanded = new Set(view.expanded), available = new Set(clusters.map((cluster) => cluster.uid));
+          anchors = view.groups.flatMap((group) => {
+            const visible = group.members.filter((id) => available.has(id) && !excluded.has(id));
+            if (visible.length < 2) return [];
+            const isExpanded = expanded.has(group.id);
+            const uid = isExpanded ? visible[0] : visible.includes(group.representative) ? group.representative : visible[0];
+            const row = scene.clusters.get(uid);
+            return row ? [{ group, row, count: visible.length, expanded: isExpanded }] : [];
+          }).sort((a, b) => a.row.y - b.row.y);
+        }
+        const box = surface.getBoundingClientRect(), hostBox = host.getBoundingClientRect();
+        const label = clusterLabelLayout(config), active = new Set();
+        let previousY = -Infinity;
+        for (const item of anchors) {
+          const { row, group, expanded, count } = item;
+          const y = box.top + camera.y + (row.y + label.nameY) * camera.k;
+          if (y < box.top + 10 || y > box.bottom - 10 || y - previousY < 22) continue;
+          let width = widths.get(row.source.uid);
+          if (width === undefined) {
+            width = clusterLabelWidth(clusterDisplayName(row.source), row.info.locusText || "", config, measure);
+            widths.set(row.source.uid, width);
+          }
+          const labelX = box.left + camera.x + (row.x + row.info.x) * camera.k;
+          const labelLeft = row.info.anchor === "start" ? labelX : labelX - width * camera.k;
+          const labelRight = row.info.anchor === "start" ? labelX + width * camera.k : labelX;
+          if (labelRight < box.left || labelLeft > box.right) continue;
+          const left = Math.max(box.left + 2, Math.min(labelLeft - 24, box.right - 22));
+          previousY = y; active.add(group.id);
+          let button = buttons.get(group.id);
+          if (!button) {
+            button = document.createElement("button"); button.type = "button"; button.dataset.groupId = group.id;
+            button.addEventListener("click", () => toggle(group.id)); layer.append(button); buttons.set(group.id, button);
+          }
+          button.textContent = expanded ? "▾" : "▸";
+          button.setAttribute("aria-label", `${expanded ? "Collapse" : "Expand"} ${group.label || "group"} (${count} regions)`);
+          button.setAttribute("aria-expanded", String(expanded)); button.title = button.getAttribute("aria-label");
+          button.style.left = `${left - hostBox.left}px`; button.style.top = `${y - hostBox.top - 10}px`;
+        }
+        for (const [id, button] of buttons) if (!active.has(id)) { button.remove(); buttons.delete(id); }
+      },
+      dispose() { clear(); layer.remove(); },
+    };
+  }
+
   /** Small screen-sized actions shared by the SVG and raster tree renderers. */
   function createTreeNodeActions(host, { rotate, toggle, isCollapsed }) {
     const doc = host.ownerDocument;
@@ -5910,45 +6057,6 @@
     return JSON.parse(projectChunks(project).join(""));
   }
 
-  function textFont({ fontSize, fontFamily, fontWeight = 400, fontStyle = "normal" }) {
-    return `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-  }
-
-  const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
-
-  function measure(value, { fontSize, fontFamily, fontWeight = 400, fontStyle = "normal", baseline = "alphabetic" }, measureText) {
-    const text = String(value ?? "");
-    if (!text) return { width: 0, left: 0, right: 0, top: 0, bottom: 0 };
-    const metrics = measureText?.(text, { fontSize, fontFamily, fontWeight, fontStyle, textBaseline: baseline });
-    const width = finite(metrics?.width, text.length * fontSize * 0.6);
-    const top = baseline === "top" ? 0 : baseline === "middle" ? -fontSize / 2 : -fontSize * 0.8;
-    return { width,
-      left: -finite(metrics?.actualBoundingBoxLeft, 0),
-      right: finite(metrics?.actualBoundingBoxRight, width),
-      top: -finite(metrics?.actualBoundingBoxAscent, -top),
-      bottom: finite(metrics?.actualBoundingBoxDescent, top + fontSize),
-    };
-  }
-
-  /** Unrotated layout dimensions include glyph overhang and the advance width. */
-  function textDimensions(value, style, measureText) {
-    const box = measure(value, style, measureText);
-    const overhang = Math.max(0, -box.left, box.right - box.width);
-    return { width: box.width + overhang * 2, overhang,
-      height: Math.max(style.fontSize, box.bottom - box.top) };
-  }
-
-  /** Ink bounds relative to the text anchor and baseline, in chart units. */
-  function textBounds(value, style, measureText) {
-    const box = measure(value, style, measureText);
-    const shift = style.anchor === "end" ? -box.width : style.anchor === "middle" ? -box.width / 2 : 0;
-    const angle = (style.rotation || 0) * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
-    const points = [[box.left, box.top], [box.right, box.top], [box.left, box.bottom], [box.right, box.bottom]]
-      .map(([x, y]) => [(x + shift) * cos - y * sin, (x + shift) * sin + y * cos]);
-    return { minX: Math.min(...points.map(([x]) => x)), maxX: Math.max(...points.map(([x]) => x)),
-      minY: Math.min(...points.map(([, y]) => y)), maxY: Math.max(...points.map(([, y]) => y)) };
-  }
-
   /** Expand an owned accumulator, copying the first extent when it is empty. */
   function includeBounds(bounds, extent) {
     if (!extent) return bounds;
@@ -6217,56 +6325,6 @@
     const value = { base, branches, stems, annotations, policy, height: metrics.height, threshold, metric: policy.mode === "cutHeight" };
     stylesCache.set(tree, { presentation: tree.presentation, signature, value });
     return value;
-  }
-
-  // The count belongs to the derived display view, not the source cluster.
-  const collapsedRowCount = Symbol("collapsed row count");
-  function clusterDisplayName(cluster) {
-    const name = String(cluster?.name ?? "");
-    const count = cluster?.[collapsedRowCount];
-    return count > 1 ? `${name} (${count} regions)` : name;
-  }
-
-  /** Shared label positions for drawing, figure bounds and interaction. */
-  function clusterLabelLayout(config) {
-    const nameSize = config.cluster.nameFontSize;
-    if (config.cluster.hideLocusLabels) {
-      const shape = config.gene.shape;
-      const nameY = shape.tipHeight + shape.bodyHeight / 2;
-      return { nameY, nameBaseline: "middle", top: nameY - nameSize / 2, bottom: nameY + nameSize / 2 };
-    }
-    return { nameY: 8, nameBaseline: "alphabetic", top: 8 - nameSize, bottom: 12 + config.cluster.lociFontSize };
-  }
-
-  /** Width shared by label layout, tree placement and hit testing. */
-  function clusterLabelWidth(name, locusText, config, measureText) {
-    const width = (text, fontSize, fontWeight) =>
-      textDimensions(text, { fontSize, fontWeight, fontFamily: config.plot.fontFamily }, measureText).width;
-    return Math.max(width(name, config.cluster.nameFontSize, 700),
-      width(locusText, config.cluster.lociFontSize, 400));
-  }
-
-  /** Project the same label blocks for committed geometry and live previews. */
-  function layoutClusterLabels(clusters, { alignLabels = true, labelAlignment = "right", contentStart,
-    startFor = (locus) => locus.worldStart, textFor = (cluster) => cluster.info.locusText,
-    widthFor = (cluster) => cluster.info.width } = {}) {
-    const left = labelAlignment === "left", labels = [];
-    let firstStart = Infinity, maxWidth = 0;
-    for (const cluster of clusters) {
-      let start = Infinity;
-      for (const locus of cluster.loci) start = Math.min(start, startFor(locus));
-      firstStart = Math.min(firstStart, start);
-      const locusText = textFor(cluster), width = left ? widthFor(cluster, locusText) : 0;
-      maxWidth = Math.max(maxWidth, width);
-      labels.push({ cluster, start: Number.isFinite(start) ? start : cluster.x, locusText, width });
-    }
-    const sharedStart = contentStart ?? firstStart;
-    return new Map(labels.map(({ cluster, start, locusText, width }) => {
-      const edge = alignLabels && Number.isFinite(sharedStart) ? sharedStart : start;
-      const blockWidth = left ? (alignLabels ? maxWidth : width) : 0;
-      return [cluster.source.uid, { x: edge - cluster.x - 10 - blockWidth,
-        y: 0, locusText, width, anchor: left ? "start" : "end" }];
-    }));
   }
 
   /** Test world bounds after applying a preview translation. */
@@ -11864,7 +11922,7 @@ ${attribute("auto")} { --_cm-ui-scheme:light dark; }
   const lightControlStyles = controlStyles.replaceAll(":where(:host,.cm-ui)", ".cm-ui");
 
   const css$1 = uiAppearanceStyles(":where(.cm-chart,.cm-ui)") + lightControlStyles +
-    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }\n.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
+    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }\n.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n.cm-chart > .cm-organization-controls { position:absolute; inset:0; z-index:3; pointer-events:none; }\n.cm-organization-controls button { position:absolute; width:20px; height:20px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:14px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; }\n.cm-organization-controls button:hover, .cm-organization-controls button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:2px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
 
   /** Figure colours are independent of the interface/system theme. */
   function figureConfig(config) {
@@ -18488,7 +18546,14 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       if (plotUiTrigger) plotUiTrigger.surface.removeEventListener("pointermove", plotUiTrigger.handler);
       plotUiTrigger = null;
     };
-    let treeNodeActions = null;
+    let treeNodeActions = null, organizationControls = null;
+    function updateOrganizationControls() {
+      if (!container || !organization) { organizationControls?.dispose(); organizationControls = null; return; }
+      organizationControls ||= createOrganizationControls(container.node(), (id) =>
+        my.expandOrganizationGroup(id, !organization.expanded.includes(id)));
+      organizationControls.update({ view: organization, scene: runtime.getScene(), camera: getCamera(chartState),
+        config: runtime.renderConfig, surface: chartSurface(), clusters: model.data.clusters, excluded: chartState.excludedClusters });
+    }
     let updatingOverlayMenu = false;
     function updateFromOverlayMenu(action) {
       const previous = updatingOverlayMenu;
@@ -19460,6 +19525,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           setCamera(chartState, event.transform);
           if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
           positionFigureControls();
+          updateOrganizationControls();
           applyCamera(viewport);
           updateFigureSurface();
           const svgNode = viewport.node()?.ownerSVGElement;
@@ -19490,6 +19556,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           setCamera(chartState, event.transform);
           if (changeListeners.size && my.selection().ids.length) emitChange({ type: "camera.change" });
           positionFigureControls();
+          updateOrganizationControls();
           annotationOverlay?.refresh();
           plotOverlay?.refresh();
           scheduleScenePaint();
@@ -19569,6 +19636,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         if (!hasInitialView) fitInitialView(svg, scene);
       }
       updateFigureSurface();
+      updateOrganizationControls();
       if (runtime.config.annotations.enabled && plotData.clusters?.length) {
         annotationUiContext = {
           surfaces: [useRaster ? canvas.node() : svg.node()],
@@ -19578,7 +19646,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=031490244b28').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=c4e96c49fa46').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19758,7 +19826,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=031490244b28').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=c4e96c49fa46').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);
@@ -20304,6 +20372,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       retainedOverlay?.dispose();
       retainedOverlay = null;
       treeNodeActions?.dispose(); treeNodeActions = null;
+      organizationControls?.dispose(); organizationControls = null;
       cancelSceneWork();
       rasterMotion.dispose();
       rasterMinimap.clear();
