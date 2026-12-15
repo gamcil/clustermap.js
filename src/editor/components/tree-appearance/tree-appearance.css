@@ -5,6 +5,8 @@ label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 label > span { flex: 1; min-width: 0; }
 input[type=number] { width: 100px; min-width: 0; }
 input[type=range] { width: 100%; }
+.collapse-target { display:block; }
+.collapse-target > span { display:block; margin-bottom:4px; }
 select { width: 132px; min-width: 0; }
 button[aria-pressed=true] { font-weight: 600; }
 p { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }

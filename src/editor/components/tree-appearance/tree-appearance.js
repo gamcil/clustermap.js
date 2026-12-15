@@ -50,8 +50,8 @@ function collapseCutStates(tree) {
   return byRows;
 }
 
-function collapseHeightAtPosition(states, position) {
-  if (position <= 0 || states.length < 2) return 0;
+function collapseStateAtPosition(states, position) {
+  if (position <= 0 || states.length < 2) return states[0];
   const targetRows = states[0].rows - position / COLLAPSE_SLIDER_STEPS * (states[0].rows - states.at(-1).rows);
   let low = 0, high = states.length - 1;
   while (low < high) {
@@ -60,8 +60,10 @@ function collapseHeightAtPosition(states, position) {
     else high = middle;
   }
   if (low > 0 && Math.abs(states[low - 1].rows - targetRows) <= Math.abs(states[low].rows - targetRows)) low--;
-  return states[low].height;
+  return states[low];
 }
+
+function collapseHeightAtPosition(states, position) { return collapseStateAtPosition(states, position).height; }
 
 function collapseSliderPosition(states, height) {
   if (!(height > 0) || states.length < 2) return 0;
@@ -169,7 +171,9 @@ class TreeAppearance extends HTMLElementBase {
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     if (root.activeElement !== collapseHeight) collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
     const states = this.#state.collapseStates;
-    Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(collapseSliderPosition(states, this.#collapseHeight)), disabled: states.length < 2 });
+    const sliderPosition = collapseSliderPosition(states, this.#collapseHeight);
+    Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(sliderPosition), disabled: states.length < 2 });
+    collapseSlider.setAttribute("aria-valuetext", `${collapseStateAtPosition(states, sliderPosition).rows} visible rows`);
     root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
     root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;
     root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
