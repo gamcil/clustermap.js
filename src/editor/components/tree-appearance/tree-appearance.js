@@ -10,6 +10,7 @@ const [markup, css] = await Promise.all([
 const template = createTemplate(markup);
 const palettes = { muted: TREE_COLOURING_DEFAULTS.palette, accessible: ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#d55e00", "#56b4e9"] };
 const HTMLElementBase = globalThis.HTMLElement || class {};
+const COLLAPSE_SLIDER_STEPS = 1000;
 
 function collapseHeightStops(tree) {
   if (!tree || tree.distance?.kind !== "mergeHeight") return [0];
@@ -21,15 +22,25 @@ function collapseHeightStops(tree) {
     .filter((height) => Number.isFinite(height) && height > 0))].sort((a, b) => a - b);
 }
 
-function nearestStopIndex(stops, height) {
-  let low = 0, high = stops.length - 1;
+function collapseHeightAtPosition(stops, position) {
+  if (position <= 0 || stops.length < 2) return 0;
+  const positive = stops.slice(1), logMin = Math.log(positive[0]), logMax = Math.log(positive.at(-1));
+  const target = Math.exp(logMin + (position - 1) / (COLLAPSE_SLIDER_STEPS - 1) * (logMax - logMin));
+  let low = 0, high = positive.length - 1;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (stops[middle] < height) low = middle + 1;
+    if (positive[middle] < target) low = middle + 1;
     else high = middle;
   }
-  if (low > 0 && Math.abs(stops[low - 1] - height) <= Math.abs(stops[low] - height)) return low - 1;
-  return low;
+  if (low > 0 && Math.abs(Math.log(positive[low - 1] / target)) <= Math.abs(Math.log(positive[low] / target))) low--;
+  return positive[low];
+}
+
+function collapseSliderPosition(stops, height) {
+  if (!(height > 0) || stops.length < 2) return 0;
+  const positive = stops.slice(1), logMin = Math.log(positive[0]), logMax = Math.log(positive.at(-1));
+  const fraction = logMax === logMin ? 0 : Math.max(0, Math.min(1, (Math.log(height) - logMin) / (logMax - logMin)));
+  return Math.round(1 + fraction * (COLLAPSE_SLIDER_STEPS - 1));
 }
 
 class TreeAppearance extends HTMLElementBase {
@@ -53,7 +64,7 @@ class TreeAppearance extends HTMLElementBase {
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     collapseSlider.oninput = () => {
       const stops = this.#state.collapseStops;
-      this.#collapseHeight = stops[Number(collapseSlider.value)] ?? 0;
+      this.#collapseHeight = collapseHeightAtPosition(stops, Number(collapseSlider.value));
       collapseHeight.value = String(this.#collapseHeight);
       this.#collapsePreview = true;
       if (!this.#emit("collapse-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
@@ -123,7 +134,7 @@ class TreeAppearance extends HTMLElementBase {
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     if (root.activeElement !== collapseHeight) collapseHeight.value = this.#collapseHeight;
     const stops = this.#state.collapseStops;
-    Object.assign(collapseSlider, { min: "0", max: String(stops.length - 1), step: "1", value: String(nearestStopIndex(stops, this.#collapseHeight)), disabled: stops.length < 2 });
+    Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(collapseSliderPosition(stops, this.#collapseHeight)), disabled: stops.length < 2 });
     root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
     root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;
     root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
