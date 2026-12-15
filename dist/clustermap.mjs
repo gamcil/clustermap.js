@@ -20040,13 +20040,15 @@ function clusterMap() {
     cancelTreePresentationPreview();
     cancelSceneWork();
     const sourceScene = runtime.getScene();
+    const hadCollapsedRows = Object.values(model.data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
+    const hasCollapsedRows = Object.values(next?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
     if (next) model.data.tree = next;
     else delete model.data.tree;
     if (next) chartState.clusterOrder = treeClusterOrder(next);
     // With exclusions, regenerate the pruned tree and annotation aliases.
     // Otherwise plotData is model.data and the biological indexes remain valid.
-    plotDataDirty = plotData !== model.data;
-    sceneCommit = sourceScene ? { sourceScene, changes: {} } : null;
+    plotDataDirty = plotData !== model.data || hadCollapsedRows || hasCollapsedRows;
+    sceneCommit = !plotDataDirty && sourceScene ? { sourceScene, changes: {} } : null;
     redraw({ animate: false });
     clearHistory(false);
     emitChange({ type: "tree.replace" });

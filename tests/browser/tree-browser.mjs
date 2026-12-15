@@ -3,6 +3,67 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 
+test("tree replacement rebuilds filtered and collapsed rows on raster renderers", async (t) => {
+  const server = await startTestServer('<!doctype html><style>.host{width:1200px;height:800px}</style><div id="plot" class="host"></div><script src="/node_modules/d3/dist/d3.min.js"></script>');
+  t.after(server.close);
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+  await page.goto(server.url);
+  for (const renderer of ["canvas", "webgpu"]) {
+    const result = await page.evaluate(async (renderer) => {
+      const { ClusterMap } = await import("/dist/clustermap.mjs");
+      const data = await (await fetch("/fixtures/bua-genbank-tree.json")).json();
+      const tree = data.tree; delete data.tree;
+      const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
+      d3.select("#plot").datum(data).call(chart);
+      const editedLocus = data.clusters[1].loci[0].uid;
+      chart.flipLoci([editedLocus]);
+      chart.minimumGenes(8);
+      const edited = JSON.stringify(chart.state().loci);
+      const originalIds = data.clusters.map((cluster) => cluster.uid);
+      const read = () => ({ visible: chart.visibleData().clusters.map((cluster) => cluster.uid),
+        positions: originalIds.map((uid) => ({ uid, bounds: chart.screenBounds({ clusters: [uid] }) })) });
+      const before = read();
+      const collapsed = structuredClone(tree);
+      collapsed.presentation = { subtrees: { [collapsed.root]: { rowsCollapsed: true } } };
+      chart.tree(collapsed);
+      const after = read();
+      const filter = chart.minimumGenes(), attached = chart.tree()?.presentation?.subtrees?.[tree.root]?.rowsCollapsed;
+      chart.tree(null);
+      const removed = read();
+      chart.tree(tree);
+      const expanded = read();
+      chart.minimumGenes(0);
+      const cleared = read();
+      const editPreserved = edited === JSON.stringify(chart.state().loci);
+      chart.tree(null);
+      chart.tree(collapsed);
+      const unfilteredCollapse = read();
+      const status = chart.rendererStatus();
+      chart.destroy();
+      return { before, after, removed, expanded, cleared, unfilteredCollapse, originalIds, filter, attached, editPreserved, status };
+    }, renderer);
+    const check = (stage) => {
+      const visible = new Set(stage.visible);
+      const positioned = stage.positions.filter((entry) => entry.bounds);
+      assert.deepEqual(new Set(positioned.map((entry) => entry.uid)), visible, `${renderer}: scene rows match visible rows`);
+      assert.equal(new Set(positioned.map((entry) => entry.bounds.top)).size, positioned.length, `${renderer}: visible rows have distinct positions`);
+    };
+    for (const stage of [result.before, result.after, result.removed, result.expanded, result.cleared, result.unfilteredCollapse]) check(stage);
+    assert.equal(result.before.visible.length, 4);
+    assert.equal(result.after.visible.length, 1);
+    assert.equal(result.removed.visible.length, 4);
+    assert.equal(result.expanded.visible.length, 4);
+    assert.equal(result.cleared.visible.length, 5);
+    assert.equal(result.unfilteredCollapse.visible.length, 1);
+    assert.equal(result.filter, 8);
+    assert.equal(result.attached, true);
+    assert.equal(result.editPreserved, true);
+    if (renderer === "webgpu" && result.status.active !== "webgpu") t.diagnostic(`WebGPU not confirmed active: ${result.status.state}`);
+  }
+});
+
 // Separate from the default Node suite: this check needs an installed browser.
 // Serve the built chart and local D3, without CDN or network dependencies.
 test("tree edits, history, projects, and static export through the public chart API", async (t) => {
