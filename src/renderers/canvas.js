@@ -155,7 +155,7 @@ function drawTree(context, tree, scene, config, preview, motion) {
     targetScene: motion.targetScene || scene,
     trackAnchor: motion.trackAnchor,
   });
-  drawCanvasTree(context, interpolateTreeLayout(layout, motion.progress));
+  drawCanvasTree(context, interpolateTreeLayout(layout, motion.progress), { hideCollapseLine: motion.hideCollapseLine });
 }
 
 function polygon(context, points) {
@@ -514,6 +514,7 @@ export function renderCanvas({
   treeTargetScene = null,
   treeProgress = 1,
   treeTrackAnchor = true,
+  hideCollapseLine = false,
   progress = 1,
   camera,
   config,
@@ -632,6 +633,7 @@ export function renderCanvas({
     else drawLinkLabel(context, link, config, anchors);
   }
   if (show("tree")) drawTree(context, tree, displayScene, config, preview, {
+    hideCollapseLine,
     trackAnchor: treeTrackAnchor,
     previousTree,
     previousScene: previousTreeScene,

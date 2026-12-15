@@ -7596,6 +7596,7 @@
       supports: layout.supports.map((label) => ({ ...label, y: ys.get(label.uid) - 4 })),
       annotations: layout.annotations.map((label) => ({ ...label, y: ys.get(label.uid) + 6 })),
     };
+    Object.defineProperty(frame, "collapseLineForHeight", { value: layout.collapseLineForHeight, enumerable: false });
     const points = [];
     const includeLine = (mark, width = mark.style?.width || 1) => {
       const half = width / 2;
@@ -12054,7 +12055,7 @@ ${attribute("auto")} { --_cm-ui-scheme:light dark; }
   const lightControlStyles = controlStyles.replaceAll(":where(:host,.cm-ui)", ".cm-ui");
 
   const css$1 = uiAppearanceStyles(":where(.cm-chart,.cm-ui)") + lightControlStyles +
-    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }\n.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n.cm-chart > .cm-organization-controls { position:absolute; inset:0; z-index:3; pointer-events:none; }\n.cm-organization-controls button { position:absolute; width:20px; height:20px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:14px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; }\n.cm-organization-controls button:hover, .cm-organization-controls button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:2px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
+    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapCollapseLine { position:absolute; z-index:2; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }\n.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n.cm-chart > .cm-organization-controls { position:absolute; inset:0; z-index:3; pointer-events:none; }\n.cm-organization-controls button { position:absolute; width:20px; height:20px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:14px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; }\n.cm-organization-controls button:hover, .cm-organization-controls button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:2px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
 
   /** Figure colours are independent of the interface/system theme. */
   function figureConfig(config) {
@@ -12819,7 +12820,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
   }
 
   /** Paint an already positioned tree frame, also used by the WebGPU overlay. */
-  function drawCanvasTree(context, layout) {
+  function drawCanvasTree(context, layout, { hideCollapseLine = false } = {}) {
     if (!layout) return;
     context.save();
     context.strokeStyle = layout.guide.colour;
@@ -12827,7 +12828,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     context.setLineDash(layout.guide.dash);
     traceLines(context, layout.guides);
     context.setLineDash([]);
-    for (const cut of [layout.cutLine, layout.collapseLine].filter(Boolean)) {
+    for (const cut of [layout.cutLine, hideCollapseLine ? null : layout.collapseLine].filter(Boolean)) {
       context.strokeStyle = cut.colour;
       context.lineWidth = cut.width;
       context.setLineDash([4, 3]);
@@ -13033,7 +13034,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       targetScene: motion.targetScene || scene,
       trackAnchor: motion.trackAnchor,
     });
-    drawCanvasTree(context, interpolateTreeLayout(layout, motion.progress));
+    drawCanvasTree(context, interpolateTreeLayout(layout, motion.progress), { hideCollapseLine: motion.hideCollapseLine });
   }
 
   function polygon(context, points) {
@@ -13392,6 +13393,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     treeTargetScene = null,
     treeProgress = 1,
     treeTrackAnchor = true,
+    hideCollapseLine = false,
     progress = 1,
     camera,
     config,
@@ -13510,6 +13512,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       else drawLinkLabel(context, link, config, anchors);
     }
     if (show("tree")) drawTree(context, tree, displayScene, config, preview, {
+      hideCollapseLine,
       trackAnchor: treeTrackAnchor,
       previousTree,
       previousScene: previousTreeScene,
@@ -18525,6 +18528,35 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let cancelClusterCommit = null;
     let sceneCommit = null;
     let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
+    let collapseLineHeight, collapseLineLayout = null, collapseLineCanvas = null;
+    function paintCollapseLine(refresh = false) {
+      if (!container || !rasterCanvas || !isRasterRenderer(runtime.config.plot.renderer)) {
+        collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; return;
+      }
+      if (!collapseLineCanvas) {
+        collapseLineCanvas = container.node().ownerDocument.createElement("canvas");
+        collapseLineCanvas.className = "clusterMapCollapseLine";
+        container.node().appendChild(collapseLineCanvas);
+      }
+      const surface = rasterCanvas.getBoundingClientRect(), host = container.node().getBoundingClientRect();
+      const ratio = globalThis.devicePixelRatio || 1, canvas = collapseLineCanvas;
+      Object.assign(canvas.style, { left: `${surface.left - host.left}px`, top: `${surface.top - host.top}px`, width: `${surface.width}px`, height: `${surface.height}px` });
+      const width = Math.round(surface.width * ratio), height = Math.round(surface.height * ratio);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.setTransform(ratio, 0, 0, ratio, 0, 0); context.clearRect(0, 0, surface.width, surface.height);
+      if (refresh) collapseLineLayout = measureTreeLayout(context, plotData?.tree, runtime.getScene(), runtime.renderConfig);
+      if (!collapseLineLayout || plotData?.tree?.presentation?.collapseCut?.showLine === false) return;
+      const mark = collapseLineHeight === undefined ? collapseLineLayout.collapseLine : collapseLineLayout.collapseLineForHeight(collapseLineHeight);
+      if (!mark) return;
+      const camera = getCamera(chartState);
+      context.translate(camera.x, camera.y); context.scale(camera.k, camera.k);
+      context.strokeStyle = mark.colour; context.lineWidth = mark.width; context.setLineDash([4, 3]);
+      context.beginPath(); context.moveTo(mark.x1, mark.y1); context.lineTo(mark.x2, mark.y2); context.stroke();
+      context.setLineDash([]); context.fillStyle = mark.colour; context.font = `${mark.label.fontSize}px ${mark.label.fontFamily}`;
+      context.textAlign = "center"; context.textBaseline = "bottom"; context.fillText(mark.label.text, mark.label.x, mark.label.y);
+    }
     const model = createChartModel();
     let plotData = null, plotIndex = null;
     let plotDataDirty = true, organization = null;
@@ -19284,6 +19316,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       return {
         scene, camera: getCamera(chartState), config: runtime.renderConfig,
         scales: runtime.scales, pixelRatio: rasterMotion.pixelRatio(), tree: plotData.tree,
+        hideCollapseLine: isRasterRenderer(runtime.config.plot.renderer),
         preview: scenePreview, hoverLocusUid: canvasHoverLocusUid,
         suppressLocusHover: scenePreview?.type === "locus-flip",
         previousTree: treeMotion?.previousTree, previousTreeScene: treeMotion?.previousScene,
@@ -19302,6 +19335,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     }
 
     function paintSvg({ presentationOnly = false, previousScene = null, animate = false, treeMotion = null } = {}) {
+      paintCollapseLine();
       const svg = container?.select("svg.clusterMap");
       if (!svg || svg.empty()) return;
       updateFigureSurface();
@@ -19374,6 +19408,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       const result = rendererLifecycle.paint(renderer, { ...sceneFrame(scene),
         canvas: rasterCanvas, overlayCanvas, dimensions: rasterCanvas.getBoundingClientRect(),
         previousScene: animation?.previousScene, progress: animation?.progress });
+      paintCollapseLine(true);
       paintMinimap();
       return result;
     }
@@ -19666,7 +19701,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=fe8d0dfbc25b').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=aaf9ac0fd3a0').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19846,7 +19881,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=fe8d0dfbc25b').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=aaf9ac0fd3a0').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);
@@ -20316,6 +20351,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     }
     /** Replace row collapses with the maximal clades below a merge-height cut. */
     my.collapseTree = function (height = null) {
+      collapseLineHeight = undefined;
       const cancelled = cancelTreePresentationPreview();
       const operations = collapseTreeOperations(height);
       if (operations.length) my.patch(operations);
@@ -20324,6 +20360,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
     /** Preview a cut without adding history; null cancels it. */
     my.previewCollapseTree = function (height) {
+      collapseLineHeight = undefined;
       cancelTreePresentationPreview();
       if (height === null) redraw({ animate: false });
       else my.previewTreePresentation(collapseTreeOperations(height));
@@ -20332,6 +20369,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
     /** Update the SVG cut line without previewing row collapses or redrawing plot data. */
     my.previewCollapseTreeLine = function (height = null) {
+      if (isRasterRenderer(runtime.config.plot.renderer)) {
+        collapseLineHeight = height === null ? undefined : height;
+        paintCollapseLine();
+        return my;
+      }
       const tree = model.data?.tree, svg = container?.select("svg.clusterMap");
       if (!tree || !svg || svg.style("display") === "none") return my;
       const committedHeight = tree.presentation?.collapseCut?.height ?? null;
@@ -20404,6 +20446,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       organizationControls?.dispose(); organizationControls = null;
       cancelSceneWork();
       rasterMotion.dispose();
+      collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; collapseLineHeight = undefined;
       rasterMinimap.clear();
       rendererLifecycle.destroy();
       container

@@ -10,6 +10,7 @@ import { includeBounds } from "../scene/bounds.mjs";
 import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
 import { createFigureSurface } from "../renderers/figure.mjs";
 import { previewSvgCollapseLine } from "../tree/svg.mjs";
+import { measureTreeLayout } from "../scene/measure.mjs";
 import { visibleChartData } from "../data/visibility.mjs";
 import { normalizeOrganizationView } from "../data/organization.mjs";
 import { animate as runAnimation, afterPaint } from "../renderers/animation.mjs";
@@ -156,6 +157,35 @@ export default function clusterMap() {
   let cancelClusterCommit = null;
   let sceneCommit = null;
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
+  let collapseLineHeight, collapseLineLayout = null, collapseLineCanvas = null;
+  function paintCollapseLine(refresh = false) {
+    if (!container || !rasterCanvas || !isRasterRenderer(runtime.config.plot.renderer)) {
+      collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; return;
+    }
+    if (!collapseLineCanvas) {
+      collapseLineCanvas = container.node().ownerDocument.createElement("canvas");
+      collapseLineCanvas.className = "clusterMapCollapseLine";
+      container.node().appendChild(collapseLineCanvas);
+    }
+    const surface = rasterCanvas.getBoundingClientRect(), host = container.node().getBoundingClientRect();
+    const ratio = globalThis.devicePixelRatio || 1, canvas = collapseLineCanvas;
+    Object.assign(canvas.style, { left: `${surface.left - host.left}px`, top: `${surface.top - host.top}px`, width: `${surface.width}px`, height: `${surface.height}px` });
+    const width = Math.round(surface.width * ratio), height = Math.round(surface.height * ratio);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const context = canvas.getContext("2d");
+    context.setTransform(ratio, 0, 0, ratio, 0, 0); context.clearRect(0, 0, surface.width, surface.height);
+    if (refresh) collapseLineLayout = measureTreeLayout(context, plotData?.tree, runtime.getScene(), runtime.renderConfig);
+    if (!collapseLineLayout || plotData?.tree?.presentation?.collapseCut?.showLine === false) return;
+    const mark = collapseLineHeight === undefined ? collapseLineLayout.collapseLine : collapseLineLayout.collapseLineForHeight(collapseLineHeight);
+    if (!mark) return;
+    const camera = getCamera(chartState);
+    context.translate(camera.x, camera.y); context.scale(camera.k, camera.k);
+    context.strokeStyle = mark.colour; context.lineWidth = mark.width; context.setLineDash([4, 3]);
+    context.beginPath(); context.moveTo(mark.x1, mark.y1); context.lineTo(mark.x2, mark.y2); context.stroke();
+    context.setLineDash([]); context.fillStyle = mark.colour; context.font = `${mark.label.fontSize}px ${mark.label.fontFamily}`;
+    context.textAlign = "center"; context.textBaseline = "bottom"; context.fillText(mark.label.text, mark.label.x, mark.label.y);
+  }
   const model = createChartModel();
   let plotData = null, plotIndex = null;
   let plotDataDirty = true, organization = null;
@@ -915,6 +945,7 @@ export default function clusterMap() {
     return {
       scene, camera: getCamera(chartState), config: runtime.renderConfig,
       scales: runtime.scales, pixelRatio: rasterMotion.pixelRatio(), tree: plotData.tree,
+      hideCollapseLine: isRasterRenderer(runtime.config.plot.renderer),
       preview: scenePreview, hoverLocusUid: canvasHoverLocusUid,
       suppressLocusHover: scenePreview?.type === "locus-flip",
       previousTree: treeMotion?.previousTree, previousTreeScene: treeMotion?.previousScene,
@@ -933,6 +964,7 @@ export default function clusterMap() {
   }
 
   function paintSvg({ presentationOnly = false, previousScene = null, animate = false, treeMotion = null } = {}) {
+    paintCollapseLine();
     const svg = container?.select("svg.clusterMap");
     if (!svg || svg.empty()) return;
     updateFigureSurface();
@@ -1005,6 +1037,7 @@ export default function clusterMap() {
     const result = rendererLifecycle.paint(renderer, { ...sceneFrame(scene),
       canvas: rasterCanvas, overlayCanvas, dimensions: rasterCanvas.getBoundingClientRect(),
       previousScene: animation?.previousScene, progress: animation?.progress });
+    paintCollapseLine(true);
     paintMinimap();
     return result;
   }
@@ -1947,6 +1980,7 @@ export default function clusterMap() {
   }
   /** Replace row collapses with the maximal clades below a merge-height cut. */
   my.collapseTree = function (height = null) {
+    collapseLineHeight = undefined;
     const cancelled = cancelTreePresentationPreview();
     const operations = collapseTreeOperations(height);
     if (operations.length) my.patch(operations);
@@ -1955,6 +1989,7 @@ export default function clusterMap() {
   };
   /** Preview a cut without adding history; null cancels it. */
   my.previewCollapseTree = function (height) {
+    collapseLineHeight = undefined;
     cancelTreePresentationPreview();
     if (height === null) redraw({ animate: false });
     else my.previewTreePresentation(collapseTreeOperations(height));
@@ -1963,6 +1998,11 @@ export default function clusterMap() {
   };
   /** Update the SVG cut line without previewing row collapses or redrawing plot data. */
   my.previewCollapseTreeLine = function (height = null) {
+    if (isRasterRenderer(runtime.config.plot.renderer)) {
+      collapseLineHeight = height === null ? undefined : height;
+      paintCollapseLine();
+      return my;
+    }
     const tree = model.data?.tree, svg = container?.select("svg.clusterMap");
     if (!tree || !svg || svg.style("display") === "none") return my;
     const committedHeight = tree.presentation?.collapseCut?.height ?? null;
@@ -2035,6 +2075,7 @@ export default function clusterMap() {
     organizationControls?.dispose(); organizationControls = null;
     cancelSceneWork();
     rasterMotion.dispose();
+    collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; collapseLineHeight = undefined;
     rasterMinimap.clear();
     rendererLifecycle.destroy();
     container

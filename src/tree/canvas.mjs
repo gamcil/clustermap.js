@@ -8,7 +8,7 @@ function traceLines(context, lines) {
 }
 
 /** Paint an already positioned tree frame, also used by the WebGPU overlay. */
-export function drawCanvasTree(context, layout) {
+export function drawCanvasTree(context, layout, { hideCollapseLine = false } = {}) {
   if (!layout) return;
   context.save();
   context.strokeStyle = layout.guide.colour;
@@ -16,7 +16,7 @@ export function drawCanvasTree(context, layout) {
   context.setLineDash(layout.guide.dash);
   traceLines(context, layout.guides);
   context.setLineDash([]);
-  for (const cut of [layout.cutLine, layout.collapseLine].filter(Boolean)) {
+  for (const cut of [layout.cutLine, hideCollapseLine ? null : layout.collapseLine].filter(Boolean)) {
     context.strokeStyle = cut.colour;
     context.lineWidth = cut.width;
     context.setLineDash([4, 3]);

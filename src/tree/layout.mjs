@@ -290,6 +290,7 @@ function positionTreeLayout(layout, ys) {
     supports: layout.supports.map((label) => ({ ...label, y: ys.get(label.uid) - 4 })),
     annotations: layout.annotations.map((label) => ({ ...label, y: ys.get(label.uid) + 6 })),
   };
+  Object.defineProperty(frame, "collapseLineForHeight", { value: layout.collapseLineForHeight, enumerable: false });
   const points = [];
   const includeLine = (mark, width = mark.style?.width || 1) => {
     const half = width / 2;

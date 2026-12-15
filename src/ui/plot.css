@@ -8,6 +8,7 @@
 .cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }
 .cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }
 .cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }
+.cm-chart > canvas.clusterMapCollapseLine { position:absolute; z-index:2; pointer-events:none; }
 .cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }
 .cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }
 .cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }
