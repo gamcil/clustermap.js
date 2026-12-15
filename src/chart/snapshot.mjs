@@ -75,6 +75,7 @@ function snapshotFromBaseline(state, data, baseline) {
     version: snapshotVersion,
     ...(state.excludedClusters.size ? { excludedClusters: [...state.excludedClusters] } : {}),
     ...(state.excludedLoci.size ? { excludedLoci: [...state.excludedLoci] } : {}),
+    ...(state.minimumGenes ? { minimumGenes: state.minimumGenes } : {}),
     // Tree child order changes with edits. Keep its leaf order explicit so an
     // undo snapshot can restore it even if it matched source cluster order.
     clusterOrder: !data.tree && state.clusterOrder.length === defaultOrder.length && state.clusterOrder.every((uid, index) => uid === defaultOrder[index])
@@ -119,6 +120,7 @@ function validateSnapshot(snapshot) {
   const fail = (message) => { throw new TypeError(`Invalid chart state: ${message}`); };
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) fail("expected an object.");
   if (snapshot.version !== snapshotVersion) fail(`unsupported version; expected version ${snapshotVersion}.`);
+  if (snapshot.minimumGenes !== undefined && (!Number.isSafeInteger(snapshot.minimumGenes) || snapshot.minimumGenes < 0)) fail("minimumGenes must be a non-negative integer.");
   const record = (value) => value && typeof value === "object" && !Array.isArray(value);
   for (const field of ["excludedClusters", "excludedLoci", "clusterOrder"]) {
     const values = snapshot[field];
@@ -163,6 +165,7 @@ export function chartStateFromSnapshot(data, snapshot) {
   const restored = createChartState(data, {
     excludedClusters: Array.isArray(snapshot.excludedClusters) ? snapshot.excludedClusters : [],
     excludedLoci: Array.isArray(snapshot.excludedLoci) ? snapshot.excludedLoci : [],
+    minimumGenes: snapshot.minimumGenes ?? 0,
   });
   const applyOffsets = (entries, allowed, target) => stateEntries(entries).forEach(([uid, value]) => {
     if (allowed.has(uid) && finiteNumber(value) !== null) target.set(uid, value);

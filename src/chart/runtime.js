@@ -231,6 +231,7 @@ function sceneProjectionOptions({ clusterOrder = null, tree = null } = {}) {
     measureText,
     textMetricsRevision,
     annotationsEnabled: config.annotations.enabled,
+    rowCountBar: config.annotations.rowCountBar,
     tree,
     theme: config.figureStyle,
   };

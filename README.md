@@ -97,6 +97,19 @@ include the border; scale changes the symbol without changing text size.
 
 ## Phylogenetic trees
 
+The appearance editor's **Minimum genes** setting filters rows before tree or
+organization-view collapse. It counts genes in non-excluded loci and defaults
+to 0, which includes zero-gene clusters. Set it to 0 to clear this filter;
+individually excluded rows remain excluded. The setting is saved with the figure
+and supports undo and redo. Hosts can use `chart.minimumGenes()` to read it and
+`chart.minimumGenes(2)` to change it. `chart.rowVisibilityCounts()` reports
+source, eligible and displayed row counts.
+
+Enable **Show represented-row count bar** in cluster appearance, or set
+`annotations.rowCountBar: true` in chart configuration, to show an independent
+bar for each displayed row. It counts eligible source rows represented by that
+row and is included in exported figures.
+
 Optional `data.tree` supplies a display root and nodes whose leaves reference
 cluster IDs. Click an internal node to collapse or expand its rows; a collapsed
 branch shows one representative and its number of regions. Hover a node for

@@ -39,6 +39,10 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
       const status = root.querySelector(".error"); status.textContent = message; status.hidden = !message;
     });
     const runTreeEdit = createActionRunner((message) => { this.#tree.error = message; });
+    root.querySelector("[data-minimum-genes]").onchange = (event) => {
+      if (event.target.reportValidity()) this.#runEdit(() => this.#chart.minimumGenes(Number(event.target.value)));
+      this.#render();
+    };
     const runPreview = createActionRunner((message) => { if (message) this.#tree.error = message; });
     const colouring = (changes) => [{ type: "tree.presentation.update", scope: "tree", changes: { colouring: changes } }];
     this.#tree.addEventListener("colouring-change", (event) => { if (!runTreeEdit(() => this.#chart.patch(colouring(event.detail)))) event.preventDefault(); });
@@ -176,7 +180,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.#unsubscribe || !this.isConnected || !this.#chart?.on) return;
     this.#unsubscribe = this.#chart.on("change", (change) => {
       if (change.type === "theme.change") applyEditorTheme(this, this.#chart);
-      else if (["config.change", "data.replace", "tree.replace", "tree.preview"].includes(change.type) ||
+      else if (["config.change", "data.replace", "state.replace", "tree.replace", "tree.preview"].includes(change.type) ||
           (change.type === "data.apply" && change.operations?.some((op) => op.type.startsWith("tree.")))) this.#render();
     });
   }
@@ -188,6 +192,10 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (!config) { this.#config = null; this.#hasTree = false; this.#tree.state = { tree: null }; return; }
     if (this.hidden) return;
     this.#config = figureConfig(config);
+    const minimum = this.shadowRoot.querySelector("[data-minimum-genes]");
+    if (this.shadowRoot.activeElement !== minimum) minimum.value = this.#chart.minimumGenes();
+    const counts = this.#chart.rowVisibilityCounts();
+    this.shadowRoot.querySelector("[data-row-visibility]").textContent = `${counts.visible} rows shown · ${counts.eligible} eligible of ${counts.source} source rows`;
     const tree = this.#chart.data()?.tree;
     this.#hasTree = Boolean(tree); this.#tree.state = { tree, config: this.#config.tree, visibleRows: this.#chart.visibleData()?.clusters.length };
     this.#sync();

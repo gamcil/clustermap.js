@@ -99,11 +99,11 @@ function collapsedTreeRows(tree, available) {
 /** A display view; source records and saved annotation values remain intact. */
 export function visibleChartData(data, state, organization = null) {
   const hasRowCollapse = Object.values(data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
-  if (!organization && !state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
+  if (!organization && !state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse && !state.minimumGenes) return data;
   let clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
     const loci = cluster.loci.filter((locus) => !state.excludedLoci.has(locus.uid));
     return loci.length === cluster.loci.length ? cluster : { ...cluster, loci };
-  });
+  }).filter((cluster) => cluster.loci.reduce((count, locus) => count + locus.genes.length, 0) >= (state.minimumGenes ?? 0));
   const available = new Set(clusters.map((cluster) => cluster.uid));
   const treeRows = !organization && hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
   const collapsedRows = treeRows.result;

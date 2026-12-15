@@ -1,4 +1,4 @@
-import { layoutClusterLabels } from "./clusterLabels.mjs";
+import { layoutClusterLabels, collapsedRowCount } from "./clusterLabels.mjs";
 import { includeBounds } from "./bounds.mjs";
 import {
   getGeneLabelLayout,
@@ -488,6 +488,7 @@ export function buildScene(
     measureText = null,
     textMetricsRevision = 0,
     annotationsEnabled = false,
+    rowCountBar = false,
     tree = null,
     theme = null,
   }
@@ -558,7 +559,7 @@ export function buildScene(
   const hitRegions = buildHitRegions(loci, genes);
   const chromeLayout = buildChrome(bounds, genes, chrome);
   const annotations = projectSceneAnnotations(data.annotationPanels, clusters, bounds, chromeLayout,
-    { annotationsEnabled, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
+    { annotationsEnabled, rowCountBar, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
   const scene = {
     clusters,
     loci,
@@ -644,11 +645,21 @@ function repositionChrome(chrome, bounds, previousBounds) {
 }
 
 const emptyAnnotationPanels = Object.freeze([]);
+const generatedCountPanel = Symbol("generated count panel");
 
 // Data/configuration builds project cells; geometry-only commits retain them.
 // This is the single placement path for both kinds of scene update.
 function projectSceneAnnotations(definitions, clusters, bounds, chrome, options, previous = null) {
-  const annotationPanelData = options.annotationsEnabled ? definitions : undefined;
+  const userPanels = (definitions || []).filter((panel) => !panel[generatedCountPanel]);
+  const annotationPanelData = options.annotationsEnabled ? [...userPanels] : [];
+  if (options.rowCountBar && clusters.size) {
+    const ids = new Set(userPanels.map((panel) => panel.uid));
+    let uid = "represented-row-count";
+    while (ids.has(uid)) uid += "-";
+    annotationPanelData.push({ uid, type: "bar", title: "Rows represented", columns: ["Count"],
+      values: Object.fromEntries([...clusters].map(([id, cluster]) => [id, [cluster.source?.[collapsedRowCount] ?? 1]])),
+      [generatedCountPanel]: true });
+  }
   const visible = annotationPanelData?.some((panel) => panel.show !== false);
   const annotationChromeRight = visible ? annotationChromeRightEdge(chrome, options.measureText) : -Infinity;
   const annotationAnchorX = Math.max(bounds?.maxX ?? 0, annotationChromeRight);

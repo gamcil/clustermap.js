@@ -71,6 +71,9 @@
   </fieldset>
   <fieldset data-appearance-section="clusters-loci">
     <legend>Clusters &amp; loci</legend>
+    <label><span>Minimum genes</span><input type="number" min="0" step="1" data-minimum-genes aria-label="Minimum genes"></label>
+    <label><span>Show represented-row count bar</span><input type="checkbox" data-config="annotations.rowCountBar" aria-label="Show represented-row count bar"></label>
+    <small data-row-visibility></small>
     <label><span>Align cluster labels</span><input type="checkbox" data-config="cluster.alignLabels" aria-label="Align cluster labels"></label>
     <label><span>Label alignment</span><select data-config="cluster.labelAlignment" aria-label="Label alignment"><option value="right">Right</option><option value="left">Left</option></select></label>
     <label><span>Hide locus labels</span><input type="checkbox" data-config="cluster.hideLocusLabels" aria-label="Hide locus labels"></label>

@@ -8973,6 +8973,7 @@ function buildScene(
     measureText = null,
     textMetricsRevision = 0,
     annotationsEnabled = false,
+    rowCountBar = false,
     tree = null,
     theme = null,
   }
@@ -9043,7 +9044,7 @@ function buildScene(
   const hitRegions = buildHitRegions(loci, genes);
   const chromeLayout = buildChrome(bounds, genes, chrome);
   const annotations = projectSceneAnnotations(data.annotationPanels, clusters, bounds, chromeLayout,
-    { annotationsEnabled, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
+    { annotationsEnabled, rowCountBar, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
   const scene = {
     clusters,
     loci,
@@ -9129,11 +9130,21 @@ function repositionChrome(chrome, bounds, previousBounds) {
 }
 
 const emptyAnnotationPanels = Object.freeze([]);
+const generatedCountPanel = Symbol("generated count panel");
 
 // Data/configuration builds project cells; geometry-only commits retain them.
 // This is the single placement path for both kinds of scene update.
 function projectSceneAnnotations(definitions, clusters, bounds, chrome, options, previous = null) {
-  const annotationPanelData = options.annotationsEnabled ? definitions : undefined;
+  const userPanels = (definitions || []).filter((panel) => !panel[generatedCountPanel]);
+  const annotationPanelData = options.annotationsEnabled ? [...userPanels] : [];
+  if (options.rowCountBar && clusters.size) {
+    const ids = new Set(userPanels.map((panel) => panel.uid));
+    let uid = "represented-row-count";
+    while (ids.has(uid)) uid += "-";
+    annotationPanelData.push({ uid, type: "bar", title: "Rows represented", columns: ["Count"],
+      values: Object.fromEntries([...clusters].map(([id, cluster]) => [id, [cluster.source?.[collapsedRowCount] ?? 1]])),
+      [generatedCountPanel]: true });
+  }
   const visible = annotationPanelData?.some((panel) => panel.show !== false);
   const annotationChromeRight = visible ? annotationChromeRightEdge(chrome, options.measureText) : -Infinity;
   const annotationAnchorX = Math.max(bounds?.maxX ?? 0, annotationChromeRight);
@@ -10086,11 +10097,11 @@ function collapsedTreeRows(tree, available) {
 /** A display view; source records and saved annotation values remain intact. */
 function visibleChartData(data, state, organization = null) {
   const hasRowCollapse = Object.values(data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
-  if (!organization && !state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse) return data;
+  if (!organization && !state.excludedClusters.size && !state.excludedLoci.size && !hasRowCollapse && !state.minimumGenes) return data;
   let clusters = data.clusters.filter((cluster) => !state.excludedClusters.has(cluster.uid)).map((cluster) => {
     const loci = cluster.loci.filter((locus) => !state.excludedLoci.has(locus.uid));
     return loci.length === cluster.loci.length ? cluster : { ...cluster, loci };
-  });
+  }).filter((cluster) => cluster.loci.reduce((count, locus) => count + locus.genes.length, 0) >= (state.minimumGenes ?? 0));
   const available = new Set(clusters.map((cluster) => cluster.uid));
   const treeRows = !organization && hasRowCollapse ? collapsedTreeRows(data.tree, available) : { result: new Map(), hidden: new Set() };
   const collapsedRows = treeRows.result;
@@ -10259,7 +10270,7 @@ function createChartState(data, previous = null) {
   for (const cluster of data.clusters) {
     if (cluster.loci.length && cluster.loci.every((locus) => excludedLoci.has(locus.uid))) excludedClusters.add(cluster.uid);
   }
-  return { loci, genes, clusterOffsets, locusOffsets, clusterOrder, camera, dragging, preview, excludedClusters, excludedLoci };
+  return { loci, genes, clusterOffsets, locusOffsets, clusterOrder, camera, dragging, preview, excludedClusters, excludedLoci, minimumGenes: previous?.minimumGenes ?? 0 };
 }
 
 function isDragging(chartState) {
@@ -15084,7 +15095,7 @@ function isRasterRenderer(renderer) {
 const field = (value, effect, validation = {}) => ({ value, effect, ...validation });
 const configSchema = {
   // Optional row-aligned metadata panels. Synteny remains the default view.
-  annotations: { enabled: field(false, "geometry") },
+  annotations: { enabled: field(false, "geometry"), rowCountBar: field(false, "geometry") },
   tree: {
     show: field(true, "presentation"),
     colouring: {
@@ -15882,6 +15893,7 @@ function sceneProjectionOptions({ clusterOrder = null, tree = null } = {}) {
     measureText,
     textMetricsRevision,
     annotationsEnabled: config.annotations.enabled,
+    rowCountBar: config.annotations.rowCountBar,
     tree,
     theme: config.figureStyle,
   };
@@ -18247,6 +18259,7 @@ function snapshotFromBaseline(state, data, baseline) {
     version: snapshotVersion,
     ...(state.excludedClusters.size ? { excludedClusters: [...state.excludedClusters] } : {}),
     ...(state.excludedLoci.size ? { excludedLoci: [...state.excludedLoci] } : {}),
+    ...(state.minimumGenes ? { minimumGenes: state.minimumGenes } : {}),
     // Tree child order changes with edits. Keep its leaf order explicit so an
     // undo snapshot can restore it even if it matched source cluster order.
     clusterOrder: !data.tree && state.clusterOrder.length === defaultOrder.length && state.clusterOrder.every((uid, index) => uid === defaultOrder[index])
@@ -18286,6 +18299,7 @@ function validateSnapshot(snapshot) {
   const fail = (message) => { throw new TypeError(`Invalid chart state: ${message}`); };
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) fail("expected an object.");
   if (snapshot.version !== snapshotVersion) fail(`unsupported version; expected version ${snapshotVersion}.`);
+  if (snapshot.minimumGenes !== undefined && (!Number.isSafeInteger(snapshot.minimumGenes) || snapshot.minimumGenes < 0)) fail("minimumGenes must be a non-negative integer.");
   const record = (value) => value && typeof value === "object" && !Array.isArray(value);
   for (const field of ["excludedClusters", "excludedLoci", "clusterOrder"]) {
     const values = snapshot[field];
@@ -18330,6 +18344,7 @@ function chartStateFromSnapshot(data, snapshot) {
   const restored = createChartState(data, {
     excludedClusters: Array.isArray(snapshot.excludedClusters) ? snapshot.excludedClusters : [],
     excludedLoci: Array.isArray(snapshot.excludedLoci) ? snapshot.excludedLoci : [],
+    minimumGenes: snapshot.minimumGenes ?? 0,
   });
   const applyOffsets = (entries, allowed, target) => stateEntries(entries).forEach(([uid, value]) => {
     if (allowed.has(uid) && finiteNumber(value) !== null) target.set(uid, value);
@@ -19080,7 +19095,8 @@ function clusterMap() {
     // A layout-only replacement leaves the unfiltered data and link index
     // unchanged. Excluded views still need rebuilding, including their tree.
     const reuseVisibleData = !plotDataDirty && chartState && !chartState.excludedClusters.size &&
-      !chartState.excludedLoci.size && !replacement.excludedClusters.size && !replacement.excludedLoci.size;
+      !chartState.excludedLoci.size && !replacement.excludedClusters.size && !replacement.excludedLoci.size &&
+      !chartState.minimumGenes && !replacement.minimumGenes;
     sceneCommit = reuseVisibleData ? { changes: { reuseLinkFilter: true } } : null;
     pendingInteractionState = null;
     cancelSceneWork();
@@ -19695,7 +19711,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=aaf9ac0fd3a0').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=2b2e9cb4cc54').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19875,7 +19891,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=aaf9ac0fd3a0').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=2b2e9cb4cc54').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);
@@ -19984,6 +20000,23 @@ function clusterMap() {
   /** Wait for the initial interactive drawing and a browser paint opportunity. */
   my.whenReady = () => readiness?.promise ?? Promise.reject(new Error("Chart is not mounted."));
   my.visibleData = () => dataReadView(plotData, plotIndex, true);
+  my.minimumGenes = function (value) {
+    if (!arguments.length) return chartState?.minimumGenes ?? 0;
+    if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("Minimum genes must be a non-negative integer.");
+    if (!chartState || !model.data) throw new Error("Cannot filter rows before the chart has rendered.");
+    if (chartState.minimumGenes !== value) {
+      const snapshot = stateSnapshots.serialize(chartState, model.data);
+      snapshot.minimumGenes = value;
+      setState(snapshot);
+    }
+    return my;
+  };
+  my.rowVisibilityCounts = function () {
+    if (!model.data || !chartState) return { source: 0, eligible: 0, visible: 0 };
+    const eligible = model.data.clusters.filter((cluster) => !chartState.excludedClusters.has(cluster.uid) &&
+      cluster.loci.reduce((count, locus) => count + (chartState.excludedLoci.has(locus.uid) ? 0 : locus.genes.length), 0) >= chartState.minimumGenes).length;
+    return { source: model.data.clusters.length, eligible, visible: plotData?.clusters.length ?? 0 };
+  };
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
     if (!container) return null;

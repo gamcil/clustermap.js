@@ -100,7 +100,7 @@ export function createChartState(data, previous = null) {
   for (const cluster of data.clusters) {
     if (cluster.loci.length && cluster.loci.every((locus) => excludedLoci.has(locus.uid))) excludedClusters.add(cluster.uid);
   }
-  return { loci, genes, clusterOffsets, locusOffsets, clusterOrder, camera, dragging, preview, excludedClusters, excludedLoci };
+  return { loci, genes, clusterOffsets, locusOffsets, clusterOrder, camera, dragging, preview, excludedClusters, excludedLoci, minimumGenes: previous?.minimumGenes ?? 0 };
 }
 
 export function isDragging(chartState) {

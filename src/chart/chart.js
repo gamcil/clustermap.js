@@ -715,7 +715,8 @@ export default function clusterMap() {
     // A layout-only replacement leaves the unfiltered data and link index
     // unchanged. Excluded views still need rebuilding, including their tree.
     const reuseVisibleData = !plotDataDirty && chartState && !chartState.excludedClusters.size &&
-      !chartState.excludedLoci.size && !replacement.excludedClusters.size && !replacement.excludedLoci.size;
+      !chartState.excludedLoci.size && !replacement.excludedClusters.size && !replacement.excludedLoci.size &&
+      !chartState.minimumGenes && !replacement.minimumGenes;
     sceneCommit = reuseVisibleData ? { changes: { reuseLinkFilter: true } } : null;
     pendingInteractionState = null;
     cancelSceneWork();
@@ -1619,6 +1620,23 @@ export default function clusterMap() {
   /** Wait for the initial interactive drawing and a browser paint opportunity. */
   my.whenReady = () => readiness?.promise ?? Promise.reject(new Error("Chart is not mounted."));
   my.visibleData = () => dataReadView(plotData, plotIndex, true);
+  my.minimumGenes = function (value) {
+    if (!arguments.length) return chartState?.minimumGenes ?? 0;
+    if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("Minimum genes must be a non-negative integer.");
+    if (!chartState || !model.data) throw new Error("Cannot filter rows before the chart has rendered.");
+    if (chartState.minimumGenes !== value) {
+      const snapshot = stateSnapshots.serialize(chartState, model.data);
+      snapshot.minimumGenes = value;
+      setState(snapshot);
+    }
+    return my;
+  };
+  my.rowVisibilityCounts = function () {
+    if (!model.data || !chartState) return { source: 0, eligible: 0, visible: 0 };
+    const eligible = model.data.clusters.filter((cluster) => !chartState.excludedClusters.has(cluster.uid) &&
+      cluster.loci.reduce((count, locus) => count + (chartState.excludedLoci.has(locus.uid) ? 0 : locus.genes.length), 0) >= chartState.minimumGenes).length;
+    return { source: model.data.clusters.length, eligible, visible: plotData?.clusters.length ?? 0 };
+  };
   /** Requested renderer and the actual WebGPU fallback state. */
   my.rendererStatus = () => {
     if (!container) return null;

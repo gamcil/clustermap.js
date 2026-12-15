@@ -9,7 +9,7 @@ import { clonePlainValue, isPlainObject } from "../utils/values.mjs";
 const field = (value, effect, validation = {}) => ({ value, effect, ...validation });
 export const configSchema = {
   // Optional row-aligned metadata panels. Synteny remains the default view.
-  annotations: { enabled: field(false, "geometry") },
+  annotations: { enabled: field(false, "geometry"), rowCountBar: field(false, "geometry") },
   tree: {
     show: field(true, "presentation"),
     colouring: {

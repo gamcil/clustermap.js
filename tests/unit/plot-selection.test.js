@@ -176,6 +176,21 @@ test("tree row collapse preserves source data, nested choices and a usable repre
   assert.deepEqual(visibleChartData(data, createChartState(data)).clusters.map((c) => c.uid), ["b", "c", "d", "e"]);
 });
 
+test("minimum genes filters before collapse and preserves manual exclusions", async () => {
+  const data = await fixture();
+  data.tree.presentation = { subtrees: { x: { rowsCollapsed: true, rowRepresentative: "b" } } };
+  const b = data.clusters.find((cluster) => cluster.uid === "b");
+  b.loci.forEach((locus) => { locus.genes = []; });
+  const state = createChartState(data, { minimumGenes: 1, excludedClusters: ["c"] });
+  const view = visibleChartData(data, state);
+  assert.ok(view.clusters.some((cluster) => cluster.uid === "a"));
+  assert.ok(!view.clusters.some((cluster) => cluster.uid === "b" || cluster.uid === "c"));
+  state.minimumGenes = 0;
+  const restored = visibleChartData(data, state);
+  assert.ok(restored.clusters.some((cluster) => cluster.uid === "b"));
+  assert.ok(!restored.clusters.some((cluster) => cluster.uid === "c"));
+});
+
 test("row collapse settings validate the representative against the subtree", async () => {
   const data = await fixture();
   data.tree.presentation = { subtrees: { x: { rowsCollapsed: true, rowRepresentative: "e" } } };
