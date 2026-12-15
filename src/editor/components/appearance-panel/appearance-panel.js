@@ -44,6 +44,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     this.#tree.addEventListener("colouring-change", (event) => { if (!runTreeEdit(() => this.#chart.patch(colouring(event.detail)))) event.preventDefault(); });
     this.#tree.addEventListener("colouring-preview", (event) => { if (!runPreview(() => this.#chart?.previewTreePresentation(event.detail ? colouring(event.detail) : null))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-preview", (event) => { if (!runTreeEdit(() => this.#chart.previewCollapseTree(event.detail))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-line-preview", (event) => { if (!runPreview(() => this.#chart.previewCollapseTreeLine(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-line", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: event.detail } } }]))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-height", (event) => { if (!runTreeEdit(() => this.#chart.collapseTree(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("reset-styles", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.reset", scope: "manual" }]))) event.preventDefault(); });

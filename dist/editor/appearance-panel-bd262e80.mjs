@@ -255,6 +255,7 @@ class TreeAppearance extends HTMLElementBase$1 {
   #collapseOriginalHeight = 0;
   #collapsePreview = false;
   #collapsePreviewApplied = false;
+  #collapseLinePreviewApplied = false;
   #collapsePreviewTimer = null;
 
   constructor() {
@@ -273,12 +274,16 @@ class TreeAppearance extends HTMLElementBase$1 {
       this.#collapseHeight = collapseHeightAtPosition(stops, Number(collapseSlider.value));
       collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
       this.#collapsePreview = true;
+      if (this.#state.collapseLine) {
+        if (!this.#emit("collapse-line-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
+        else this.#collapseLinePreviewApplied = true;
+      }
       clearTimeout(this.#collapsePreviewTimer);
       this.#collapsePreviewTimer = setTimeout(() => {
         this.#collapsePreviewTimer = null;
         if (!this.#collapsePreview) return;
         if (!this.#emit("collapse-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
-        else this.#collapsePreviewApplied = true;
+        else { this.#collapsePreviewApplied = true; this.#collapseLinePreviewApplied = false; }
       }, COLLAPSE_PREVIEW_DELAY);
     };
     collapseSlider.onkeydown = (event) => { if (event.key === "Escape" && this.#collapsePreview) { this.#cancelCollapsePreview(); event.preventDefault(); } };
@@ -290,7 +295,7 @@ class TreeAppearance extends HTMLElementBase$1 {
       clearTimeout(this.#collapsePreviewTimer); this.#collapsePreviewTimer = null;
       const previous = this.#collapseHeight;
       this.#collapseHeight = height; this.#collapseOriginalHeight = height;
-      this.#collapsePreview = false; this.#collapsePreviewApplied = false;
+      this.#collapsePreview = false; this.#collapsePreviewApplied = false; this.#collapseLinePreviewApplied = false;
       if (!this.#emit("collapse-height", this.#collapseHeight)) this.#collapseHeight = this.#collapseOriginalHeight = previous;
       this.#sync();
     };
@@ -298,7 +303,7 @@ class TreeAppearance extends HTMLElementBase$1 {
     collapseHeight.onchange = () => { if (collapseHeight.reportValidity()) commitCollapse(Number(collapseHeight.value)); };
     root.querySelector("[data-expand]").onclick = () => {
       clearTimeout(this.#collapsePreviewTimer); this.#collapsePreviewTimer = null;
-      this.#collapsePreview = false; this.#collapsePreviewApplied = false;
+      this.#collapsePreview = false; this.#collapsePreviewApplied = false; this.#collapseLinePreviewApplied = false;
       const previous = this.#collapseHeight; this.#collapseHeight = 0;
       this.#collapseOriginalHeight = 0;
       if (!this.#emit("collapse-height", null)) this.#collapseHeight = this.#collapseOriginalHeight = previous;
@@ -336,9 +341,13 @@ class TreeAppearance extends HTMLElementBase$1 {
     if (!this.#collapsePreview) return;
     clearTimeout(this.#collapsePreviewTimer); this.#collapsePreviewTimer = null;
     const applied = this.#collapsePreviewApplied;
+    const lineApplied = this.#collapseLinePreviewApplied;
     this.#collapsePreview = false; this.#collapsePreviewApplied = false;
+    this.#collapseLinePreviewApplied = false;
     if (applied) this.#emit("collapse-preview", null);
+    else if (lineApplied) this.#emit("collapse-line-preview", null);
     else this.#collapseHeight = this.#collapseOriginalHeight;
+    if (!applied && lineApplied) this.#collapseHeight = this.#collapseOriginalHeight;
     this.#sync();
   }
 
@@ -439,6 +448,7 @@ class ClinkerAppearancePanelElement extends HTMLElementBase {
     this.#tree.addEventListener("colouring-change", (event) => { if (!runTreeEdit(() => this.#chart.patch(colouring(event.detail)))) event.preventDefault(); });
     this.#tree.addEventListener("colouring-preview", (event) => { if (!runPreview(() => this.#chart?.previewTreePresentation(event.detail ? colouring(event.detail) : null))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-preview", (event) => { if (!runTreeEdit(() => this.#chart.previewCollapseTree(event.detail))) event.preventDefault(); });
+    this.#tree.addEventListener("collapse-line-preview", (event) => { if (!runPreview(() => this.#chart.previewCollapseTreeLine(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-line", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: event.detail } } }]))) event.preventDefault(); });
     this.#tree.addEventListener("collapse-height", (event) => { if (!runTreeEdit(() => this.#chart.collapseTree(event.detail))) event.preventDefault(); });
     this.#tree.addEventListener("reset-styles", (event) => { if (!runTreeEdit(() => this.#chart.patch([{ type: "tree.presentation.reset", scope: "manual" }]))) event.preventDefault(); });

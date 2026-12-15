@@ -63,6 +63,7 @@ class TreeAppearance extends HTMLElementBase {
   #collapseOriginalHeight = 0;
   #collapsePreview = false;
   #collapsePreviewApplied = false;
+  #collapseLinePreviewApplied = false;
   #collapsePreviewTimer = null;
 
   constructor() {
@@ -81,12 +82,16 @@ class TreeAppearance extends HTMLElementBase {
       this.#collapseHeight = collapseHeightAtPosition(stops, Number(collapseSlider.value));
       collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
       this.#collapsePreview = true;
+      if (this.#state.collapseLine) {
+        if (!this.#emit("collapse-line-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
+        else this.#collapseLinePreviewApplied = true;
+      }
       clearTimeout(this.#collapsePreviewTimer);
       this.#collapsePreviewTimer = setTimeout(() => {
         this.#collapsePreviewTimer = null;
         if (!this.#collapsePreview) return;
         if (!this.#emit("collapse-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
-        else this.#collapsePreviewApplied = true;
+        else { this.#collapsePreviewApplied = true; this.#collapseLinePreviewApplied = false; }
       }, COLLAPSE_PREVIEW_DELAY);
     };
     collapseSlider.onkeydown = (event) => { if (event.key === "Escape" && this.#collapsePreview) { this.#cancelCollapsePreview(); event.preventDefault(); } };
@@ -98,7 +103,7 @@ class TreeAppearance extends HTMLElementBase {
       clearTimeout(this.#collapsePreviewTimer); this.#collapsePreviewTimer = null;
       const previous = this.#collapseHeight;
       this.#collapseHeight = height; this.#collapseOriginalHeight = height;
-      this.#collapsePreview = false; this.#collapsePreviewApplied = false;
+      this.#collapsePreview = false; this.#collapsePreviewApplied = false; this.#collapseLinePreviewApplied = false;
       if (!this.#emit("collapse-height", this.#collapseHeight)) this.#collapseHeight = this.#collapseOriginalHeight = previous;
       this.#sync();
     };
@@ -106,7 +111,7 @@ class TreeAppearance extends HTMLElementBase {
     collapseHeight.onchange = () => { if (collapseHeight.reportValidity()) commitCollapse(Number(collapseHeight.value)); };
     root.querySelector("[data-expand]").onclick = () => {
       clearTimeout(this.#collapsePreviewTimer); this.#collapsePreviewTimer = null;
-      this.#collapsePreview = false; this.#collapsePreviewApplied = false;
+      this.#collapsePreview = false; this.#collapsePreviewApplied = false; this.#collapseLinePreviewApplied = false;
       const previous = this.#collapseHeight; this.#collapseHeight = 0;
       this.#collapseOriginalHeight = 0;
       if (!this.#emit("collapse-height", null)) this.#collapseHeight = this.#collapseOriginalHeight = previous;
@@ -144,9 +149,13 @@ class TreeAppearance extends HTMLElementBase {
     if (!this.#collapsePreview) return;
     clearTimeout(this.#collapsePreviewTimer); this.#collapsePreviewTimer = null;
     const applied = this.#collapsePreviewApplied;
+    const lineApplied = this.#collapseLinePreviewApplied;
     this.#collapsePreview = false; this.#collapsePreviewApplied = false;
+    this.#collapseLinePreviewApplied = false;
     if (applied) this.#emit("collapse-preview", null);
+    else if (lineApplied) this.#emit("collapse-line-preview", null);
     else this.#collapseHeight = this.#collapseOriginalHeight;
+    if (!applied && lineApplied) this.#collapseHeight = this.#collapseOriginalHeight;
     this.#sync();
   }
 

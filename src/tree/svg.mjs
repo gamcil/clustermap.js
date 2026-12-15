@@ -14,6 +14,31 @@ function positionBranches(selection, lines) {
     .attr("d", (line) => `M${line.x1},${line.y1}H${line.x2}`);
 }
 
+function paintCutMarks(selection) {
+  selection.selectAll("line").data((mark) => [mark]).join("line")
+    .attr("x1", (mark) => mark.x1).attr("x2", (mark) => mark.x2)
+    .attr("y1", (mark) => mark.y1).attr("y2", (mark) => mark.y2)
+    .attr("stroke", (mark) => mark.colour).attr("stroke-width", (mark) => mark.width).attr("stroke-dasharray", "4 3");
+  selection.selectAll("text").data((mark) => [mark]).join("text")
+    .attr("x", (mark) => mark.label.x).attr("y", (mark) => mark.label.y)
+    .attr("font-size", (mark) => `${mark.label.fontSize}px`).attr("font-family", (mark) => mark.label.fontFamily)
+    .attr("text-anchor", "middle").attr("fill", (mark) => mark.colour).text((mark) => mark.label.text);
+}
+
+/** Move only the live collapse cut line, leaving the chart and tree rows untouched. */
+export function previewSvgCollapseLine(plot, height) {
+  const tree = plot.select("g.phylogenetic-tree"), node = tree.node();
+  const createMark = node?.__collapseCutMark;
+  if (!createMark) return false;
+  const mark = height === null ? null : createMark(height);
+  const cut = tree.selectAll('g.tree-cut[data-cut-kind="collapse"]')
+    .data(mark ? [mark] : [], (entry) => entry.kind)
+    .join((enter) => enter.append("g").attr("class", "tree-cut").attr("pointer-events", "none"))
+    .attr("data-cut-kind", "collapse");
+  if (mark) paintCutMarks(cut);
+  return true;
+}
+
 const trianglePoints = (mark) => `${mark.x},${mark.y} ${mark.x2},${mark.y1} ${mark.x2},${mark.y2}`;
 
 /** SVG owns DOM joins and transitions; the shared layout supplies every frame. */
@@ -34,20 +59,14 @@ export function renderSvgTree(plot, tree, scene, config, interactions, transitio
   const group = plot.selectAll("g.phylogenetic-tree").data(layout ? [layout] : []).join("g")
     .attr("class", "phylogenetic-tree").interrupt();
   if (!layout) return;
+  group.node().__collapseCutMark = layout.collapseLineForHeight;
   const branchMarks = (tag, className, records) => group.selectAll(`${tag}.${className}`)
     .data(records, (mark) => mark.uid).join(tag).attr("class", className)
     .attr("fill", "none").attr("stroke", (mark) => mark.style.colour).attr("stroke-width", (mark) => mark.style.width)
     .attr("stroke-linecap", (mark) => mark.lineCap || "butt");
-  const cut = group.selectAll("g.tree-cut").data([layout.cutLine, layout.collapseLine].filter(Boolean)).join("g")
-    .attr("class", "tree-cut").attr("pointer-events", "none");
-  cut.selectAll("line").data((line) => [line]).join("line")
-    .attr("x1", (line) => line.x1).attr("x2", (line) => line.x2)
-    .attr("y1", (line) => line.y1).attr("y2", (line) => line.y2)
-    .attr("stroke", (line) => line.colour).attr("stroke-width", (line) => line.width).attr("stroke-dasharray", "4 3");
-  cut.selectAll("text").data((line) => [line]).join("text")
-    .attr("x", (line) => line.label.x).attr("y", (line) => line.label.y)
-    .attr("font-size", (line) => `${line.label.fontSize}px`).attr("font-family", (line) => line.label.fontFamily)
-    .attr("text-anchor", "middle").attr("fill", (line) => line.colour).text((line) => line.label.text);
+  const cut = group.selectAll("g.tree-cut").data([layout.cutLine, layout.collapseLine].filter(Boolean), (mark) => mark.kind).join("g")
+    .attr("class", "tree-cut").attr("data-cut-kind", (mark) => mark.kind).attr("pointer-events", "none");
+  paintCutMarks(cut);
   const branches = branchMarks("path", "tree-branch", layout.branches);
   const stems = branchMarks("line", "tree-stem", layout.stems);
   const guides = group.selectAll("line.tree-leaf-guide").data(layout.guides, (guide) => guide.uid).join("line")

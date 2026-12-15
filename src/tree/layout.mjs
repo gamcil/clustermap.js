@@ -250,22 +250,23 @@ export function layoutTree({
     };
     Object.assign(scaleBar.label, measureText(scaleBar.label.text, { ...scaleBar, fontSize: scaleBar.fontSize }));
   }
-  const cutMark = (threshold, colour) => {
+  const cutLeafYs = tree.nodes.filter((node) => !node.children).map((node) => ys.get(node.uid));
+  const cutTop = Math.min(...cutLeafYs), cutBottom = Math.max(...cutLeafYs);
+  const cutMark = (threshold, colour, kind) => {
     if (!horizontal.proportional || threshold > horizontal.maxDistance || horizontal.maxDistance <= 0) return null;
     const x = rootX + width * (1 - threshold / horizontal.maxDistance);
-    const leafYs = tree.nodes.filter((node) => !node.children).map((node) => ys.get(node.uid));
-    const top = Math.min(...leafYs), bottom = Math.max(...leafYs);
-    const mark = { x1: x, x2: x, y1: top === bottom ? top - 10 : top, y2: top === bottom ? bottom + 10 : bottom, colour, width: 1,
-      label: { x, y: top - 8, text: String(Number(threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily } };
+    const mark = { kind, height: threshold, x1: x, x2: x, y1: cutTop === cutBottom ? cutTop - 10 : cutTop, y2: cutTop === cutBottom ? cutBottom + 10 : cutBottom, colour, width: 1,
+      label: { x, y: cutTop - 8, text: String(Number(threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily } };
     Object.assign(mark.label, measureText(mark.label.text, { ...support, fontFamily: mark.label.fontFamily }));
     return mark;
   };
-  const cutLine = presentation.metric && presentation.policy.showCutLine ? cutMark(presentation.threshold, branch.colour) : null;
+  const cutLine = presentation.metric && presentation.policy.showCutLine ? cutMark(presentation.threshold, branch.colour, "colour") : null;
   const collapseCut = tree.presentation?.collapseCut;
-  const collapseLine = collapseCut?.height !== undefined && collapseCut.showLine !== false ? cutMark(collapseCut.height, "#2876bd") : null;
+  const collapseLine = collapseCut?.height !== undefined && collapseCut.showLine !== false ? cutMark(collapseCut.height, "#2876bd", "collapse") : null;
   return positionTreeLayout({
     background: config.figureStyle?.background || "white", foreground: config.figureStyle?.foreground || "black",
-    cutLine, collapseLine, annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
+    cutLine, collapseLine, collapseLineForHeight: (height) => cutMark(height, "#2876bd", "collapse"),
+    annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
     rootX,
     ys, previousYs,
   }, ys);

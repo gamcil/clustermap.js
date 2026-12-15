@@ -9,6 +9,7 @@ import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
 import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
 import { createFigureSurface } from "../renderers/figure.mjs";
+import { previewSvgCollapseLine } from "../tree/svg.mjs";
 import { visibleChartData } from "../data/visibility.mjs";
 import { normalizeOrganizationView } from "../data/organization.mjs";
 import { animate as runAnimation, afterPaint } from "../renderers/animation.mjs";
@@ -1958,6 +1959,15 @@ export default function clusterMap() {
     if (height === null) redraw({ animate: false });
     else my.previewTreePresentation(collapseTreeOperations(height));
     emitChange({ type: "tree.preview" });
+    return my;
+  };
+  /** Update the SVG cut line without previewing row collapses or redrawing plot data. */
+  my.previewCollapseTreeLine = function (height = null) {
+    const tree = model.data?.tree, svg = container?.select("svg.clusterMap");
+    if (!tree || !svg || svg.style("display") === "none") return my;
+    const committedHeight = tree.presentation?.collapseCut?.height ?? null;
+    const target = tree.presentation?.collapseCut?.showLine === false ? null : height === null ? committedHeight : height;
+    previewSvgCollapseLine(svg.select("g.clusterMapG"), target);
     return my;
   };
   /** Frame supplied record IDs without changing their selection. */
