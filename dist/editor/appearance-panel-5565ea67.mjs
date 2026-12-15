@@ -196,78 +196,50 @@ function canRerootTree(tree) {
 }
 
 const [markup$1, css$1] = await Promise.all([
-  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label class=\"collapse-target\"><span>Target visible rows</span><input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Target visible rows\"></label>\n    <label><span>Exact cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Exact collapse cut height\"></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
+  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label class=\"collapse-target\"><span>Collapse cut height</span><input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\"></label>\n    <label><span>Exact cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Exact collapse cut height\"></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
   ":host { display: block; min-width: 0; color: inherit; font: inherit; }\nfieldset { min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid var(--cm-border,var(--_cm-border, #cbd3de)); border-radius: 6px; }\nlegend { padding: 0 4px; font-weight: 600; }\nlabel { display: flex; align-items: center; gap: 6px; margin: 6px 0; }\nlabel > span { flex: 1; min-width: 0; }\ninput[type=number] { width: 100px; min-width: 0; }\ninput[type=range] { width: 100%; }\n.collapse-target { display:block; }\n.collapse-target > span { display:block; margin-bottom:4px; }\nselect { width: 132px; min-width: 0; }\nbutton[aria-pressed=true] { font-weight: 600; }\np { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }\n:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }\n:host([data-plot-popover]) legend { padding:0 6px 0 0; }\n\n.collapse-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; }\n",
 ]);
 const template$1 = createTemplate(markup$1);
 const palettes = { muted: TREE_COLOURING_DEFAULTS.palette, accessible: ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#d55e00", "#56b4e9"] };
 const HTMLElementBase$1 = globalThis.HTMLElement || class {};
 const COLLAPSE_SLIDER_STEPS = 1000;
+const collapseStopsCache = new WeakMap();
 
-function collapseCutStates(tree) {
-  if (!tree || tree.distance?.kind !== "mergeHeight") return [{ height: 0, rows: 0 }];
+function collapseHeightStops(tree) {
+  if (!tree || tree.distance?.kind !== "mergeHeight") return { all: [0], positive: [] };
+  const cached = collapseStopsCache.get(tree.nodes);
+  if (cached) return cached;
   const metrics = treeMetrics(tree);
-  if (!metrics.ultrametric) return [{ height: 0, rows: 0 }];
-  const nodes = metrics.canonical.filter((node) => node.children?.length);
-  const heightFor = (node) => Math.max(0, metrics.height - metrics.distances.get(node.uid));
-  const heightByUid = new Map(nodes.map((node) => [node.uid, heightFor(node)]));
-  const groups = new Map();
-  for (const node of nodes) {
-    const height = heightByUid.get(node.uid);
-    if (!Number.isFinite(height)) continue;
-    if (!groups.has(height)) groups.set(height, []);
-    groups.get(height).push(node);
-  }
-  const leaves = tree.nodes.filter((node) => !node.children).length;
-  const frontier = new Map(tree.nodes.filter((node) => !node.children).map((node) => [node.uid, 1]));
-  let rows = leaves;
-  const states = [{ height: 0, rows }];
-  for (const [height, group] of [...groups].sort(([a], [b]) => a - b)) {
-    states.push({ height, rows });
-    for (const node of [...group].sort((a, b) => metrics.depths.get(b.uid) - metrics.depths.get(a.uid))) {
-      frontier.set(node.uid, node.children.reduce((sum, child) => sum + frontier.get(child), 0));
-    }
-    for (const node of group) {
-      const parent = metrics.parents.get(node.uid);
-      if (parent !== undefined && heightByUid.get(parent) === height) continue;
-      rows -= frontier.get(node.uid) - 1;
-      frontier.set(node.uid, 1);
-    }
-  }
-  states.push({ height: metrics.height + Math.max(1, metrics.height) * 0.001, rows: 1 });
-  const byRows = [];
-  for (const state of states) {
-    if (byRows.at(-1)?.rows !== state.rows) byRows.push(state);
-  }
-  return byRows;
+  if (!metrics.ultrametric) return { all: [0], positive: [] };
+  const positive = [...new Set(metrics.canonical
+    .filter((node) => node.children?.length)
+    .map((node) => metrics.height - metrics.distances.get(node.uid))
+    .filter((height) => Number.isFinite(height) && height > 0))].sort((a, b) => a - b);
+  const stops = { all: [0, ...positive], positive, logMin: positive.length ? Math.log(positive[0]) : 0,
+    logMax: positive.length ? Math.log(positive.at(-1)) : 0 };
+  collapseStopsCache.set(tree.nodes, stops);
+  return stops;
 }
 
-function collapseStateAtPosition(states, position) {
-  if (position <= 0 || states.length < 2) return states[0];
-  const targetRows = states[0].rows - position / COLLAPSE_SLIDER_STEPS * (states[0].rows - states.at(-1).rows);
-  let low = 0, high = states.length - 1;
+function collapseHeightAtPosition(stops, position) {
+  if (position <= 0 || stops.positive.length === 0) return 0;
+  const { positive, logMin, logMax } = stops;
+  const target = Math.exp(logMin + (position - 1) / (COLLAPSE_SLIDER_STEPS - 1) * (logMax - logMin));
+  let low = 0, high = positive.length - 1;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if (states[middle].rows > targetRows) low = middle + 1;
+    if (positive[middle] < target) low = middle + 1;
     else high = middle;
   }
-  if (low > 0 && Math.abs(states[low - 1].rows - targetRows) <= Math.abs(states[low].rows - targetRows)) low--;
-  return states[low];
+  if (low > 0 && Math.abs(Math.log(positive[low - 1] / target)) <= Math.abs(Math.log(positive[low] / target))) low--;
+  return positive[low];
 }
 
-function collapseHeightAtPosition(states, position) { return collapseStateAtPosition(states, position).height; }
-
-function collapseSliderPosition(states, height) {
-  if (!(height > 0) || states.length < 2) return 0;
-  let low = 0, high = states.length - 1;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (states[middle].height < height) low = middle + 1;
-    else high = middle;
-  }
-  const rows = states[low].rows;
-  const total = states[0].rows, collapsed = total - rows, collapsible = total - states.at(-1).rows;
-  return collapsible ? Math.round(collapsed / collapsible * COLLAPSE_SLIDER_STEPS) : 0;
+function collapseSliderPosition(stops, height) {
+  if (!(height > 0) || stops.positive.length === 0) return 0;
+  const { logMin, logMax } = stops;
+  const fraction = logMax === logMin ? 0 : Math.max(0, Math.min(1, (Math.log(height) - logMin) / (logMax - logMin)));
+  return Math.round(1 + fraction * (COLLAPSE_SLIDER_STEPS - 1));
 }
 
 function formatCollapseHeight(height) { return Number.isFinite(height) ? String(Number(height.toPrecision(3))) : "0"; }
@@ -292,8 +264,8 @@ class TreeAppearance extends HTMLElementBase$1 {
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     collapseSlider.oninput = () => {
-      const states = this.#state.collapseStates;
-      this.#collapseHeight = collapseHeightAtPosition(states, Number(collapseSlider.value));
+      const stops = this.#state.collapseStops;
+      this.#collapseHeight = collapseHeightAtPosition(stops, Number(collapseSlider.value));
       collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
       this.#collapsePreview = true;
       if (!this.#emit("collapse-preview", this.#collapseHeight)) this.#cancelCollapsePreview();
@@ -334,7 +306,7 @@ class TreeAppearance extends HTMLElementBase$1 {
     try { validateTreePresentation({ ...tree, presentation: { ...tree.presentation, colouring: { ...policy, mode: "cutHeight" } } }, config); }
     catch { compatible = false; }
     if (!this.#collapsePreview) this.#collapseHeight = tree.presentation?.collapseCut?.height ?? 0;
-    this.#state = { policy, height, compatible, visibleRows, collapseStates: collapseCutStates(tree), collapseLine: tree.presentation?.collapseCut?.showLine !== false, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    this.#state = { policy, height, compatible, visibleRows, collapseStops: collapseHeightStops(tree), collapseLine: tree.presentation?.collapseCut?.showLine !== false, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
       hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
@@ -362,10 +334,8 @@ class TreeAppearance extends HTMLElementBase$1 {
     root.querySelector("[data-collapse-options]").hidden = !compatible;
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     if (root.activeElement !== collapseHeight) collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
-    const states = this.#state.collapseStates;
-    const sliderPosition = collapseSliderPosition(states, this.#collapseHeight);
-    Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(sliderPosition), disabled: states.length < 2 });
-    collapseSlider.setAttribute("aria-valuetext", `${collapseStateAtPosition(states, sliderPosition).rows} visible rows`);
+    const stops = this.#state.collapseStops;
+    Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(collapseSliderPosition(stops, this.#collapseHeight)), disabled: stops.all.length < 2 });
     root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
     root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;
     root.querySelector("[data-expand]").disabled = !this.#state.hasCollapsedRows;
