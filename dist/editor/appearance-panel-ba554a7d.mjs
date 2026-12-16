@@ -193,14 +193,15 @@ function resolveTreePresentation(tree, config = {}) {
 const COLLAPSE_SLIDER_STEPS = 1000;
 
 /** A continuous scale with a separate expanded position at zero. */
-function collapseSliderScale(tree) {
+function collapseSliderScale(tree, mode = "logarithmic") {
+  if (!["linear", "logarithmic", "merges"].includes(mode)) throw new TypeError("Unknown collapse slider scale.");
   if (!tree || tree.distance?.kind !== "mergeHeight") return null;
   const metrics = treeMetrics(tree);
   if (!metrics.ultrametric || !tree.nodes.some((node) => node.children?.length)) return null;
   const rootHeight = metrics.height;
   if (!Number.isFinite(rootHeight)) return null;
   // A zero-height hierarchy still has one meaningful nonzero cut.
-  if (rootHeight === 0) return { min: Number.MIN_VALUE, max: Number.MIN_VALUE };
+  if (rootHeight === 0) return { min: Number.MIN_VALUE, max: Number.MIN_VALUE, mode };
   // Ignore subtraction noise at zero when finding the first positive merge.
   // Start just below that height so useful changes span the slider even when
   // the tree's lowest merge is far from zero.
@@ -217,14 +218,40 @@ function collapseSliderScale(tree) {
   const min = Math.max(Number.MIN_VALUE, firstMerge / 2);
   const max = rootHeight * 1.001;
   if (!Number.isFinite(max) || max <= rootHeight) return null;
-  return { min, max, pivot: middleMerge };
+  if (mode === "linear") return { mode, min: 0, max };
+  if (mode === "merges") {
+    const counts = new Map();
+    for (const node of tree.nodes) {
+      if (!node.children?.length) continue;
+      const height = Math.max(0, rootHeight - metrics.distances.get(node.uid));
+      counts.set(height, (counts.get(height) || 0) + Math.max(1, node.children.length - 1));
+    }
+    const entries = [...counts].sort(([a], [b]) => a - b);
+    const total = entries.reduce((sum, [, count]) => sum + count, 0);
+    let rank = 0;
+    const knots = [{ position: 0, height: min }];
+    for (const [height, count] of entries) {
+      if (height > 0 && height > min && height < max) knots.push({ position: (rank + count / 2) / total, height });
+      rank += count;
+    }
+    knots.push({ position: 1, height: max });
+    return { mode, min, max, knots };
+  }
+  return { mode, min, max, pivot: middleMerge };
 }
 
 function collapseHeightAtPosition(scale, position) {
   if (!scale || position <= 0) return 0;
   const fraction = Math.max(0, Math.min(1, (position - 1) / (COLLAPSE_SLIDER_STEPS - 1)));
+  if (scale.mode === "linear") return scale.max === Number.MIN_VALUE ? scale.max : scale.max * position / COLLAPSE_SLIDER_STEPS;
   if (fraction === 0) return scale.min;
   if (fraction === 1) return scale.max;
+  if (scale.mode === "merges" && scale.knots?.length > 1) {
+    let low = 0, high = scale.knots.length - 1;
+    while (high - low > 1) { const middle = Math.floor((low + high) / 2); if (scale.knots[middle].position < fraction) low = middle; else high = middle; }
+    const a = scale.knots[low], b = scale.knots[high], t = (fraction - a.position) / (b.position - a.position);
+    return Math.exp(Math.log(a.height) * (1 - t) + Math.log(b.height) * t);
+  }
   const pivot = scale.pivot ?? Math.exp((Math.log(scale.min) + Math.log(scale.max)) / 2);
   const low = fraction <= 0.5 ? scale.min : pivot, high = fraction <= 0.5 ? pivot : scale.max;
   const local = fraction <= 0.5 ? fraction * 2 : (fraction - 0.5) * 2;
@@ -233,6 +260,15 @@ function collapseHeightAtPosition(scale, position) {
 
 function collapseSliderPosition(scale, height) {
   if (!scale || !(height > 0)) return 0;
+  if (scale.mode === "linear") return Math.max(0, Math.min(COLLAPSE_SLIDER_STEPS, Math.round(height / scale.max * COLLAPSE_SLIDER_STEPS)));
+  if (scale.mode === "merges" && scale.knots?.length > 1) {
+    if (height <= scale.min) return 1;
+    if (height >= scale.max) return COLLAPSE_SLIDER_STEPS;
+    let low = 0, high = scale.knots.length - 1;
+    while (high - low > 1) { const middle = Math.floor((low + high) / 2); if (scale.knots[middle].height < height) low = middle; else high = middle; }
+    const a = scale.knots[low], b = scale.knots[high], t = (Math.log(height) - Math.log(a.height)) / (Math.log(b.height) - Math.log(a.height));
+    return Math.round(1 + (a.position + t * (b.position - a.position)) * (COLLAPSE_SLIDER_STEPS - 1));
+  }
   const pivot = scale.pivot ?? Math.exp((Math.log(scale.min) + Math.log(scale.max)) / 2);
   const lower = height <= pivot;
   const low = Math.log(lower ? scale.min : pivot), high = Math.log(lower ? pivot : scale.max);
@@ -247,7 +283,7 @@ function canRerootTree(tree) {
 }
 
 const [markup$1, css$1] = await Promise.all([
-  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label class=\"collapse-target\"><span>Collapse cut height</span><input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\"></label>\n    <label><span>Exact cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Exact collapse cut height\"></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
+  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label><span>Slider scale</span><select data-collapse-scale aria-label=\"Collapse slider scale\"><option value=\"logarithmic\">Logarithmic</option><option value=\"linear\">Linear</option><option value=\"merges\">Merge distribution</option></select></label>\n    <label class=\"collapse-target\"><span>Collapse cut height</span><input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\"></label>\n    <label><span>Exact cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Exact collapse cut height\"></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
   ":host { display: block; min-width: 0; color: inherit; font: inherit; }\nfieldset { min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid var(--cm-border,var(--_cm-border, #cbd3de)); border-radius: 6px; }\nlegend { padding: 0 4px; font-weight: 600; }\nlabel { display: flex; align-items: center; gap: 6px; margin: 6px 0; }\nlabel > span { flex: 1; min-width: 0; }\ninput[type=number] { width: 100px; min-width: 0; }\ninput[type=range] { width: 100%; }\n.collapse-target { display:block; }\n.collapse-target > span { display:block; margin-bottom:4px; }\nselect { width: 132px; min-width: 0; }\nbutton[aria-pressed=true] { font-weight: 600; }\np { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }\n:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }\n:host([data-plot-popover]) legend { padding:0 6px 0 0; }\n\n.collapse-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; }\n",
 ]);
 const template$1 = createTemplate(markup$1);
@@ -263,6 +299,7 @@ class TreeAppearance extends HTMLElementBase$1 {
   #previewing = false;
   #cancelled = false;
   #collapseHeight = 0;
+  #collapseScaleMode = "logarithmic";
   #collapseOriginalHeight = 0;
   #collapsePreview = false;
   #collapseLinePreviewApplied = false;
@@ -279,6 +316,12 @@ class TreeAppearance extends HTMLElementBase$1 {
     root.querySelector("select").onchange = (event) => this.#change({ palette: palettes[event.target.value] || this.#state.policy.palette });
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
+    root.querySelector("[data-collapse-scale]").onchange = (event) => {
+      if (this.#collapsePreview) this.#cancelCollapsePreview();
+      this.#collapseScaleMode = event.target.value;
+      if (this.#state) this.#state.collapseStops = collapseSliderScale(this.#state.tree, this.#collapseScaleMode);
+      this.#sync();
+    };
     collapseSlider.oninput = () => {
       this.#collapseCancelled = false;
       if (!this.#collapsePreview) this.#collapseOriginalHeight = this.#collapseHeight;
@@ -339,7 +382,7 @@ class TreeAppearance extends HTMLElementBase$1 {
     catch { compatible = false; }
     if (!this.#collapsePreview) this.#collapseHeight = this.#collapseOriginalHeight = tree.presentation?.collapseCut?.height ?? 0;
     const collapseLine = this.#collapsePreview ? this.#state?.collapseLine : tree.presentation?.collapseCut?.showLine !== false;
-    this.#state = { policy, height, compatible, visibleRows, collapseStops: collapseSliderScale(tree), collapseLine, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    this.#state = { tree, policy, height, compatible, visibleRows, collapseStops: collapseSliderScale(tree, this.#collapseScaleMode), collapseLine, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
       hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
@@ -373,6 +416,7 @@ class TreeAppearance extends HTMLElementBase$1 {
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     if (root.activeElement !== collapseHeight) collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
     const stops = this.#state.collapseStops;
+    root.querySelector("[data-collapse-scale]").value = this.#collapseScaleMode;
     Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(collapseSliderPosition(stops, this.#collapseHeight)), disabled: !stops });
     root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
     root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { collapseSliderScale, collapseHeightAtPosition, collapseSliderPosition } from "../../src/tree/collapseScale.mjs";
+import { treeCladesBelowHeight } from "../../src/tree/model.mjs";
 
 test("collapse slider uses a continuous logarithmic scale with reachable endpoints", () => {
   const tree = { root: "r", distance: { kind: "mergeHeight" }, nodes: [
@@ -43,4 +45,19 @@ test("an isolated low merge does not push the middle of the tree to the slider e
   const scale = collapseSliderScale(tree);
   assert.equal(collapseSliderPosition(scale, 8), 501);
   assert.ok(collapseHeightAtPosition(scale, 500) < 8);
+});
+
+test("linear and merge-distribution scales expose distinct continuous cuts", async () => {
+  const { clusteringDendrogram: tree } = JSON.parse(await readFile(new URL("../../fixtures/clinker-project-heatmap.json", import.meta.url), "utf8"));
+  const linear = collapseSliderScale(tree, "linear"), merges = collapseSliderScale(tree, "merges");
+  assert.ok(Math.abs(collapseHeightAtPosition(linear, 500) / linear.max - 0.5) < 1e-12);
+  for (const scale of [linear, merges]) {
+    assert.equal(collapseHeightAtPosition(scale, 0), 0);
+    assert.ok(collapseHeightAtPosition(scale, 1000) > 3);
+    for (const position of [1, 100, 250, 500, 750, 999, 1000]) {
+      assert.ok(Math.abs(collapseSliderPosition(scale, collapseHeightAtPosition(scale, position)) - position) <= 1);
+    }
+  }
+  const count = (scale) => treeCladesBelowHeight(tree, collapseHeightAtPosition(scale, 500)).length;
+  assert.notEqual(count(linear), count(merges));
 });
