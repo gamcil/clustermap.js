@@ -68,6 +68,21 @@ async function gpuHarness(t, options, limits) {
   return { renderer, buffers, writes, draws, textures, pipelines, passes, context, events, loseDevice, getBindings: () => bindings };
 }
 
+test("WebGPU receives the same edge inset used by retained link geometry", async (t) => {
+  const gpu = await gpuHarness(t);
+  const data = normalizeChartData(createLargeTestingData({ clusterCount: 2, genesPerCluster: 2 }));
+  const runtime = createChartRuntime();
+  runtime.configure({ link: { anchor: "edge", padding: 4 } });
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(createChartState(data));
+  const scene = runtime.updateScene(data);
+  gpu.renderer.render({ nextScene: scene, scales: runtime.scales, config: runtime.renderConfig,
+    camera: { x: 0, y: 0, k: 1 }, width: 800, height: 400, pixelRatio: 1 });
+  const uniform = gpu.buffers.find((buffer) => buffer.usage & GPUBufferUsage.UNIFORM);
+  assert.ok(uniform);
+  const values = new Float32Array(uniform.data.buffer);
+  assert.equal(values[11], 15);
+});
+
 test("WebGPU antialiases all geometry and replaces the multisample target on resize", async (t) => {
   const gpu = await gpuHarness(t);
   const data = normalizeChartData(createLargeTestingData({ clusterCount: 2, genesPerCluster: 2 }));

@@ -86,6 +86,13 @@ Imports and edits share field rules: names and labels accept text or `null`,
 colours accept CSS colours or `null`, visibility flags are boolean, and link
 identity is a number from 0 to 1. Values are not coerced.
 
+In **Appearance → Links**, set **Link endpoints** to **Outside gene arrows**
+to end ribbons or lines at the outside edge of each row. **Link padding** adds
+space between the arrows and the links. The equivalent configuration is
+`chart.config({ link: { anchor: "edge", padding: 4 } })`; the default
+`anchor: "centre"` connects through the centre of each row. When rows are very
+close, the gap is limited so the link endpoints do not cross.
+
 Legend symbols can be changed in **Appearance → Legend → Symbol**, or with
 `chart.config({ legend: { symbol: "arrow" } })`. Options are `"circle"` (default),
 `"square"` and `"arrow"`. All renderers and SVG export use the same symbol

@@ -288,6 +288,19 @@
     return query[2] > target[2] ? [...target, ...query] : [...query, ...target];
   }
 
+  /** Move endpoints toward each other, leaving a gap around each gene row. */
+  function offsetLinkRows(anchors, inset = 0) {
+    if (!anchors || !(inset > 0)) return anchors;
+    const offset = Math.min(inset, Math.max(0, (anchors[5] - anchors[2]) / 2));
+    return [anchors[0], anchors[1], anchors[2] + offset, anchors[3], anchors[4], anchors[5] - offset];
+  }
+
+  function linkRowInset(config) {
+    return config?.link?.anchor === "edge"
+      ? (config.gene?.shape?.bodyHeight ?? 0) / 2 + (config.gene?.shape?.tipHeight ?? 0) + (config.link.padding ?? 0)
+      : 0;
+  }
+
   function interpolateLinkOpacity(previous, next, amount, enabled = true) {
     const isRenderable = (link) => Boolean(enabled && link?.visible && link?.anchors);
     const from = isRenderable(previous) ? 1 : 0;
@@ -6988,7 +7001,7 @@
       : { a: targetOffset, b: queryOffset };
   }
 
-  function previewLinkAnchors(scene, link, preview) {
+  function previewLinkAnchors(scene, link, preview, config) {
     const query = endpointLocus(link.source.query, scene), target = endpointLocus(link.source.target, scene);
     if (!query || !target) return null;
     const anchorForGene = (gene) => {
@@ -7047,13 +7060,13 @@
     };
     const first = anchorFor(link.source.query, query), second = anchorFor(link.source.target, target,
       link.source.orientation === -1 && (link.source.query.kind === "span" || link.source.target.kind === "span"));
-    return first && second ? orderLinkAnchors(first, second) : null;
+    return first && second ? offsetLinkRows(orderLinkAnchors(first, second), linkRowInset(config)) : null;
   }
 
   function linkGeometryForPreview(scene, link, preview, config) {
     const visible = linkVisibleForPreview(scene, link, preview, config);
     const spans = link.source.query.kind === "span" || link.source.target.kind === "span";
-    if (spans && preview) return { visible, anchors: visible ? previewLinkAnchors(scene, link, preview) : link.anchors };
+    if (spans && preview) return { visible, anchors: visible ? previewLinkAnchors(scene, link, preview, config) : link.anchors };
     if (preview?.type === "cluster-drag" || preview?.type === "locus-flip") {
       const query = scene.genes.get(endpointGeneId(link.source.query));
       const target = scene.genes.get(endpointGeneId(link.source.target));
@@ -7062,7 +7075,7 @@
         preview.axes?.has(target?.locus?.source?.uid) ||
         preview.locusOffsets?.has(query?.locus?.source?.uid) ||
         preview.locusOffsets?.has(target?.locus?.source?.uid) || Boolean(preview.clusterOffsets?.size);
-      return { visible, anchors: visible && affected ? previewLinkAnchors(scene, link, preview) : link.anchors };
+      return { visible, anchors: visible && affected ? previewLinkAnchors(scene, link, preview, config) : link.anchors };
     }
     const anchors = link.anchors;
     if (!preview || !anchors) return { visible, anchors };
@@ -8858,7 +8871,7 @@
     }
     const targetAnchors = source.orientation === -1 && (source.query.kind === "span" || source.target.kind === "span")
       ? [target.anchors[1], target.anchors[0], target.anchors[2]] : target.anchors;
-    const anchors = orderLinkAnchors(query.anchors, targetAnchors);
+    const anchors = offsetLinkRows(orderLinkAnchors(query.anchors, targetAnchors), link.rowInset);
     return {
       source,
       order,
@@ -15193,6 +15206,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     link: {
       show: field(true, "geometry"),
       asLine: field(false, "geometry"),
+      anchor: field("centre", "geometry", { choices: ["centre", "edge"] }),
+      padding: field(0, "geometry"),
       straight: field(false, "geometry"),
       threshold: field(0, "linkFilter", { range: [0, 1] }),
       strokeWidth: field(0.5, "geometry"),
@@ -15888,6 +15903,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       link: {
         threshold: config.link.threshold,
         labelPosition: config.link.label.position,
+        rowInset: linkRowInset(config),
       },
       linkVisible: (link) => !allowed || allowed.has(link.uid),
       clusterLabel: locusText,
@@ -16526,8 +16542,9 @@ fn ribbonPoint(link: LinkRecord, edge: u32, amount: f32) -> vec2f {
   let queryIsTop = query.z <= mate.z;
   let top = select(mate, query, queryIsTop);
   let bottom = select(query, mate, queryIsTop);
-  let topY = top.z;
-  let bottomY = bottom.z;
+  let inset = min(camera.linkStyle.w, abs(bottom.z - top.z) / 2.0);
+  let topY = top.z + inset;
+  let bottomY = bottom.z - inset;
   let topX = select(top.x, top.y, edge == 0u);
   let bottomX = select(bottom.x, bottom.y, edge == 0u);
   let middle = topY + abs(bottomY - topY) / 2.0;
@@ -16548,8 +16565,10 @@ fn linkCentrePoint(link: LinkRecord, amount: f32) -> vec2f {
   let mate = transformEndpoint(link.mate);
   let queryX = (query.x + query.y) / 2.0;
   let mateX = (mate.x + mate.y) / 2.0;
-  let queryY = query.z;
-  let mateY = mate.z;
+  let inset = min(camera.linkStyle.w, abs(query.z - mate.z) / 2.0);
+  let direction = select(-1.0, 1.0, query.z <= mate.z);
+  let queryY = query.z + direction * inset;
+  let mateY = mate.z - direction * inset;
   if (camera.linkStyle.y > 0.5) {
     return vec2f(mix(queryX, mateX, amount), mix(queryY, mateY, amount));
   }
@@ -17555,7 +17574,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           linkRecordValues.set(trimLinks.backups.get(index), offset);
           const { visible, anchors } = linkGeometryForPreview(scene, link, nextPreview, config);
           if (visible && anchors) {
-            linkRecordValues.set([anchors[0], anchors[1], anchors[2], 0, anchors[3], anchors[4], anchors[5], 0], offset);
+            const query = endpointLocus(link.source.query, scene), target = endpointLocus(link.source.target, scene);
+            const gap = Math.abs((query.y + query.track.y) - (target.y + target.track.y));
+            const inset = Math.min(linkRowInset(config), gap / 2);
+            linkRecordValues.set([anchors[0], anchors[1], anchors[2] - inset, 0, anchors[3], anchors[4], anchors[5] + inset, 0], offset);
           } else linkRecordValues[offset + 11] = linkRecordValues[offset + 15] = 0;
           changed.push(index);
         }
@@ -17808,7 +17830,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
             config.link.asLine ? 1 : 0,
             config.link.straight ? 1 : 0,
             config.link.strokeWidth,
-            0,
+            animatedFrame ? 0 : linkRowInset(config),
           ])
         );
         const encoder = device.createCommandEncoder();
@@ -19720,7 +19742,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=27f2e687a75f').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=c9c321d8642e').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19900,7 +19922,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=27f2e687a75f').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=c9c321d8642e').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);

@@ -10,6 +10,7 @@ import {
   endpointLocus,
   projectLinkEndpoint,
   orderLinkAnchors,
+  offsetLinkRows,
   getLinkLabelPosition,
 } from "../links/layout.mjs";
 import { createSpatialIndex, patchSpatialIndex } from "./spatialIndex.mjs";
@@ -367,7 +368,7 @@ function createLinkLayout(source, order, {
   }
   const targetAnchors = source.orientation === -1 && (source.query.kind === "span" || source.target.kind === "span")
     ? [target.anchors[1], target.anchors[0], target.anchors[2]] : target.anchors;
-  const anchors = orderLinkAnchors(query.anchors, targetAnchors);
+  const anchors = offsetLinkRows(orderLinkAnchors(query.anchors, targetAnchors), link.rowInset);
   return {
     source,
     order,

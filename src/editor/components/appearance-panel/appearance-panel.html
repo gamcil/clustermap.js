@@ -29,6 +29,8 @@
     <legend>Links</legend>
     <label><span>Show links</span><input type="checkbox" data-config="link.show" aria-label="Show links"></label>
     <label><span>Draw as lines</span><input type="checkbox" data-config="link.asLine" aria-label="Draw as lines"></label>
+    <label><span>Link endpoints</span><select data-config="link.anchor" aria-label="Link endpoints"><option value="centre">Gene centre</option><option value="edge">Outside gene arrows</option></select></label>
+    <label><span>Link padding</span><input type="number" min="0" step="any" data-config="link.padding" aria-label="Link padding"></label>
     <label><span>Best match only</span><input type="checkbox" data-config="link.bestOnly" aria-label="Best match only"></label>
     <label><span>Minimum identity</span><input type="number" step="any" data-config="link.threshold" aria-label="Minimum identity" aria-describedby="link-threshold-help"><small id="link-threshold-help" class="setting-help" role="tooltip">Hide links below this identity.</small></label>
     <details data-appearance-section="links">

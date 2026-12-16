@@ -101,6 +101,8 @@ export const configSchema = {
   link: {
     show: field(true, "geometry"),
     asLine: field(false, "geometry"),
+    anchor: field("centre", "geometry", { choices: ["centre", "edge"] }),
+    padding: field(0, "geometry"),
     straight: field(false, "geometry"),
     threshold: field(0, "linkFilter", { range: [0, 1] }),
     strokeWidth: field(0.5, "geometry"),

@@ -1,6 +1,6 @@
 import { layoutClusterLabels } from "./clusterLabels.mjs";
 import { boundsInViewport } from "./camera.mjs";
-import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint, orderLinkAnchors, interpolateLinkAnchors, interpolateLinkOpacity } from "../links/layout.mjs";
+import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint, orderLinkAnchors, offsetLinkRows, linkRowInset, interpolateLinkAnchors, interpolateLinkOpacity } from "../links/layout.mjs";
 import { arrangeTrimIndicators, createTrimIndicators } from "../loci/trimIndicators.mjs";
 import { overlayLinkRecords } from "./linkRecords.mjs";
 import { sameCoordinate } from "../utils/values.mjs";
@@ -395,7 +395,7 @@ function linkOffsetsForPreview(scene, link, preview) {
     : { a: targetOffset, b: queryOffset };
 }
 
-export function previewLinkAnchors(scene, link, preview) {
+export function previewLinkAnchors(scene, link, preview, config) {
   const query = endpointLocus(link.source.query, scene), target = endpointLocus(link.source.target, scene);
   if (!query || !target) return null;
   const anchorForGene = (gene) => {
@@ -454,13 +454,13 @@ export function previewLinkAnchors(scene, link, preview) {
   };
   const first = anchorFor(link.source.query, query), second = anchorFor(link.source.target, target,
     link.source.orientation === -1 && (link.source.query.kind === "span" || link.source.target.kind === "span"));
-  return first && second ? orderLinkAnchors(first, second) : null;
+  return first && second ? offsetLinkRows(orderLinkAnchors(first, second), linkRowInset(config)) : null;
 }
 
 export function linkGeometryForPreview(scene, link, preview, config) {
   const visible = linkVisibleForPreview(scene, link, preview, config);
   const spans = link.source.query.kind === "span" || link.source.target.kind === "span";
-  if (spans && preview) return { visible, anchors: visible ? previewLinkAnchors(scene, link, preview) : link.anchors };
+  if (spans && preview) return { visible, anchors: visible ? previewLinkAnchors(scene, link, preview, config) : link.anchors };
   if (preview?.type === "cluster-drag" || preview?.type === "locus-flip") {
     const query = scene.genes.get(endpointGeneId(link.source.query));
     const target = scene.genes.get(endpointGeneId(link.source.target));
@@ -469,7 +469,7 @@ export function linkGeometryForPreview(scene, link, preview, config) {
       preview.axes?.has(target?.locus?.source?.uid) ||
       preview.locusOffsets?.has(query?.locus?.source?.uid) ||
       preview.locusOffsets?.has(target?.locus?.source?.uid) || Boolean(preview.clusterOffsets?.size);
-    return { visible, anchors: visible && affected ? previewLinkAnchors(scene, link, preview) : link.anchors };
+    return { visible, anchors: visible && affected ? previewLinkAnchors(scene, link, preview, config) : link.anchors };
   }
   const anchors = link.anchors;
   if (!preview || !anchors) return { visible, anchors };

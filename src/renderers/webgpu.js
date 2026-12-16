@@ -9,7 +9,7 @@ import { sceneRecordsInViewport } from "../scene/viewport.mjs";
 import { allIndexedIds } from "../scene/spatialIndex.mjs";
 import { comparePainterOrder } from "../scene/painterOrder.mjs";
 import { figureConfig } from "../ui/theme.mjs";
-import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint } from "../links/layout.mjs";
+import { clusterPairKey, endpointGeneId, endpointLocus, projectSceneEndpoint, linkRowInset } from "../links/layout.mjs";
 import { linkColours } from "../links/style.mjs";
 import {
   clusterPreviewInViewport,
@@ -194,8 +194,9 @@ fn ribbonPoint(link: LinkRecord, edge: u32, amount: f32) -> vec2f {
   let queryIsTop = query.z <= mate.z;
   let top = select(mate, query, queryIsTop);
   let bottom = select(query, mate, queryIsTop);
-  let topY = top.z;
-  let bottomY = bottom.z;
+  let inset = min(camera.linkStyle.w, abs(bottom.z - top.z) / 2.0);
+  let topY = top.z + inset;
+  let bottomY = bottom.z - inset;
   let topX = select(top.x, top.y, edge == 0u);
   let bottomX = select(bottom.x, bottom.y, edge == 0u);
   let middle = topY + abs(bottomY - topY) / 2.0;
@@ -216,8 +217,10 @@ fn linkCentrePoint(link: LinkRecord, amount: f32) -> vec2f {
   let mate = transformEndpoint(link.mate);
   let queryX = (query.x + query.y) / 2.0;
   let mateX = (mate.x + mate.y) / 2.0;
-  let queryY = query.z;
-  let mateY = mate.z;
+  let inset = min(camera.linkStyle.w, abs(query.z - mate.z) / 2.0);
+  let direction = select(-1.0, 1.0, query.z <= mate.z);
+  let queryY = query.z + direction * inset;
+  let mateY = mate.z - direction * inset;
   if (camera.linkStyle.y > 0.5) {
     return vec2f(mix(queryX, mateX, amount), mix(queryY, mateY, amount));
   }
@@ -1223,7 +1226,10 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         linkRecordValues.set(trimLinks.backups.get(index), offset);
         const { visible, anchors } = linkGeometryForPreview(scene, link, nextPreview, config);
         if (visible && anchors) {
-          linkRecordValues.set([anchors[0], anchors[1], anchors[2], 0, anchors[3], anchors[4], anchors[5], 0], offset);
+          const query = endpointLocus(link.source.query, scene), target = endpointLocus(link.source.target, scene);
+          const gap = Math.abs((query.y + query.track.y) - (target.y + target.track.y));
+          const inset = Math.min(linkRowInset(config), gap / 2);
+          linkRecordValues.set([anchors[0], anchors[1], anchors[2] - inset, 0, anchors[3], anchors[4], anchors[5] + inset, 0], offset);
         } else linkRecordValues[offset + 11] = linkRecordValues[offset + 15] = 0;
         changed.push(index);
       }
@@ -1476,7 +1482,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
           config.link.asLine ? 1 : 0,
           config.link.straight ? 1 : 0,
           config.link.strokeWidth,
-          0,
+          animatedFrame ? 0 : linkRowInset(config),
         ])
       );
       const encoder = device.createCommandEncoder();

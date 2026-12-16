@@ -48,6 +48,19 @@ export function orderLinkAnchors(query, target) {
   return query[2] > target[2] ? [...target, ...query] : [...query, ...target];
 }
 
+/** Move endpoints toward each other, leaving a gap around each gene row. */
+export function offsetLinkRows(anchors, inset = 0) {
+  if (!anchors || !(inset > 0)) return anchors;
+  const offset = Math.min(inset, Math.max(0, (anchors[5] - anchors[2]) / 2));
+  return [anchors[0], anchors[1], anchors[2] + offset, anchors[3], anchors[4], anchors[5] - offset];
+}
+
+export function linkRowInset(config) {
+  return config?.link?.anchor === "edge"
+    ? (config.gene?.shape?.bodyHeight ?? 0) / 2 + (config.gene?.shape?.tipHeight ?? 0) + (config.link.padding ?? 0)
+    : 0;
+}
+
 export function interpolateLinkOpacity(previous, next, amount, enabled = true) {
   const isRenderable = (link) => Boolean(enabled && link?.visible && link?.anchors);
   const from = isRenderable(previous) ? 1 : 0;

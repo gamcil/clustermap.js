@@ -10,6 +10,7 @@ import { interpolateGreys, interpolateRainbow } from "d3-scale-chromatic";
 import { createDefaultConfig, mergeConfig } from "./config.js";
 import { validateTreePresentation } from "../tree/model.mjs";
 import { createLinkVisibility, getGroupScaleValues } from "../links/groups.mjs";
+import { linkRowInset } from "../links/layout.mjs";
 import {
   anchorGeneGroup,
   getClusterOffset,
@@ -220,6 +221,7 @@ function sceneProjectionOptions({ clusterOrder = null, tree = null } = {}) {
     link: {
       threshold: config.link.threshold,
       labelPosition: config.link.label.position,
+      rowInset: linkRowInset(config),
     },
     linkVisible: (link) => !allowed || allowed.has(link.uid),
     clusterLabel: locusText,

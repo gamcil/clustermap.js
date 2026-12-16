@@ -24,6 +24,17 @@ test("link anchors retain endpoint orientation when ordered by row", async () =>
   assert.deepEqual(getLinkLabelPosition(anchors, 0.5), { x: 30, y: 27 });
 });
 
+test("edge endpoints clear the arrow and padding without crossing in dense rows", async () => {
+  const { orderLinkAnchors, offsetLinkRows, linkRowInset } = await import("../../src/links/layout.mjs");
+  const config = { link: { anchor: "edge", padding: 3 }, gene: { shape: { bodyHeight: 12, tipHeight: 5 } } };
+  const inset = linkRowInset(config);
+  assert.equal(inset, 14);
+  const anchors = orderLinkAnchors([30, 20, 80], [1, 9, 30]);
+  assert.deepEqual(offsetLinkRows(anchors, inset), [1, 9, 44, 30, 20, 66]);
+  assert.deepEqual(offsetLinkRows([1, 9, 30, 30, 20, 40], inset), [1, 9, 35, 30, 20, 35]);
+  assert.equal(linkRowInset({ ...config, link: { anchor: "centre", padding: 3 } }), 0);
+});
+
 test("span endpoint interpolation follows the same end across a row swap", async () => {
   const { interpolateLinkAnchors } = await import("../../src/links/layout.mjs");
   const source = { query: { kind: "span", locusId: "a", start: 0, end: 10 },
@@ -55,6 +66,8 @@ test("span link previews follow flips and hide spans clipped by trims", async ()
   const config = { plot: { scaleGenes: true }, link: { show: true, threshold: 0.5 } };
   const flip = { type: "locus-flip", axes: new Map([["a", 60]]), progress: 1 };
   assert.deepEqual(linkGeometryForPreview(scene, link, flip, config).anchors, [90, 70, 35, 60, 40, 85]);
+  const edge = { ...config, link: { ...config.link, anchor: "edge", padding: 3 }, gene: { shape: { bodyHeight: 12, tipHeight: 5 } } };
+  assert.deepEqual(linkGeometryForPreview(scene, link, flip, edge).anchors, [90, 70, 49, 60, 40, 71]);
   const target = scene.loci.get("b");
   scene.genes.set("g", { source: { uid: "g" }, locus: target, visible: true,
     display: { strand: 1 }, bounds: { minX: 40, maxX: 60 } });
