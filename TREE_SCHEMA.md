@@ -429,8 +429,8 @@ colouring cut line and can be toggled in tree settings.
 The package exports `collapseSliderScale(tree)`, `collapseHeightAtPosition(scale,
 position)`, `collapseSliderPosition(scale, height)`, and
 `COLLAPSE_SLIDER_STEPS` for host controls. Position 0 expands all rows;
-positions 1 through 1000 map continuously and logarithmically to heights from
-one millionth of the root height to slightly above the root height. They do
+positions 1 through 1000 map continuously and logarithmically from half the
+smallest positive internal-node height to slightly above the root height. They do
 not snap to nodes. A zero-height tree uses a positive cut that can collapse it;
 incompatible trees return a null scale. Typed heights remain exact.
 

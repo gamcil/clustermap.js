@@ -201,7 +201,17 @@ function collapseSliderScale(tree) {
   if (!Number.isFinite(rootHeight)) return null;
   // A zero-height hierarchy still has one meaningful nonzero cut.
   if (rootHeight === 0) return { min: Number.MIN_VALUE, max: Number.MIN_VALUE };
-  const min = Math.max(Number.MIN_VALUE, rootHeight * 1e-6);
+  // Ignore subtraction noise at zero when finding the first positive merge.
+  // Start just below that height so useful changes span the slider even when
+  // the tree's lowest merge is far from zero.
+  const zeroTolerance = rootHeight * Number.EPSILON * 32;
+  let firstMerge = rootHeight;
+  for (const node of tree.nodes) {
+    if (!node.children?.length) continue;
+    const height = rootHeight - metrics.distances.get(node.uid);
+    if (Number.isFinite(height) && height > zeroTolerance && height < firstMerge) firstMerge = height;
+  }
+  const min = Math.max(Number.MIN_VALUE, firstMerge / 2);
   const max = rootHeight * 1.001;
   if (!Number.isFinite(max) || max <= rootHeight) return null;
   return { min, max };
