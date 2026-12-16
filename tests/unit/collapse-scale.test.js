@@ -27,7 +27,20 @@ test("scale starts near the first positive merge without snapping to nodes", () 
   ] };
   const scale = collapseSliderScale(tree);
   assert.equal(scale.min, 1);
-  assert.ok(collapseSliderPosition(scale, 2) < 350);
+  assert.ok(collapseSliderPosition(scale, 2) <= 501);
   assert.notEqual(collapseHeightAtPosition(scale, 500), 2);
   assert.notEqual(collapseHeightAtPosition(scale, 500), 10);
+});
+
+test("an isolated low merge does not push the middle of the tree to the slider end", () => {
+  const tree = { root: "r", distance: { kind: "mergeHeight" }, nodes: [
+    { uid: "r", children: ["upper", "d"] },
+    { uid: "upper", children: ["lower", "c"], branchLength: 2 },
+    { uid: "lower", children: ["a", "b"], branchLength: 7.999 },
+    { uid: "a", cluster: "a", branchLength: 0.001 }, { uid: "b", cluster: "b", branchLength: 0.001 },
+    { uid: "c", cluster: "c", branchLength: 8 }, { uid: "d", cluster: "d", branchLength: 10 },
+  ] };
+  const scale = collapseSliderScale(tree);
+  assert.equal(collapseSliderPosition(scale, 8), 501);
+  assert.ok(collapseHeightAtPosition(scale, 500) < 8);
 });

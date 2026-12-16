@@ -430,8 +430,9 @@ The package exports `collapseSliderScale(tree)`, `collapseHeightAtPosition(scale
 position)`, `collapseSliderPosition(scale, height)`, and
 `COLLAPSE_SLIDER_STEPS` for host controls. Position 0 expands all rows;
 positions 1 through 1000 map continuously and logarithmically from half the
-smallest positive internal-node height to slightly above the root height. They do
-not snap to nodes. A zero-height tree uses a positive cut that can collapse it;
+smallest positive internal-node height to slightly above the root height. The
+median positive merge height sits halfway along the slider, reducing the effect
+of outlying heights. Values do not snap to nodes. A zero-height tree uses a positive cut that can collapse it;
 incompatible trees return a null scale. Typed heights remain exact.
 
 `chart.previewCollapseTree(height, { showLine: true, debounce: 120 })` moves the
