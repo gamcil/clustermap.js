@@ -429,8 +429,8 @@ colouring cut line and can be toggled in tree settings.
 The package exports `collapseSliderScale(tree)`, `collapseHeightAtPosition(scale,
 position)`, `collapseSliderPosition(scale, height)`, and
 `COLLAPSE_SLIDER_STEPS` for host controls. Position 0 expands all rows;
-`collapseSliderScale(tree, mode)` accepts `"logarithmic"` (the default),
-`"linear"`, or `"merges"`. The tree appearance editor lets users compare them
+`collapseSliderScale(tree, mode)` accepts `"linear"` (the default),
+`"logarithmic"`, or `"merges"`. The tree appearance editor lets users compare them
 without changing the cut. The merge-distribution scale places merge heights
 according to their cumulative number of branch joins and interpolates continuously
 between heights. Tied heights remain one event; it reflects the source tree, so

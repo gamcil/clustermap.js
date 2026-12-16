@@ -50,15 +50,17 @@ test("tree editor switches slider scales without changing the cut", async (t) =>
     const panel = document.createElement("clinker-appearance-panel"); document.body.append(panel); panel.chart = chart;
     const root = panel.shadowRoot.querySelector("clinker-tree-appearance").shadowRoot;
     const select = root.querySelector("[data-collapse-scale]"), slider = root.querySelector("[data-collapse-slider]");
+    const defaultMode = select.value;
     const before = JSON.stringify(chart.exportProject());
     const positions = [];
     for (const mode of ["linear", "merges", "logarithmic"]) {
       select.value = mode; select.dispatchEvent(new Event("change", { bubbles: true })); positions.push(Number(slider.value));
     }
     const unchanged = before === JSON.stringify(chart.exportProject()) && !chart.canUndo();
-    panel.remove(); chart.destroy(); return { positions, unchanged };
+    panel.remove(); chart.destroy(); return { positions, unchanged, defaultMode };
   });
   assert.equal(result.unchanged, true);
+  assert.equal(result.defaultMode, "linear");
   assert.equal(new Set(result.positions).size, 3);
 });
 

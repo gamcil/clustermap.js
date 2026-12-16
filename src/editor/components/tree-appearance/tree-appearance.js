@@ -21,7 +21,7 @@ class TreeAppearance extends HTMLElementBase {
   #previewing = false;
   #cancelled = false;
   #collapseHeight = 0;
-  #collapseScaleMode = "logarithmic";
+  #collapseScaleMode = "linear";
   #collapseOriginalHeight = 0;
   #collapsePreview = false;
   #collapseLinePreviewApplied = false;

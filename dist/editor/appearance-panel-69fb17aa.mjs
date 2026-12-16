@@ -193,7 +193,7 @@ function resolveTreePresentation(tree, config = {}) {
 const COLLAPSE_SLIDER_STEPS = 1000;
 
 /** A continuous scale with a separate expanded position at zero. */
-function collapseSliderScale(tree, mode = "logarithmic") {
+function collapseSliderScale(tree, mode = "linear") {
   if (!["linear", "logarithmic", "merges"].includes(mode)) throw new TypeError("Unknown collapse slider scale.");
   if (!tree || tree.distance?.kind !== "mergeHeight") return null;
   const metrics = treeMetrics(tree);
@@ -202,6 +202,9 @@ function collapseSliderScale(tree, mode = "logarithmic") {
   if (!Number.isFinite(rootHeight)) return null;
   // A zero-height hierarchy still has one meaningful nonzero cut.
   if (rootHeight === 0) return { min: Number.MIN_VALUE, max: Number.MIN_VALUE, mode };
+  const max = rootHeight * 1.001;
+  if (!Number.isFinite(max) || max <= rootHeight) return null;
+  if (mode === "linear") return { mode, min: 0, max };
   // Ignore subtraction noise at zero when finding the first positive merge.
   // Start just below that height so useful changes span the slider even when
   // the tree's lowest merge is far from zero.
@@ -216,9 +219,6 @@ function collapseSliderScale(tree, mode = "logarithmic") {
   const firstMerge = heights[0] ?? rootHeight;
   const middleMerge = heights[Math.floor((heights.length - 1) / 2)] ?? rootHeight;
   const min = Math.max(Number.MIN_VALUE, firstMerge / 2);
-  const max = rootHeight * 1.001;
-  if (!Number.isFinite(max) || max <= rootHeight) return null;
-  if (mode === "linear") return { mode, min: 0, max };
   if (mode === "merges") {
     const counts = new Map();
     for (const node of tree.nodes) {
@@ -283,7 +283,7 @@ function canRerootTree(tree) {
 }
 
 const [markup$1, css$1] = await Promise.all([
-  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label><span>Slider scale</span><select data-collapse-scale aria-label=\"Collapse slider scale\"><option value=\"logarithmic\">Logarithmic</option><option value=\"linear\">Linear</option><option value=\"merges\">Merge distribution</option></select></label>\n    <label class=\"collapse-target\"><span>Collapse cut height</span><input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\"></label>\n    <label><span>Exact cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Exact collapse cut height\"></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
+  "<fieldset hidden>\n  <legend>Clade colouring</legend>\n  <label><span>Colour clades</span><input type=\"checkbox\" data-enabled aria-label=\"Colour clades\"></label>\n  <div data-options hidden>\n    <label><span>Cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-height aria-label=\"Cut height\"><button type=\"button\" data-auto title=\"Use automatic cut height (70%)\">Auto</button></label>\n    <input type=\"range\" min=\"0\" aria-label=\"Preview cut height\">\n    <label><span>Palette</span><select aria-label=\"Clade palette\"><option value=\"custom\" hidden>Custom</option><option value=\"muted\">Muted</option><option value=\"accessible\">Colorblind friendly</option></select></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-line aria-label=\"Show cut line\"></label>\n  </div>\n</fieldset>\n<fieldset data-collapse hidden>\n  <legend>Collapse rows</legend>\n  <div data-collapse-options>\n    <label><span>Slider scale</span><select data-collapse-scale aria-label=\"Collapse slider scale\"><option value=\"linear\">Linear</option><option value=\"logarithmic\">Logarithmic</option><option value=\"merges\">Merge distribution</option></select></label>\n    <label class=\"collapse-target\"><span>Collapse cut height</span><input type=\"range\" min=\"0\" data-collapse-slider aria-label=\"Collapse cut height slider\"></label>\n    <label><span>Exact cut height</span><input type=\"number\" min=\"0\" step=\"any\" data-collapse-height aria-label=\"Exact collapse cut height\"></label>\n    <label><span>Show cut line</span><input type=\"checkbox\" data-collapse-line aria-label=\"Show collapse cut line\"></label>\n  </div>\n  <div class=\"collapse-actions\"><small data-collapse-count></small>\n  <button type=\"button\" data-expand>Expand all</button></div>\n</fieldset>\n<button type=\"button\" data-reset title=\"Clear manual tree styles and labels; keep automatic clade colouring.\" disabled>Reset all manual styles</button>\n<button type=\"button\" data-reset-root hidden disabled>Reset rooting</button>\n<p role=\"status\" hidden></p>\n",
   ":host { display: block; min-width: 0; color: inherit; font: inherit; }\nfieldset { min-width: 0; margin: 0 0 10px; padding: 8px; border: 1px solid var(--cm-border,var(--_cm-border, #cbd3de)); border-radius: 6px; }\nlegend { padding: 0 4px; font-weight: 600; }\nlabel { display: flex; align-items: center; gap: 6px; margin: 6px 0; }\nlabel > span { flex: 1; min-width: 0; }\ninput[type=number] { width: 100px; min-width: 0; }\ninput[type=range] { width: 100%; }\n.collapse-target { display:block; }\n.collapse-target > span { display:block; margin-bottom:4px; }\nselect { width: 132px; min-width: 0; }\nbutton[aria-pressed=true] { font-weight: 600; }\np { color: var(--cm-danger,var(--_cm-danger, #b42318)); margin: 6px 0 0; }\n:host([data-plot-popover]) fieldset { margin:0 0 8px; padding:8px 0 0; border:0; border-top:1px solid var(--cm-border,var(--_cm-border, #e5e9ef)); border-radius:0; }\n:host([data-plot-popover]) legend { padding:0 6px 0 0; }\n\n.collapse-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; }\n",
 ]);
 const template$1 = createTemplate(markup$1);
@@ -299,7 +299,7 @@ class TreeAppearance extends HTMLElementBase$1 {
   #previewing = false;
   #cancelled = false;
   #collapseHeight = 0;
-  #collapseScaleMode = "logarithmic";
+  #collapseScaleMode = "linear";
   #collapseOriginalHeight = 0;
   #collapsePreview = false;
   #collapseLinePreviewApplied = false;

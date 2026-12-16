@@ -3,7 +3,7 @@ import { treeMetrics } from "./model.mjs";
 export const COLLAPSE_SLIDER_STEPS = 1000;
 
 /** A continuous scale with a separate expanded position at zero. */
-export function collapseSliderScale(tree, mode = "logarithmic") {
+export function collapseSliderScale(tree, mode = "linear") {
   if (!["linear", "logarithmic", "merges"].includes(mode)) throw new TypeError("Unknown collapse slider scale.");
   if (!tree || tree.distance?.kind !== "mergeHeight") return null;
   const metrics = treeMetrics(tree);
@@ -12,6 +12,9 @@ export function collapseSliderScale(tree, mode = "logarithmic") {
   if (!Number.isFinite(rootHeight)) return null;
   // A zero-height hierarchy still has one meaningful nonzero cut.
   if (rootHeight === 0) return { min: Number.MIN_VALUE, max: Number.MIN_VALUE, mode };
+  const max = rootHeight * 1.001;
+  if (!Number.isFinite(max) || max <= rootHeight) return null;
+  if (mode === "linear") return { mode, min: 0, max };
   // Ignore subtraction noise at zero when finding the first positive merge.
   // Start just below that height so useful changes span the slider even when
   // the tree's lowest merge is far from zero.
@@ -26,9 +29,6 @@ export function collapseSliderScale(tree, mode = "logarithmic") {
   const firstMerge = heights[0] ?? rootHeight;
   const middleMerge = heights[Math.floor((heights.length - 1) / 2)] ?? rootHeight;
   const min = Math.max(Number.MIN_VALUE, firstMerge / 2);
-  const max = rootHeight * 1.001;
-  if (!Number.isFinite(max) || max <= rootHeight) return null;
-  if (mode === "linear") return { mode, min: 0, max };
   if (mode === "merges") {
     const counts = new Map();
     for (const node of tree.nodes) {
