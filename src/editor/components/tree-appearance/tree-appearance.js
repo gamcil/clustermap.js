@@ -21,7 +21,6 @@ class TreeAppearance extends HTMLElementBase {
   #previewing = false;
   #cancelled = false;
   #collapseHeight = 0;
-  #collapseScaleMode = "linear";
   #collapseOriginalHeight = 0;
   #collapsePreview = false;
   #collapseLinePreviewApplied = false;
@@ -38,12 +37,6 @@ class TreeAppearance extends HTMLElementBase {
     root.querySelector("select").onchange = (event) => this.#change({ palette: palettes[event.target.value] || this.#state.policy.palette });
     root.querySelector("[data-line]").onchange = (event) => this.#change({ showCutLine: event.target.checked });
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
-    root.querySelector("[data-collapse-scale]").onchange = (event) => {
-      if (this.#collapsePreview) this.#cancelCollapsePreview();
-      this.#collapseScaleMode = event.target.value;
-      if (this.#state) this.#state.collapseStops = collapseSliderScale(this.#state.tree, this.#collapseScaleMode);
-      this.#sync();
-    };
     collapseSlider.oninput = () => {
       this.#collapseCancelled = false;
       if (!this.#collapsePreview) this.#collapseOriginalHeight = this.#collapseHeight;
@@ -104,7 +97,7 @@ class TreeAppearance extends HTMLElementBase {
     catch { compatible = false; }
     if (!this.#collapsePreview) this.#collapseHeight = this.#collapseOriginalHeight = tree.presentation?.collapseCut?.height ?? 0;
     const collapseLine = this.#collapsePreview ? this.#state?.collapseLine : tree.presentation?.collapseCut?.showLine !== false;
-    this.#state = { tree, policy, height, compatible, visibleRows, collapseStops: collapseSliderScale(tree, this.#collapseScaleMode), collapseLine, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    this.#state = { policy, height, compatible, visibleRows, collapseStops: collapseSliderScale(tree), collapseLine, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
       hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
@@ -138,7 +131,6 @@ class TreeAppearance extends HTMLElementBase {
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");
     if (root.activeElement !== collapseHeight) collapseHeight.value = formatCollapseHeight(this.#collapseHeight);
     const stops = this.#state.collapseStops;
-    root.querySelector("[data-collapse-scale]").value = this.#collapseScaleMode;
     Object.assign(collapseSlider, { min: "0", max: String(COLLAPSE_SLIDER_STEPS), step: "1", value: String(collapseSliderPosition(stops, this.#collapseHeight)), disabled: !stops });
     root.querySelector("[data-collapse-line]").checked = this.#state.collapseLine;
     root.querySelector("[data-collapse-count]").textContent = `${visibleRows ?? 0} visible rows`;

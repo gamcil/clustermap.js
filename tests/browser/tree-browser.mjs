@@ -36,32 +36,26 @@ test("tree editor keyboard preview cancels and restores saved cut visibility", a
   assert.equal(await page.evaluate(() => JSON.stringify(chart.exportProject())), await page.evaluate(() => before));
 });
 
-test("tree editor switches slider scales without changing the cut", async (t) => {
+test("tree editor displays the current cut on a linear slider", async (t) => {
   const server = await startTestServer('<!doctype html><style>.host{width:1000px;height:600px}</style><div id="plot" class="host"></div><script src="/node_modules/d3/dist/d3.min.js"></script>');
   t.after(server.close);
   const browser = await chromium.launch({ headless: true }); t.after(() => browser.close());
   const page = await browser.newPage(); await page.goto(server.url);
   const result = await page.evaluate(async () => {
-    const { ClusterMap } = await import("/dist/clustermap.mjs");
+    const { ClusterMap, collapseSliderScale, collapseSliderPosition } = await import("/dist/clustermap.mjs");
     await import("/dist/editor-appearance-panel.mjs");
     const data = await (await fetch("/fixtures/tree-styling.json")).json();
     const chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
     d3.select("#plot").datum(data).call(chart); chart.collapseTree(3); chart.clearHistory();
     const panel = document.createElement("clinker-appearance-panel"); document.body.append(panel); panel.chart = chart;
     const root = panel.shadowRoot.querySelector("clinker-tree-appearance").shadowRoot;
-    const select = root.querySelector("[data-collapse-scale]"), slider = root.querySelector("[data-collapse-slider]");
-    const defaultMode = select.value;
-    const before = JSON.stringify(chart.exportProject());
-    const positions = [];
-    for (const mode of ["linear", "merges", "logarithmic"]) {
-      select.value = mode; select.dispatchEvent(new Event("change", { bubbles: true })); positions.push(Number(slider.value));
-    }
-    const unchanged = before === JSON.stringify(chart.exportProject()) && !chart.canUndo();
-    panel.remove(); chart.destroy(); return { positions, unchanged, defaultMode };
+    const slider = root.querySelector("[data-collapse-slider]");
+    const position = Number(slider.value), expected = collapseSliderPosition(collapseSliderScale(chart.tree()), 3);
+    const selector = root.querySelector("[data-collapse-scale]");
+    panel.remove(); chart.destroy(); return { position, expected, selector: Boolean(selector) };
   });
-  assert.equal(result.unchanged, true);
-  assert.equal(result.defaultMode, "linear");
-  assert.equal(new Set(result.positions).size, 3);
+  assert.equal(result.position, result.expected);
+  assert.equal(result.selector, false);
 });
 
 test("temporary cut line and row preview share cancellation and committed state", async (t) => {

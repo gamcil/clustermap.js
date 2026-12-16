@@ -428,19 +428,10 @@ colouring cut line and can be toggled in tree settings.
 
 The package exports `collapseSliderScale(tree)`, `collapseHeightAtPosition(scale,
 position)`, `collapseSliderPosition(scale, height)`, and
-`COLLAPSE_SLIDER_STEPS` for host controls. Position 0 expands all rows;
-`collapseSliderScale(tree, mode)` accepts `"linear"` (the default),
-`"logarithmic"`, or `"merges"`. The tree appearance editor lets users compare them
-without changing the cut. The merge-distribution scale places merge heights
-according to their cumulative number of branch joins and interpolates continuously
-between heights. Tied heights remain one event; it reflects the source tree, so
-excluded rows can change its relationship to the number of displayed rows.
-
-For the logarithmic scale, positions 1 through 1000 map continuously from half the
-smallest positive internal-node height to slightly above the root height. The
-median positive merge height sits halfway along the slider, reducing the effect
-of outlying heights. Values do not snap to nodes. A zero-height tree uses a positive cut that can collapse it;
-incompatible trees return a null scale. Typed heights remain exact.
+`COLLAPSE_SLIDER_STEPS` for host controls. Position 0 expands all rows.
+The slider maps height linearly from zero to slightly above the root height;
+values do not snap to nodes. A zero-height tree uses a positive cut that can
+collapse it. Incompatible trees return a null scale. Typed heights remain exact.
 
 `chart.previewCollapseTree(height, { showLine: true, debounce: 120 })` moves the
 temporary line immediately and previews collapsed rows after 120 milliseconds
