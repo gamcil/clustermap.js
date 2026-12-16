@@ -252,9 +252,9 @@ export function layoutTree({
   }
   const cutLeafYs = tree.nodes.filter((node) => !node.children).map((node) => ys.get(node.uid));
   const cutTop = Math.min(...cutLeafYs), cutBottom = Math.max(...cutLeafYs);
-  const cutMark = (threshold, colour, kind) => {
-    if (!horizontal.proportional || threshold > horizontal.maxDistance || horizontal.maxDistance <= 0) return null;
-    const x = rootX + width * (1 - threshold / horizontal.maxDistance);
+  const cutMark = (threshold, colour, kind, clamp = false) => {
+    if (!horizontal.proportional || (!clamp && threshold > horizontal.maxDistance) || horizontal.maxDistance <= 0) return null;
+    const x = rootX + width * (1 - Math.min(threshold, horizontal.maxDistance) / horizontal.maxDistance);
     const mark = { kind, height: threshold, x1: x, x2: x, y1: cutTop === cutBottom ? cutTop - 10 : cutTop, y2: cutTop === cutBottom ? cutBottom + 10 : cutBottom, colour, width: 1,
       label: { x, y: cutTop - 8, text: String(Number(threshold.toPrecision(6))), fontSize: support.fontSize, fontFamily: support.fontFamily } };
     Object.assign(mark.label, measureText(mark.label.text, { ...support, fontFamily: mark.label.fontFamily }));
@@ -265,7 +265,7 @@ export function layoutTree({
   const collapseLine = collapseCut?.height !== undefined && collapseCut.showLine !== false ? cutMark(collapseCut.height, "#2876bd", "collapse") : null;
   return positionTreeLayout({
     background: config.figureStyle?.background || "white", foreground: config.figureStyle?.foreground || "black",
-    cutLine, collapseLine, collapseLineForHeight: (height) => cutMark(height, "#2876bd", "collapse"),
+    cutLine, collapseLine, collapseLineForHeight: (height, clamp = false) => cutMark(height, "#2876bd", "collapse", clamp),
     annotations, branch, guide, support, branches, stems, nodes, guides, supports, triangles, scaleBar,
     rootX,
     ys, previousYs,

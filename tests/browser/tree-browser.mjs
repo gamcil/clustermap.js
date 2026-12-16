@@ -3,6 +3,98 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 
+test("tree editor keyboard preview cancels and restores saved cut visibility", async (t) => {
+  const server = await startTestServer('<!doctype html><style>.host{width:1000px;height:600px}</style><div id="plot" class="host"></div><script src="/node_modules/d3/dist/d3.min.js"></script>');
+  t.after(server.close);
+  const browser = await chromium.launch({ headless: true }); t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1300, height: 1000 } });
+  await page.goto(server.url);
+  await page.evaluate(async () => {
+    const { ClusterMap } = await import("/dist/clustermap.mjs");
+    await import("/dist/editor-appearance-panel.mjs");
+    const data = await (await fetch("/fixtures/tree-styling.json")).json();
+    window.chart = ClusterMap().config({ plot: { renderer: "canvas", transitionDuration: 0 } });
+    d3.select("#plot").datum(data).call(chart);
+    chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: false } } }]);
+    chart.clearHistory(); window.before = JSON.stringify(chart.exportProject());
+    const panel = document.createElement("clinker-appearance-panel"); document.body.append(panel); panel.chart = chart;
+    window.slider = panel.shadowRoot.querySelector("clinker-tree-appearance").shadowRoot.querySelector("[data-collapse-slider]");
+    slider.focus();
+  });
+  await page.keyboard.down("ArrowRight");
+  assert.equal(await page.evaluate(() => chart.data().tree.presentation.collapseCut.showLine), true);
+  await page.waitForTimeout(160);
+  await page.keyboard.press("Escape");
+  await page.keyboard.up("ArrowRight");
+  assert.equal(await page.evaluate(() => JSON.stringify(chart.exportProject())), await page.evaluate(() => before));
+  assert.equal(await page.evaluate(() => chart.tree().presentation.collapseCut.showLine), false);
+  assert.equal(await page.evaluate(() => chart.canUndo()), false);
+  await page.keyboard.down("ArrowRight");
+  await page.evaluate(() => document.querySelector("clinker-appearance-panel").remove());
+  await page.keyboard.up("ArrowRight");
+  await page.waitForTimeout(160);
+  assert.equal(await page.evaluate(() => JSON.stringify(chart.exportProject())), await page.evaluate(() => before));
+});
+
+test("temporary cut line and row preview share cancellation and committed state", async (t) => {
+  const server = await startTestServer('<!doctype html><style>.host{width:1200px;height:800px}</style><div id="plot" class="host"></div><script src="/node_modules/d3/dist/d3.min.js"></script>');
+  t.after(server.close);
+  const browser = await chromium.launch({ headless: true }); t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
+  await page.goto(server.url);
+  for (const renderer of ["canvas", "webgpu", "svg"]) {
+    const result = await page.evaluate(async (renderer) => {
+      if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+      const { ClusterMap, collapseSliderScale, collapseHeightAtPosition } = await import("/dist/clustermap.mjs");
+      const data = await (await fetch("/fixtures/tree-styling.json")).json();
+      const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
+      d3.select("#plot").datum(data).call(chart);
+      const tree = chart.tree(), scale = collapseSliderScale(tree), h = collapseHeightAtPosition(scale, 700);
+      chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: false } } }]);
+      chart.clearHistory();
+      const before = JSON.stringify(chart.exportProject()), rows = chart.visibleData().clusters.length;
+      chart.previewCollapseTree(h, { lineOnly: true, showLine: true });
+      const line = renderer === "svg" ? !!document.querySelector('[data-cut-kind="collapse"]') : (() => {
+        const canvas = document.querySelector("canvas.clusterMapCollapseLine"), pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        return pixels.some((value, index) => index % 4 === 3 && value);
+      })();
+      const unchanged = JSON.stringify(chart.exportProject()) === before && !chart.canUndo();
+      chart.previewCollapseTree(h, { showLine: true });
+      chart.previewCollapseTree(h * 1.1, { lineOnly: true, showLine: true });
+      const during = JSON.stringify(chart.exportProject()) === before && !chart.canUndo();
+      chart.previewCollapseTree(null);
+      const cancelled = JSON.stringify(chart.exportProject()) === before && chart.visibleData().clusters.length === rows;
+      chart.previewCollapseTree(h, { lineOnly: true, showLine: true });
+      chart.collapseTree(h);
+      const committed = chart.tree().presentation.collapseCut;
+      chart.previewCollapseTree(h * 0.5, { showLine: true, debounce: 25 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      chart.previewCollapseTree(null);
+      const afterDebounce = chart.tree().presentation.collapseCut;
+      chart.previewCollapseTree(h * 0.5, { showLine: true, debounce: 25 });
+      chart.previewCollapseTree(null);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const cancelledTimer = chart.tree().presentation.collapseCut;
+      chart.patch([{ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { showLine: true } } }]);
+      chart.previewCollapseTree(h * 0.5, { showLine: true, debounce: 25 });
+      chart.previewCollapseTree(null);
+      const enabled = chart.tree().presentation.collapseCut;
+      chart.destroy();
+      return { line, unchanged, during, cancelled, committed, afterDebounce, cancelledTimer, enabled, h };
+    }, renderer);
+    assert.equal(result.line, true, `${renderer}: temporary line visible`);
+    assert.equal(result.unchanged, true, `${renderer}: line preview leaves committed project intact`);
+    assert.equal(result.during, true, `${renderer}: combined preview leaves committed project intact`);
+    assert.equal(result.cancelled, true, `${renderer}: cancellation restores rows and presentation`);
+    assert.equal(result.committed.showLine, false);
+    assert.equal(result.committed.height, result.h);
+    assert.deepEqual(result.afterDebounce, result.committed);
+    assert.deepEqual(result.cancelledTimer, result.committed);
+    assert.equal(result.enabled.showLine, true);
+    assert.equal(result.enabled.height, result.h);
+  }
+});
+
 test("tree replacement rebuilds filtered and collapsed rows on raster renderers", async (t) => {
   const server = await startTestServer('<!doctype html><style>.host{width:1200px;height:800px}</style><div id="plot" class="host"></div><script src="/node_modules/d3/dist/d3.min.js"></script>');
   t.after(server.close);

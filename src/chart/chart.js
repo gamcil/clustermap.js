@@ -7,7 +7,7 @@ import { linkQuery } from "../data/linkQuery.mjs";
 import { projectBlob, projectObject } from "./projectBlob.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
-import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
+import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight, invalidateTreePresentation } from "../tree/model.mjs";
 import { createFigureSurface } from "../renderers/figure.mjs";
 import { previewSvgCollapseLine } from "../tree/svg.mjs";
 import { measureTreeLayout } from "../scene/measure.mjs";
@@ -157,7 +157,7 @@ export default function clusterMap() {
   let cancelClusterCommit = null;
   let sceneCommit = null;
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
-  let collapseLineHeight, collapseLineLayout = null, collapseLineCanvas = null;
+  let collapseLineLayout = null, collapseLineCanvas = null;
   function paintCollapseLine(refresh = false) {
     if (!container || !rasterCanvas || !isRasterRenderer(runtime.config.plot.renderer)) {
       collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; return;
@@ -176,8 +176,9 @@ export default function clusterMap() {
     const context = canvas.getContext("2d");
     context.setTransform(ratio, 0, 0, ratio, 0, 0); context.clearRect(0, 0, surface.width, surface.height);
     if (refresh) collapseLineLayout = measureTreeLayout(context, plotData?.tree, runtime.getScene(), runtime.renderConfig);
-    if (!collapseLineLayout || plotData?.tree?.presentation?.collapseCut?.showLine === false) return;
-    const mark = collapseLineHeight === undefined ? collapseLineLayout.collapseLine : collapseLineLayout.collapseLineForHeight(collapseLineHeight);
+    if (!collapseLineLayout) return;
+    const cut = treePresentationPreview ? model.data?.tree?.presentation?.collapseCut : plotData?.tree?.presentation?.collapseCut;
+    const mark = cut?.height !== undefined && cut.showLine !== false ? collapseLineLayout.collapseLineForHeight(cut.height, Boolean(treePresentationPreview)) : null;
     if (!mark) return;
     const camera = getCamera(chartState);
     context.translate(camera.x, camera.y); context.scale(camera.k, camera.k);
@@ -698,7 +699,9 @@ export default function clusterMap() {
   }
 
   let treePresentationPreview = null;
+  let collapsePreviewTimer = null;
   function cancelTreePresentationPreview() {
+    clearTimeout(collapsePreviewTimer); collapsePreviewTimer = null;
     if (!treePresentationPreview) return false;
     const previousRows = collapsedRowsKey();
     if (model.data?.tree === treePresentationPreview.tree) applyTreeOperation(model.data.tree, treePresentationPreview.undo);
@@ -1860,12 +1863,33 @@ export default function clusterMap() {
   };
   my.rotateTreeNode = (uid) => { cancelTreePresentationPreview(); rendererInteractions.rotateTreeNode(uid); return my; };
   /** Transient tree styles; patch commits once, null cancels the preview. */
-  my.previewTreePresentation = (operations) => {
+  my.previewTreePresentation = (operations, { lineOnly = false } = {}) => {
     const tree = model.data?.tree;
     if (!operations && !treePresentationPreview) return my;
     if (!tree) throw new Error("Tree presentation preview requires a loaded tree.");
     if (operations && (!Array.isArray(operations) || operations.some((op) => !isTreePresentationOperation(op)))) {
       throw new TypeError("Only tree presentation operations can be previewed.");
+    }
+    if (lineOnly) {
+      const op = operations?.[0], cut = op?.changes?.collapseCut;
+      if (operations?.length !== 1 || op.type !== "tree.presentation.update" || op.scope !== "tree" ||
+          Object.keys(op.changes || {}).length !== 1 || !cut ||
+          Object.keys(cut).some((key) => !["height", "showLine"].includes(key)) ||
+          (cut.height !== undefined && (!Number.isFinite(cut.height) || cut.height < 0)) ||
+          (cut.showLine !== undefined && typeof cut.showLine !== "boolean")) {
+        throw new TypeError("Line-only preview requires a valid collapse cut update.");
+      }
+      if (!treePresentationPreview) treePresentationPreview = { tree, undo: inverseTreeOperation(tree) };
+      tree.presentation = { ...tree.presentation, collapseCut: { ...tree.presentation?.collapseCut, ...cut } };
+      invalidateTreePresentation(tree);
+      plotDataDirty = true;
+      if (isRasterRenderer(runtime.config.plot.renderer)) paintCollapseLine();
+      else {
+        const svg = container?.select("svg.clusterMap");
+        if (svg && svg.style("display") !== "none") previewSvgCollapseLine(svg.select("g.clusterMapG"),
+          tree.presentation?.collapseCut?.showLine === false ? null : tree.presentation?.collapseCut?.height ?? null);
+      }
+      return my;
     }
     finishLocusFlip();
     cancelTreePresentationPreview();
@@ -1880,6 +1904,7 @@ export default function clusterMap() {
       treePresentationPreview = { tree, undo };
       plotDataDirty = true;
     }
+    if (sceneRows !== collapsedRowsKey()) sceneCommit = null;
     redraw({ animate: false });
     return my;
   };
@@ -2000,7 +2025,6 @@ export default function clusterMap() {
   }
   /** Replace row collapses with the maximal clades below a merge-height cut. */
   my.collapseTree = function (height = null) {
-    collapseLineHeight = undefined;
     const cancelled = cancelTreePresentationPreview();
     const operations = collapseTreeOperations(height);
     if (operations.length) my.patch(operations);
@@ -2008,27 +2032,35 @@ export default function clusterMap() {
     return my;
   };
   /** Preview a cut without adding history; null cancels it. */
-  my.previewCollapseTree = function (height) {
-    collapseLineHeight = undefined;
+  my.previewCollapseTree = function (height, { lineOnly = false, showLine = false, debounce = 0 } = {}) {
+    if (!Number.isFinite(debounce) || debounce < 0) throw new TypeError("Collapse preview debounce must be a non-negative number.");
+    clearTimeout(collapsePreviewTimer); collapsePreviewTimer = null;
+    if (height !== null && debounce > 0) {
+      my.previewCollapseTree(height, { lineOnly: true, showLine });
+      collapsePreviewTimer = setTimeout(() => {
+        collapsePreviewTimer = null;
+        my.previewCollapseTree(height, { showLine });
+      }, debounce);
+      return my;
+    }
+    if (height !== null && lineOnly) {
+      my.previewTreePresentation([{ type: "tree.presentation.update", scope: "tree",
+        changes: { collapseCut: { height, ...(showLine ? { showLine: true } : {}) } } }], { lineOnly: true });
+      return my;
+    }
     cancelTreePresentationPreview();
     if (height === null) redraw({ animate: false });
-    else my.previewTreePresentation(collapseTreeOperations(height));
+    else {
+      const operations = collapseTreeOperations(height);
+      if (showLine) operations.push({ type: "tree.presentation.update", scope: "tree", changes: { collapseCut: { height, showLine: true } } });
+      my.previewTreePresentation(operations);
+    }
     emitChange({ type: "tree.preview" });
     return my;
   };
-  /** Update the SVG cut line without previewing row collapses or redrawing plot data. */
+  /** Compatibility alias for a temporary line-only collapse preview. */
   my.previewCollapseTreeLine = function (height = null) {
-    if (isRasterRenderer(runtime.config.plot.renderer)) {
-      collapseLineHeight = height === null ? undefined : height;
-      paintCollapseLine();
-      return my;
-    }
-    const tree = model.data?.tree, svg = container?.select("svg.clusterMap");
-    if (!tree || !svg || svg.style("display") === "none") return my;
-    const committedHeight = tree.presentation?.collapseCut?.height ?? null;
-    const target = tree.presentation?.collapseCut?.showLine === false ? null : height === null ? committedHeight : height;
-    previewSvgCollapseLine(svg.select("g.clusterMapG"), target);
-    return my;
+    return my.previewCollapseTree(height, { lineOnly: true, showLine: true });
   };
   /** Frame supplied record IDs without changing their selection. */
   my.focus = function (ids) {
@@ -2095,7 +2127,7 @@ export default function clusterMap() {
     organizationControls?.dispose(); organizationControls = null;
     cancelSceneWork();
     rasterMotion.dispose();
-    collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; collapseLineHeight = undefined;
+    collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null;
     rasterMinimap.clear();
     rendererLifecycle.destroy();
     container

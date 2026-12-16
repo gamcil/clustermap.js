@@ -426,6 +426,23 @@ support undo/redo. The tree settings slider previews changes as it moves and
 commits one edit on release. Its collapse cut line is independent of the
 colouring cut line and can be toggled in tree settings.
 
+The package exports `collapseSliderScale(tree)`, `collapseHeightAtPosition(scale,
+position)`, `collapseSliderPosition(scale, height)`, and
+`COLLAPSE_SLIDER_STEPS` for host controls. Position 0 expands all rows;
+positions 1 through 1000 map continuously and logarithmically to heights from
+one millionth of the root height to slightly above the root height. They do
+not snap to nodes. A zero-height tree uses a positive cut that can collapse it;
+incompatible trees return a null scale. Typed heights remain exact.
+
+`chart.previewCollapseTree(height, { showLine: true, debounce: 120 })` moves the
+temporary line immediately and previews collapsed rows after 120 milliseconds
+without an undo entry. The temporary line is visible even when the saved line
+setting is disabled. `chart.previewCollapseTree(null)` cancels the preview and
+pending work; `chart.collapseTree(height)` commits the cut and restores the
+saved line setting. Callers should cancel on Escape, pointer cancellation, blur,
+or when closing their control. `chart.previewCollapseTreeLine(height)` remains
+available as a compatibility alias for a line-only preview.
+
 Updates deep-merge sparse fields. Patch-only null removes a field; empty records
 are pruned. Resetting a subtree removes only its own override, preserving child
 overrides. Resetting all manual styles preserves the colouring policy. A batch

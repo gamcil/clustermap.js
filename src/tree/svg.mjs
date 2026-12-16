@@ -30,7 +30,7 @@ export function previewSvgCollapseLine(plot, height) {
   const tree = plot.select("g.phylogenetic-tree"), node = tree.node();
   const createMark = node?.__collapseCutMark;
   if (!createMark) return false;
-  const mark = height === null ? null : createMark(height);
+  const mark = height === null ? null : createMark(height, true);
   const cut = tree.selectAll('g.tree-cut[data-cut-kind="collapse"]')
     .data(mark ? [mark] : [], (entry) => entry.kind)
     .join((enter) => enter.append("g").attr("class", "tree-cut").attr("pointer-events", "none"))
