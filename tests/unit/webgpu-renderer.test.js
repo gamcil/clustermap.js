@@ -814,3 +814,31 @@ test("WebGPU row translations reuse gene geometry and preserve interpolated link
   renderer.render({ ...options, nextScene: after });
   assert.ok(draws.some((draw) => draw.entryPoint === "vertexMain"));
 });
+
+test("WebGPU uploads interpolated link anchors when a locus flip rebuilds gene geometry", async (t) => {
+  const { renderer, getBindings, buffers } = await gpuHarness(t);
+  const input = JSON.parse(await readFile(new URL("../../fixtures/domains-example.json", import.meta.url), "utf8"));
+  const data = normalizeChartData(input), runtime = createChartRuntime(), state = createChartState(data);
+  runtime.configure({ link: { anchor: "edge", padding: 3 } });
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state);
+  const before = runtime.updateScene(data), locus = data.clusters[0].loci[0];
+  flipLocus(state, locus);
+  const after = runtime.updateScene(data, { sourceScene: before, changes: { loci: [locus.uid] } });
+  const options = { scales: runtime.scales, config: runtime.renderConfig,
+    camera: { x: 0, y: 0, k: 1 }, width: 1000, height: 1000, pixelRatio: 1 };
+  renderer.render({ ...options, nextScene: before });
+  for (const progress of [0.1, 0.5, 0.9]) {
+    const frame = interpolateScene(before, after, progress);
+    renderer.render({ ...options, nextScene: frame });
+    const records = new Float32Array(getBindings().find((entry) => entry.binding === 2).resource.buffer.data.buffer);
+    const indices = new Uint32Array(getBindings().find((entry) => entry.binding === 3).resource.buffer.data.buffer);
+    for (const [i, uid] of frame.animationLinkIds.entries()) {
+      const offset = indices[i] * 16, anchors = frame.links.get(uid).anchors.map(Math.fround);
+      assert.deepEqual([...records.slice(offset, offset + 3)], anchors.slice(0, 3));
+      assert.deepEqual([...records.slice(offset + 4, offset + 7)], anchors.slice(3));
+      assert.equal(records[offset + 3], 0); assert.equal(records[offset + 7], 0);
+    }
+    const uniform = new Float32Array(buffers.find((buffer) => buffer.usage & GPUBufferUsage.UNIFORM).data.buffer);
+    assert.equal(uniform[11], 0, "interpolated anchors already include the edge inset");
+  }
+});

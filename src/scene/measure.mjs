@@ -135,12 +135,12 @@ export function measureDecorationBounds(context, scene, targets = {}, config = {
   if (legend?.visible && (targets.legend || targets.legendItems?.length || targets.legendSymbols?.length)) {
     const items = targets.legend ? legend.items : legend.items.filter((item) => (targets.legendItems || []).includes(item.uid));
     if (items.length) {
-      const box = legendContentBounds({ ...legend, items }, measureText);
+      const box = legendContentBounds({ ...legend, items, headings: targets.legend ? legend.headings : [] }, measureText);
       include({ minX: legend.position.x + box.minX, maxX: legend.position.x + box.maxX,
         minY: legend.position.y + box.minY, maxY: legend.position.y + box.maxY });
     }
     for (const item of targets.legendSymbols?.length ? legend.items : []) if (targets.legendSymbols.includes(item.uid)) {
-      const box = legend.symbol.bounds;
+      const box = (item.symbol || legend.symbol).bounds;
       include({ minX: legend.position.x + item.x + box.minX, maxX: legend.position.x + item.x + box.maxX,
         minY: legend.position.y + item.y + box.minY, maxY: legend.position.y + item.y + box.maxY });
     }
@@ -267,6 +267,7 @@ export function measureFigureBounds(context, scene, config, tree = null, { previ
       const geometry = locusGeometryForPreview(preview, locus);
       const content = locusContentBounds(locus, {
         shape: config.gene.shape, trimIndicatorStyle: config.locus.trimIndicators,
+        scaleGenes: config.plot.scaleGenes, featureSize: config.feature.size, domainSettings: config.gene.domains,
       }, geometry);
       includeBounds(structural, content);
     }

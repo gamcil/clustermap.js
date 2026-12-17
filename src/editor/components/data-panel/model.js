@@ -5,6 +5,23 @@ const LINK_PAGE_SIZE = 250;
 const LINK_PAGE_THRESHOLD = 1000;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const labelFor = (record, fallback = "") => record?.label || record?.name || fallback;
+
+/** Project sequence features into expandable locus rows for the data table. */
+export function featureTreeRows(loci, { collapsed = new Set(), filter = "" } = {}) {
+  const needle = filter.trim().toLowerCase(), rows = [], branches = [];
+  const contains = (...values) => values.some((value) => String(value ?? "").toLowerCase().includes(needle));
+  for (const { cluster, locus } of loci) {
+    const features = locus.features || [];
+    const parentMatches = needle && contains(cluster.name, cluster.uid, locus.name, locus.uid);
+    const matching = !needle || parentMatches ? features : features.filter((feature) => contains(feature.name, feature.role, feature.uid));
+    if (!matching.length) continue;
+    const open = Boolean(needle) || !collapsed.has(locus.uid);
+    const branch = { type: "feature-locus", cluster, locus, count: matching.length, open };
+    branches.push(branch); rows.push(branch);
+    if (open) rows.push(...matching.map((feature) => ({ type: "feature", cluster, locus, feature })));
+  }
+  return { rows, branches };
+}
 const endpointLabel = (endpoint, genes, loci) => endpoint.kind === "span"
   ? `${labelFor(loci.get(endpoint.locusId), endpoint.locusId)}:${endpoint.start + 1}-${endpoint.end}`
   : labelFor(genes.get(endpointGeneId(endpoint)), endpointGeneId(endpoint));

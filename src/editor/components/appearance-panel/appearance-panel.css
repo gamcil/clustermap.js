@@ -9,6 +9,10 @@ fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--cm-bor
 legend { padding: 0 4px; font-weight: 600; }
 label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 label > span { min-width: 0; flex: 1; }
+label > .number-with-unit { display:flex; align-items:center; gap:5px; flex:0 0 auto; }
+.number-with-unit input:not([type=checkbox]):not([type=color]), :host([data-plot-popover]) .number-with-unit input:not([type=checkbox]):not([type=color]) { width:72px; max-width:none; }
+[data-packed-hint] { display:block; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; line-height:1.35; }
+[data-packed-hint][hidden] { display:none; }
 label:has(.setting-help) { position:relative; }
 .setting-help { display:none; position:absolute; z-index:5; right:0; bottom:calc(100% + 4px); width:max-content; max-width:min(260px, 100%); box-sizing:border-box; padding:6px 8px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); box-shadow:0 2px 8px #0003; font-size:11px; line-height:1.35; pointer-events:none; }
 label:hover .setting-help, label:focus-within .setting-help { display: block; }
@@ -20,18 +24,61 @@ details { margin-top: 8px; border-top: 1px solid var(--cm-border,var(--_cm-borde
 :host([data-plot-popover]) .settings { display:block; overflow:visible; padding:0; }
 :host([data-plot-popover]) fieldset { border:0; border-radius:0; padding:0; }
 :host([data-plot-popover]:not([data-multi-section])) fieldset > legend { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-:host([data-plot-popover]) label { margin:5px 0; }
+:host([data-plot-popover]) label { min-height:28px; margin:4px 0; }
 :host([data-plot-popover]) select { width:132px; max-width:55%; }
 :host([data-plot-popover]) input:not([type=checkbox]):not([type=color]) { width:88px; max-width:55%; }
+:host([data-plot-popover]) clinker-view-switcher[data-config-path="cluster.labelAlignment"] { width:110px; flex-basis:110px; }
+:host([data-plot-popover]) label:has(clinker-view-switcher[data-config-path="cluster.labelAlignment"]) > span { white-space:nowrap; }
 :host([data-plot-popover]) clinker-tree-appearance { margin-top:8px; }
 
+.gene-settings-group { margin-top:9px; padding-top:0; border-top:0; }
+.gene-settings-group:first-of-type { margin-top:0; padding-top:0; border-top:0; }
+.gene-settings-group[hidden] { display:none; }
+.gene-settings-group > strong { display:flex; align-items:center; gap:6px; margin-bottom:3px; font-weight:600; }
+.gene-settings-group > strong::after { content:""; flex:1; min-width:0; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }
+:host(:not([data-plot-popover])) [data-appearance-section="plot"] [data-settings-group] > strong { display:none; }
+:host([data-plot-popover]:not([data-multi-section])) [data-appearance-section="clusters-loci"] .gene-settings-group { margin-top:0; padding-top:0; border-top:0; }
+.gene-shape-diagram { display:grid; grid-template-columns:repeat(3,minmax(0,80px)); justify-content:center; align-items:center; gap:0 6px; margin:0; }
+.gene-shape-diagram label { display:flex; flex-direction:column; align-items:center; gap:2px; margin:0; font-size:11px; white-space:nowrap; }
+.gene-shape-diagram label > span { flex:none; }
+.gene-shape-diagram input:not([type=checkbox]):not([type=color]), :host([data-plot-popover]) .gene-shape-diagram input:not([type=checkbox]):not([type=color]) { width:70px; max-width:100%; }
+.gene-shape-stroke { display:grid; grid-template-columns:repeat(2,minmax(0,80px)); justify-content:center; gap:6px; margin-top:5px; }
+.gene-shape-stroke label { display:flex; flex-direction:column; align-items:center; gap:2px; margin:0; font-size:11px; white-space:nowrap; }
+:host([data-plot-popover]) :is(.gene-shape-diagram,.gene-shape-stroke) label { min-height:0; margin:0; }
+.gene-shape-stroke label > span { flex:none; }
+.gene-shape-stroke input:not([type=checkbox]):not([type=color]), :host([data-plot-popover]) .gene-shape-stroke input:not([type=checkbox]):not([type=color]) { width:70px; max-width:100%; }
+.gene-shape-stroke input[type=color] { width:70px; max-width:100%; height:var(--cm-control-height,var(--_cm-control-height,28px)); }
+.gene-shape-stroke:not(:has(> label:not([hidden]))) { display:none; }
+.gene-shape-preview { display:block; width:100%; height:50px; grid-column:1 / -1; grid-row:1; overflow:visible; }
+.gene-shape-preview polygon { fill:var(--cm-muted,var(--_cm-muted,#98a6b8)); stroke-linejoin:round; }
+.gene-shape-preview path { fill:none; stroke:var(--cm-muted,var(--_cm-muted,#687586)); stroke-width:1.25; vector-effect:non-scaling-stroke; }
+.gene-shape-diagram:has(.gene-shape-body:is(:hover,:focus-within)) [data-guide="body"],
+.gene-shape-diagram:has(.gene-shape-tip-height:is(:hover,:focus-within)) [data-guide="tip-height"],
+.gene-shape-diagram:has(.gene-shape-tip-length:is(:hover,:focus-within)) [data-guide="tip-length"] { stroke:var(--cm-accent,var(--_cm-accent,#1677ff)); stroke-width:2; }
+[data-no-features] { color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }
+.gene-settings-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.gene-settings-pair:has(> label:not([hidden])) { display:grid; }
+.gene-settings-pair:not(:has(> label:not([hidden]))) { display:none; }
+.gene-settings-pair label { min-width:0; }
+.gene-settings-pair input:not([type=checkbox]):not([type=color]), :host([data-plot-popover]) .gene-settings-pair input:not([type=checkbox]):not([type=color]) { width:72px; max-width:52%; }
+:host([data-plot-popover]:not([data-multi-section])) [data-appearance-section="clusters-loci"] .gene-settings-pair input:not([type=checkbox]):not([type=color]) { width:55px; max-width:45%; }
+:host([data-plot-popover]:not([data-multi-section])) [data-appearance-section="clusters-loci"] .gene-settings-pair label > span { white-space:nowrap; }
+
 :host([data-plot-popover][data-multi-section]) fieldset { margin:0 0 10px; padding:6px 0 0; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }
+:host([data-plot-popover][data-multi-section]) fieldset:is([data-appearance-section="plot"],[data-appearance-section="genes"],[data-appearance-section="clusters-loci"],[data-appearance-section="links"],[data-appearance-section="plot-navigation"]) { padding-top:0; border-top:0; }
 :host([data-plot-popover][data-multi-section]) fieldset > legend { padding:0 6px 0 0; }
+:host([data-plot-popover][data-multi-section]) fieldset:is([data-appearance-section="plot"],[data-appearance-section="genes"],[data-appearance-section="clusters-loci"],[data-appearance-section="links"],[data-appearance-section="plot-navigation"]) > legend { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+:host([data-plot-popover][data-multi-section]) fieldset[data-appearance-section="plot"] { margin-bottom:0; }
+:host([data-plot-popover][data-multi-section]) fieldset[data-appearance-section="plot-navigation"] { margin-top:0; padding-top:0; border-top:0; }
+:host([data-plot-popover][data-multi-section]) fieldset[data-appearance-section="plot-navigation"] > .gene-settings-group:first-of-type { margin-top:9px; }
 
 :host([data-plot-popover]) .cm-popover-advanced-group { margin:8px 0; }
 :host([data-plot-popover]) .cm-popover-advanced-group > strong { display:block; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }
 
-.cm-popover-categories { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 12px; }
+.cm-popover-categories { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 8px; }
 .cm-popover-categories button { padding:5px 8px; border:1px solid transparent; border-radius:5px; background:transparent; color:inherit; cursor:pointer; }
 .cm-popover-categories button[aria-pressed="true"] { background:var(--cm-hover,var(--_cm-hover,#e7f0ff)); border-color:var(--cm-border,var(--_cm-border,#cbd3de)); font-weight:600; }
 .cm-popover-categories button:focus-visible { outline:2px solid var(--cm-focus-ring,#85b7ff); outline-offset:2px; }
+
+[data-legend-tabs] { display:block; margin:8px 0; }
+[data-legend-tabs][hidden] { display:none; }

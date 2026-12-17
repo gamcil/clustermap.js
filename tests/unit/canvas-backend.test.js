@@ -44,6 +44,7 @@ test("Canvas flip warming and playback share one layer cache", () => {
   assert.equal(renders.length, 4, "ordinary paint plus three layer passes");
   assert.deepEqual([...renders[1].omit.links], ["link"]);
   assert.deepEqual([...renders[1].omit.genes], ["gene", "neighbour"]);
+  assert.ok(renders[3].layers.includes("domains"), "the cached locus contains its domain overlays");
   backend.prepareFlip("locus");
   assert.equal(renders.length, 4, "a warmed flip does not repeat preparation");
   const preview = { type: "locus-flip", locusUid: "locus", progress: 0.4, axes: new Map([["locus", 25]]) };
@@ -52,6 +53,8 @@ test("Canvas flip warming and playback share one layer cache", () => {
   assert.equal(renders[4].config.link.asLine, false);
   assert.equal(request.config.link.asLine, true, "frame rendering leaves configuration intact");
   assert.deepEqual([...renders[5].include.genes], ["neighbour"]);
+  assert.ok(renders[5].layers.includes("domains"), "stationary endpoint domains are restored");
+  assert.ok(renders[6].layers.includes("features"), "moving feature glyphs are rendered with the flip preview");
   assert.equal(canvases.length, 3);
   backend.clearFlip();
   assert.equal(backend.paint({ ...request, preview }), "painted", "cleared caches use ordinary scene rendering");

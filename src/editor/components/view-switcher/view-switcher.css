@@ -16,3 +16,6 @@ button {
 }
 button[aria-pressed=true] { background: var(--cm-surface,var(--_cm-surface, #fff)); box-shadow: 0 1px 2px #1d2b3d29; font-weight: 600; }
 button:hover:not(:disabled) { background: var(--cm-hover,var(--_cm-hover, #e3ecf8)); }
+:host([compact]) { width:168px; max-width:100%; flex:0 0 168px; }
+:host([compact]) div { box-sizing:border-box; width:100%; padding:2px; border-radius:5px; }
+:host([compact]) button { flex:1 1 0; min-width:0; min-height:22px; padding:2px 4px; font-size:12px; }

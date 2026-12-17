@@ -67,6 +67,8 @@ export function createRasterInteraction({
       actions.legendColour(event, target.group);
     } else if (target.action === "legend-text") {
       actions.legendText(event, target.group);
+    } else if (target.action === "domain-legend") {
+      actions.domainLegendMenu(event, target.domain);
     } else if (target.action === "scale-bar") {
       actions.scaleBar();
     }
@@ -232,6 +234,9 @@ export function createRasterInteraction({
           } else if (target?.action === "legend-text") {
             event.preventDefault();
             actions.legendMenu(event, target.group);
+          } else if (target?.action === "domain-legend") {
+            event.preventDefault();
+            actions.domainLegendMenu(event, target.domain);
           }
         });
       const dispose = () => {

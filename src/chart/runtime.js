@@ -1,3 +1,4 @@
+import { domainColourMap } from "../genes/domains.mjs";
 import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
@@ -217,6 +218,8 @@ function sceneProjectionOptions({ clusterOrder = null, tree = null } = {}) {
     clusterOrder,
     clusterSpacing: config.cluster.spacing,
     shape: config.gene.shape,
+    domainSettings: config.gene.domains,
+    featureSize: config.feature.size,
     label: config.gene.label,
     link: {
       threshold: config.link.threshold,
@@ -239,7 +242,7 @@ function sceneProjectionOptions({ clusterOrder = null, tree = null } = {}) {
   };
 }
 
-function sceneChromeOptions(data) {
+function sceneChromeOptions(data, sourceData = data) {
   const config = renderConfig();
   const textStyle = { textColour: config.figureStyle.foreground, fontFamily: config.plot.fontFamily };
   return {
@@ -248,6 +251,8 @@ function sceneChromeOptions(data) {
       subtitleColour: config.figureStyle.muted,
       placement: config.legend.position,
       groups: data.groups,
+      showDomains: config.gene.domains.show,
+      domainColours: domainColourMap(sourceData),
       groupForGene: scales.group,
       colourForGroup: scales.colour,
     },
@@ -319,7 +324,7 @@ function updateScene(data, { sourceScene = null, changes = {}, synchronize = tru
     scaleY: scales.y,
     clusterPosition: (uid) => getClusterPosition(chartState, uid, scales.y(uid)),
     clusterOffset: scales.offset,
-    chrome: sceneChromeOptions(data),
+    chrome: sceneChromeOptions(data, sourceData),
   };
   if (!sourceScene) {
     currentScene = buildScene(data, options);
@@ -345,7 +350,8 @@ function getScene() {
   return currentScene;
 }
 
-function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
+function anchorGene(anchor, { flipMismatchedLoci = false, position = "centre" } = {}) {
+  if (!["left", "centre", "right"].includes(position)) throw new Error("Anchor position must be left, centre or right.");
   const genes = scales.group
     .domain()
     .filter((uid) => scales.group(uid) === scales.group(anchor.uid))
@@ -353,18 +359,17 @@ function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
 
   const flippedLoci = new Set();
   let synchronizedLoci = false;
+  const coordinateForGene = (gene, fraction) => {
+    const display = displayGene(gene);
+    return scales.x(display.start + (display.end - display.start) * fraction) +
+      getLocusOffset(chartState, gene.locusUid) + scales.offset(gene.clusterUid);
+  };
   const changes = anchorGeneGroup(chartState, {
     anchor,
     genes,
     locusForGene: (gene) => lookup.locusData(gene.locusUid),
-    coordinateForGene: (gene) => {
-      const display = displayGene(gene);
-      return (
-        scales.x(display.start + (display.end - display.start) / 2) +
-        getLocusOffset(chartState, gene.locusUid) +
-        scales.offset(gene.clusterUid)
-      );
-    },
+    coordinateForGene: (gene) => coordinateForGene(gene, { left: 0, centre: 0.5, right: 1 }[position]),
+    matchCoordinateForGene: (gene) => coordinateForGene(gene, 0.5),
     flipMismatchedLoci,
     onLocusFlipped: (locus) => {
       synchronizeLocusLayoutState(locus, { refresh: false });

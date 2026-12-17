@@ -9,7 +9,7 @@ const params = new URLSearchParams(location.search);
 const testMode = params.has("test");
 const fixture = params.get("fixture");
 const syntheticFixture = Object.hasOwn(SYNTHETIC_FIXTURES, fixture) ? SYNTHETIC_FIXTURES[fixture] : null;
-const biologicalFixtures = { mcaa: "../fixtures/mcaa-neighbourhoods-173.json", pks: "../fixtures/pks-regions-142.json", "tree-styling": "../fixtures/tree-styling.json", heatmap: "../fixtures/heatmap.json", "group-markers": "../fixtures/group-markers.json" };
+const biologicalFixtures = { mcaa: "../fixtures/mcaa-neighbourhoods-173.json", pks: "../fixtures/pks-regions-142.json", "tree-styling": "../fixtures/tree-styling.json", heatmap: "../fixtures/heatmap.json", "group-markers": "../fixtures/group-markers.json", sbol: "../fixtures/sbol-example.json", domains: "../fixtures/domains-example.json", "real-domains": "../fixtures/real-domains.json" };
 const biologicalFixture = biologicalFixtures[fixture];
 const projectFixtures = { "heatmap-project": "../fixtures/clinker-project-heatmap.json" };
 const projectFixture = projectFixtures[fixture];
@@ -23,6 +23,8 @@ const chart = ClusterMap().config({
   legend: { show: true, position: syntheticFixture || biologicalFixture ? "bottom" : "right", columns: biologicalFixture ? 8 : 1 },
   link: { threshold: 0.3, bestOnly: true },
 });
+if (fixture === "domains" || fixture === "real-domains") chart.config({ plot: { scaleFactor: 50 }, gene: { shape: { bodyHeight: 22, tipHeight: 7 } }, cluster: { spacing: 65 },
+  ...(fixture === "real-domains" ? { legend: { columns: 4, domains: { columns: 3 } } } : {}) });
 const source = projectFixture ? d3.json(projectFixture) : syntheticFixture ? Promise.resolve(createLargeTestingData(syntheticFixture)) : treeFixture ? d3.json("../fixtures/bua-genbank-tree.json") : biologicalFixture ? d3.json(biologicalFixture) : d3.json("../fixtures/testing.json");
 const themeSelect = document.querySelector("#theme-mode");
 const syncTheme = () => {

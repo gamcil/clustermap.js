@@ -1,9 +1,12 @@
-import { createTemplate, mountComponent, colourHex, createActionRunner, upgradeProperty } from "../../../ui/controls.mjs";
+import { createTemplate, mountComponent, colourHex, createActionRunner, upgradeProperty, classifyControl } from "../../../ui/controls.mjs";
 import { textAsset } from "../../../ui/assets.mjs";
+import { defineViewSwitcher } from "../view-switcher/view-switcher.js";
 import { defineSearchField } from "../search-field/search-field.js";
 import { defineTreeAppearance } from "../tree-appearance/tree-appearance.js";
 import { figureConfig } from "../../../ui/theme.mjs";
 import { applyEditorTheme, editorThemeStyles } from "../../shared/theme.js";
+import { getGenePolygonCoordinates } from "../../../genes/layout.mjs";
+import { configSchema } from "../../../chart/config.js";
 
 const [markup, css] = await Promise.all([
   textAsset(new URL("./appearance-panel.html", import.meta.url)),
@@ -20,6 +23,9 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
   #tree;
   #runEdit;
   #hasTree = false;
+  #hasFeatures = false;
+  #hasDomains = false;
+  #legendTab = "groups";
   #filter = "";
   #section = null;
   #scopePrefix = null;
@@ -55,6 +61,39 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     this.#sections = [...root.querySelectorAll("fieldset")].map((box) => ({ box, key: box.dataset.appearanceSection, details: box.querySelector("details"),
       fields: [...box.querySelectorAll("[data-config]")].map((control) => ({ control, row: control.closest("label"), advanced: Boolean(control.closest("details")),
         search: `${box.querySelector("legend").textContent} ${control.getAttribute("aria-label")} ${control.dataset.config}`.toLowerCase() })) }));
+    const segmentedPaths = new Set(["legend.position", "link.asLine", "link.straight", "link.anchor", "cluster.labelAlignment", "gene.domains.style", "gene.domains.geneFill", "plot.scaleGenes"]);
+    for (const select of root.querySelectorAll("select[data-config]")) {
+      if (!segmentedPaths.has(select.dataset.config)) continue;
+      const switcher = this.ownerDocument.createElement("clinker-view-switcher");
+      switcher.setAttribute("compact", ""); switcher.setAttribute("label", select.getAttribute("aria-label"));
+      switcher.dataset.configPath = select.dataset.config;
+      for (const option of select.options) switcher.append(option.cloneNode(true));
+      switcher.addEventListener("value-change", (event) => {
+        select.value = event.detail.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      select.hidden = true; select.after(switcher);
+    }
+    for (const input of root.querySelectorAll('input[type="number"][data-config]')) {
+      const schema = input.dataset.config.split(".").reduce((current, key) => current?.[key], configSchema);
+      if (!schema || typeof schema.value !== "number") continue;
+      const minimum = schema.range?.[0] ?? (schema.signed ? null : schema.positive ? Number.MIN_VALUE : 0);
+      const maximum = schema.range?.[1];
+      if (minimum !== null) input.min = String(minimum);
+      if (maximum !== undefined) input.max = String(maximum);
+      if (schema.integer) input.step = "1";
+    }
+    const legend = root.querySelector('[data-appearance-section="legend"]');
+    const position = legend.querySelector('[data-config="legend.position"]').closest("label");
+    const show = legend.querySelector('[data-config="legend.show"]').closest("label");
+    show.after(position);
+    const tabs = this.ownerDocument.createElement("clinker-view-switcher");
+    tabs.setAttribute("label", "Legend section"); tabs.setAttribute("value", "groups"); tabs.dataset.legendTabs = "";
+    for (const [value, text] of [["groups", "Groups"], ["domains", "Domains"]]) {
+      const option = this.ownerDocument.createElement("option"); option.value = value; option.textContent = text; tabs.append(option);
+    }
+    position.after(tabs);
+    tabs.addEventListener("value-change", (event) => { this.#legendTab = event.detail.value; this.#sync(); });
     const search = root.querySelector("clinker-search-field");
     search.addEventListener("input", () => { this.#filter = search.value.trim().toLowerCase(); this.#sync(); });
     root.addEventListener("click", (event) => {
@@ -68,7 +107,9 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
       const input = event.target;
       if (!input.matches("[data-config]")) return;
       if (!input.reportValidity()) return;
-      const value = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value;
+      const schema = input.dataset.config.split(".").reduce((current, key) => current?.[key], configSchema);
+      const value = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) :
+        input.tagName === "SELECT" && typeof schema?.value === "boolean" ? input.value === "true" : input.value;
       const config = input.dataset.config.split(".").reduceRight((value, key) => ({ [key]: value }), value);
       if (!this.#runEdit(() => this.#chart.config(config))) this.#syncField(input, true);
     });
@@ -135,7 +176,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (!this.hasAttribute("data-multi-section") || this.#popoverAdvanced || !this.#scopeSections) return;
     const root = this.shadowRoot, settings = root.querySelector(".settings"), empty = root.querySelector(".empty");
     const details = this.ownerDocument.createElement("details"), summary = this.ownerDocument.createElement("summary");
-    details.className = "cm-popover-advanced"; summary.textContent = "Advanced"; details.append(summary);
+    details.className = "cm-popover-advanced"; summary.textContent = "Advanced"; classifyControl(summary); details.append(summary);
     const categories = [["general", "General"], ["clusters-loci", "Clusters & loci"], ["genes", "Genes"], ["links", "Links"]];
     const navigation = this.ownerDocument.createElement("nav");
     navigation.className = "cm-popover-categories";
@@ -157,9 +198,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
       heading.textContent = section.box.querySelector("legend").textContent; group.append(heading);
       const fields = [];
       for (const field of section.fields) {
-        if (key === "plot-navigation" && ["plot.scaleFactor", "plot.scaleGenes"].includes(field.control.dataset.config)) {
-          section.box.insertBefore(field.row, section.details); field.advanced = false;
-        } else if (field.advanced || key === "plot-navigation") {
+        if (field.advanced) {
           group.append(field.row); field.advanced = true; fields.push(field);
         }
       }
@@ -179,8 +218,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.#unsubscribe || !this.isConnected || !this.#chart?.on) return;
     this.#unsubscribe = this.#chart.on("change", (change) => {
       if (change.type === "theme.change") applyEditorTheme(this, this.#chart);
-      else if (["config.change", "data.replace", "state.replace", "tree.replace", "tree.preview"].includes(change.type) ||
-          (change.type === "data.apply" && change.operations?.some((op) => op.type.startsWith("tree.")))) this.#render();
+      else if (["config.change", "data.replace", "data.apply", "state.replace", "tree.replace", "tree.preview"].includes(change.type)) this.#render();
     });
   }
   #render() {
@@ -195,7 +233,11 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (this.shadowRoot.activeElement !== minimum) minimum.value = this.#chart.minimumGenes();
     const counts = this.#chart.rowVisibilityCounts();
     this.shadowRoot.querySelector("[data-row-visibility]").textContent = `${counts.visible} rows shown · ${counts.eligible} eligible of ${counts.source} source rows`;
-    const tree = this.#chart.data()?.tree;
+    const data = this.#chart.data();
+    this.#hasFeatures = Boolean(data?.clusters?.some((cluster) => cluster.loci?.some((locus) => locus.features?.length)));
+    this.shadowRoot.querySelector("[data-no-features]").hidden = this.#hasFeatures;
+    this.#hasDomains = Boolean(data?.clusters?.some((cluster) => cluster.loci?.some((locus) => locus.genes?.some((gene) => gene.domains?.length))));
+    const tree = data?.tree;
     this.#hasTree = Boolean(tree); this.#tree.state = { tree, config: this.#config.tree, visibleRows: this.#chart.visibleData()?.clusters.length };
     this.#sync();
   }
@@ -205,19 +247,69 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     if (control.type === "checkbox") control.checked = Boolean(value);
     else if (force || control !== this.shadowRoot.activeElement) control.value = control.type === "color" ? colourHex(value) : value ?? "";
     const bound = path === "colourBar.domain.min" ? "min" : path === "colourBar.domain.max" ? "max" : null;
-    control.disabled = Boolean(bound && this.#config?.colourBar?.domain?.[`${bound}Mode`] === "data");
+    control.disabled = Boolean((bound && this.#config?.colourBar?.domain?.[`${bound}Mode`] === "data") ||
+      (path === "feature.size" && !this.#hasFeatures) || (path.startsWith("gene.domains.") && (!this.#hasDomains || (path !== "gene.domains.show" && !this.#config?.gene?.domains?.show))));
+    const switcher = control.nextElementSibling;
+    if (switcher?.localName === "clinker-view-switcher") {
+      switcher.value = String(value ?? "");
+      for (const option of switcher.querySelectorAll("option")) if (option.disabled !== control.disabled) option.disabled = control.disabled;
+    }
   }
 
   #sync() {
     let visible = 0;
+    const tabs = this.shadowRoot.querySelector("[data-legend-tabs]");
+    tabs.hidden = !this.#hasDomains || Boolean(this.#filter);
+    tabs.value = this.#legendTab;
     const category = (key) => key === "plot" || key === "plot-navigation" ? "general" : key;
     for (const { box, details, fields } of this.#sections) {
       for (const { control, row, search } of fields) {
-        this.#syncField(control); row.hidden = Boolean((this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#scopePaths && !this.#scopePaths.some((path) => control.dataset.config === path || (path.endsWith(".") && control.dataset.config.startsWith(path)))) || (this.#filter && !search.includes(this.#filter)));
+        this.#syncField(control);
+        const path = control.dataset.config;
+        const domainLegend = path.startsWith("legend.domains.");
+        const commonLegend = ["legend.show", "legend.position", "legend.marginLeft", "legend.marginTop"].includes(path);
+        const inactiveLegend = path.startsWith("legend.") && !commonLegend && this.#hasDomains && !this.#filter && (domainLegend !== (this.#legendTab === "domains"));
+        const inactiveGeneSetting = !this.#filter && ((path.startsWith("gene.label.") && path !== "gene.label.show" && !this.#config.gene.label.show) ||
+          (path.startsWith("gene.domains.") && path !== "gene.domains.show" && (!this.#hasDomains || !this.#config.gene.domains.show)));
+        const inactiveSetting = !this.#filter && ((path === "link.padding" && this.#config.link.anchor !== "edge") ||
+          (path.startsWith("locus.trimIndicators.") && path !== "locus.trimIndicators.show" && !this.#config.locus.trimIndicators.show) ||
+          (path.startsWith("plot.minimap.") && path !== "plot.minimap.show" && !this.#config.plot.minimap.show));
+        row.hidden = Boolean(inactiveSetting || inactiveGeneSetting || inactiveLegend || (domainLegend && !this.#hasDomains) || (this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#scopePaths && !this.#scopePaths.some((path) => control.dataset.config === path || (path.endsWith(".") && control.dataset.config.startsWith(path)))) || (this.#filter && !search.includes(this.#filter)));
         row.classList.toggle("cm-appearance-match", Boolean(this.#filter && !row.hidden));
       }
+      if (box.dataset.appearanceSection === "plot-navigation") {
+        box.querySelector("[data-scale-label]").textContent = this.#config.plot.scaleGenes ? "Width per 1 kb" : "Width per gene";
+        box.querySelector("[data-packed-hint]").hidden = this.#config.plot.scaleGenes || Boolean(this.#filter);
+      }
+      if (box.dataset.appearanceSection === "clusters-loci") {
+        const minimumRow = box.querySelector("[data-minimum-genes]").closest("label");
+        minimumRow.hidden = Boolean((this.#scopePaths && !this.hasAttribute("data-multi-section")) || this.#scopePrefix || (this.#filter && !"minimum genes rows".includes(this.#filter)));
+        box.querySelector("[data-row-visibility]").hidden = minimumRow.hidden;
+      }
+      for (const group of box.querySelectorAll("[data-settings-group]")) {
+        group.hidden = [...group.querySelectorAll("label")].every((row) => row.hidden);
+      }
+      if (box.dataset.appearanceSection === "genes") {
+        for (const group of box.querySelectorAll("[data-gene-group]")) {
+          group.hidden = [...group.querySelectorAll("label")].every((row) => row.hidden);
+        }
+        const shape = this.#config.gene.shape;
+        const preview = box.querySelector("[data-gene-preview]");
+        const length = Math.max(100, shape.tipLength * 2 + 20), height = shape.bodyHeight + 2 * shape.tipHeight;
+        preview.setAttribute("viewBox", "0 0 180 60");
+        const scale = Math.min(1, 132 / (length + shape.strokeWidth), 36 / Math.max(1, height + shape.strokeWidth));
+        preview.querySelector("[data-diagram]").setAttribute("transform", `translate(${90 - length * scale / 2} ${29 - height * scale / 2}) scale(${scale})`);
+        const arrow = preview.querySelector("polygon");
+        arrow.setAttribute("points", getGenePolygonCoordinates({ start: 0, end: length, strand: 1 }, { scaleX: (value) => value, shape }).join(" "));
+        arrow.setAttribute("stroke", shape.stroke); arrow.setAttribute("stroke-width", shape.strokeWidth);
+        const tick = 4, left = -8, right = length + 8, bottom = height + 8, shaft = Math.max(0, length - shape.tipLength);
+        preview.querySelector('[data-guide="body"]').setAttribute("d", `M${left - tick} ${shape.tipHeight}h${tick * 2}M${left} ${shape.tipHeight}v${shape.bodyHeight}M${left - tick} ${shape.tipHeight + shape.bodyHeight}h${tick * 2}`);
+        preview.querySelector('[data-guide="tip-height"]').setAttribute("d", `M${right - tick} 0h${tick * 2}M${right} 0v${shape.tipHeight}M${right - tick} ${shape.tipHeight}h${tick * 2}`);
+        preview.querySelector('[data-guide="tip-length"]').setAttribute("d", `M${shaft} ${bottom - tick}v${tick * 2}M${shaft} ${bottom}h${length - shaft}M${length} ${bottom - tick}v${tick * 2}`);
+      }
       const sectionFields = this.#popoverAdvanced ? fields.filter(({ advanced }) => !advanced) : fields;
-      box.hidden = Boolean((this.#section && box.dataset.appearanceSection !== this.#section) || (this.#scopeSections && !this.#scopeSections.includes(box.dataset.appearanceSection))) || (this.#popoverAdvanced && category(box.dataset.appearanceSection) !== this.#popoverCategory) || sectionFields.every(({ row }) => row.hidden);
+      const minimumVisible = box.dataset.appearanceSection === "clusters-loci" && !box.querySelector("[data-minimum-genes]").closest("label").hidden;
+      box.hidden = Boolean((this.#section && box.dataset.appearanceSection !== this.#section) || (this.#scopeSections && !this.#scopeSections.includes(box.dataset.appearanceSection))) || (this.#popoverAdvanced && category(box.dataset.appearanceSection) !== this.#popoverCategory) || (sectionFields.every(({ row }) => row.hidden) && !minimumVisible);
       if (!box.hidden) visible++;
       if (details) {
         details.hidden = Boolean(this.#popoverAdvanced) || !fields.some(({ advanced, row }) => advanced && !row.hidden);
@@ -236,6 +328,6 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
 }
 
 export function defineAppearancePanel() {
-  defineSearchField(); defineTreeAppearance();
+  defineSearchField(); defineTreeAppearance(); defineViewSwitcher();
   if (!customElements.get("clinker-appearance-panel")) customElements.define("clinker-appearance-panel", ClinkerAppearancePanelElement);
 }

@@ -38,6 +38,7 @@ export function createRasterInteractionBindings({
       toggleClusterSelection: interactions.toggleClusterSelection,
       geneMenu: (event, geneUid) => interactions.showGeneMenu(event, getGene(geneUid)),
       legendMenu: interactions.legendMenu,
+      domainLegendMenu: interactions.domainLegendMenu,
     },
   };
 }

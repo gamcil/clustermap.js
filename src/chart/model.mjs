@@ -45,6 +45,13 @@ export function createChartModel() {
     clearHistory() { history.length = future.length = 0; },
     commit(change) {
       if (!change) return;
+      const previous = history.at(-1);
+      if (change.mergeKey && previous?.mergeKey === change.mergeKey && change.kind === "patch" && previous.kind === "patch") {
+        previous.redo = change.redo;
+        if (change.redoGroups) previous.redoGroups = change.redoGroups;
+        future.length = 0;
+        return;
+      }
       history.push(change);
       if (history.length > 100) history.shift();
       future.length = 0;

@@ -23,6 +23,8 @@ import {
 import { traceLinkPath, getLinkLabelPosition } from "../links/layout.mjs";
 import { hitTestTreeNode, interpolateTreeLayout } from "../tree/layout.mjs";
 import { drawCanvasTree } from "../tree/canvas.mjs";
+import { sbolFeatureGlyphs, sbolTrackSegments, interpolateSbolFeatures } from "../features/sbol.mjs";
+import { geneDomainPolygons, domainGeneFill } from "../genes/domains.mjs";
 import { resolveTrimIndicatorStyle } from "../loci/trimIndicators.mjs";
 import { drawCanvasAnnotations } from "../annotations/render.mjs";
 
@@ -77,11 +79,11 @@ function legendSymbolHit(scene, point) {
   const legend = scene.chrome?.legend;
   if (!legend?.visible || point.x < legend.position.x + legend.symbol.bounds.minX ||
       point.y < legend.position.y + legend.symbol.bounds.minY) return null;
-  const { symbol } = legend, bounds = symbol.bounds;
   for (let i = legend.items.length - 1; i >= 0; i--) {
     const item = legend.items[i], x = point.x - legend.position.x - item.x, y = point.y - legend.position.y - item.y;
+    const symbol = item.symbol || legend.symbol, bounds = symbol.bounds;
     if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) continue;
-    if (containsRegion(symbol, { x, y })) return { action: "legend-colour", group: item.source };
+    if (containsRegion(symbol, { x, y })) return item.kind === "domain" ? { action: "domain-legend", domain: item.source } : { action: "legend-colour", group: item.source };
   }
   return null;
 }
@@ -96,6 +98,7 @@ function chromeHit(context, scene, point) {
     context.font = `${legend.fontSize}px ${legend.fontFamily}`;
     const subtitleFontSize = legend.subtitleFontSize || Math.max(10, Math.round(legend.fontSize * 0.72));
     for (const item of [...legend.items].reverse()) {
+      context.font = `${item.fontSize || legend.fontSize}px ${legend.fontFamily}`;
       const x = legend.position.x + item.x;
       const y = legend.position.y + item.y;
       const textX = x + item.textX;
@@ -111,7 +114,7 @@ function chromeHit(context, scene, point) {
         point.y <= y + (item.subtitleY ?? item.textY) + subtitleFontSize / 2
       ) {
         context.restore();
-        return { action: "legend-text", group: item.source };
+        return item.kind === "domain" ? { action: "domain-legend", domain: item.source } : { action: "legend-text", group: item.source };
       }
     }
     context.restore();
@@ -254,7 +257,7 @@ function drawGene(
     polygon(context, gene.polygon);
   }
   const group = scales.group(gene.source.uid);
-  context.fillStyle = gene.source.colour || scales.colour(group);
+  context.fillStyle = domainGeneFill(gene.source, config.gene.domains, gene.source.colour || scales.colour(group));
   context.strokeStyle = config.gene.shape.stroke;
   context.lineWidth = config.gene.shape.strokeWidth;
   context.fill();
@@ -262,6 +265,21 @@ function drawGene(
   if (geometry.flipAxis !== undefined) context.restore();
 
   if (showLabel) drawGeneLabel(context, gene, config, geometry);
+  context.restore();
+}
+
+function drawGeneDomains(context, gene, offsets, geometry, previous = null, target = null, progress = 1, colours = null, settings = {}) {
+  const marks = geneDomainPolygons(gene, { previous, target, progress, colours, settings });
+  if (!marks.length) return;
+  context.save(); context.translate(offsets.x || 0, offsets.y || 0);
+  if (geometry.flipAxis !== undefined) {
+    context.translate(geometry.flipAxis, 0); context.scale(geometry.flipScale, 1); context.translate(-geometry.flipAxis, 0);
+  }
+  for (const mark of marks) {
+    polygon(context, mark.points); context.fillStyle = mark.colour; context.fill();
+    if (settings.borderWidth > 0) { context.save(); context.strokeStyle = settings.borderColour; context.lineWidth = settings.borderWidth;
+      context.lineJoin = "round"; context.stroke(); context.restore(); }
+  }
   context.restore();
 }
 
@@ -329,7 +347,7 @@ function drawLocusHover(context, scene, locusUid, geometry = {}, foreground = "b
   context.fillRect(locus.x + hover.rightHandleX + (offsets?.x || 0), y, 8, hover.height);
 }
 
-function drawLocusTrack(context, locus, viewport, config, geometry = {}) {
+function drawLocusTrack(context, locus, viewport, config, geometry = {}, preview = null, glyphs = null) {
   const { x: offsetX = 0, y: offsetY = 0 } = geometry.offsets || geometry;
   const track = geometry.track || locus.track;
   // Compact test scenes and third-party scene consumers may only provide the
@@ -338,12 +356,14 @@ function drawLocusTrack(context, locus, viewport, config, geometry = {}) {
     track.x1 === undefined ? geometry.worldStart ?? locus.worldStart + offsetX : locus.x + track.x1 + offsetX;
   const worldEnd =
     track.x2 === undefined ? geometry.worldEnd ?? locus.worldEnd + offsetX : locus.x + track.x2 + offsetX;
-  const start = viewport ? Math.max(Math.min(worldStart, worldEnd), viewport.minX) : worldStart;
-  const end = viewport ? Math.min(Math.max(worldStart, worldEnd), viewport.maxX) : worldEnd;
+  const start = viewport ? Math.max(Math.min(worldStart, worldEnd), viewport.minX) : Math.min(worldStart, worldEnd);
+  const end = viewport ? Math.min(Math.max(worldStart, worldEnd), viewport.maxX) : Math.max(worldStart, worldEnd);
   if (end < start) return;
   context.beginPath();
-  context.moveTo(start, locus.y + track.y + offsetY);
-  context.lineTo(end, locus.y + track.y + offsetY);
+  for (const [a, b] of sbolTrackSegments(locus, config, worldStart, worldEnd, preview, true, glyphs)) {
+    const left = Math.max(a, start), right = Math.min(b, end);
+    if (right > left) { context.moveTo(left, locus.y + track.y + offsetY); context.lineTo(right, locus.y + track.y + offsetY); }
+  }
   context.strokeStyle = config.locus.trackBar.colour;
   context.lineWidth = config.locus.trackBar.stroke;
   context.stroke();
@@ -422,24 +442,29 @@ function drawLegend(context, legend) {
   const subtitleFontSize = legend.subtitleFontSize || Math.max(10, Math.round(legend.fontSize * 0.72));
   context.textAlign = "start";
   context.textBaseline = "middle";
+  context.fillStyle = legend.textColour || "black";
+  context.font = `bold ${legend.fontSize}px ${legend.fontFamily}`;
+  for (const heading of legend.headings || []) context.fillText(heading.label, heading.x, heading.y);
+  context.font = `${legend.fontSize}px ${legend.fontFamily}`;
   for (const item of legend.items) {
+    const symbol = item.symbol || legend.symbol;
     context.save(); context.translate(item.x, item.y);
-    if (legend.symbol.type === "circle") {
-      context.beginPath(); context.arc(legend.symbol.x, legend.symbol.y, legend.symbol.radius, 0, 2 * Math.PI);
-    } else polygon(context, legend.symbol.points);
+    if (symbol.type === "circle") {
+      context.beginPath(); context.arc(symbol.x, symbol.y, symbol.radius, 0, 2 * Math.PI);
+    } else polygon(context, symbol.points);
     context.fillStyle = item.colour; context.fill();
-    if (legend.symbol.strokeWidth) {
-      context.lineJoin = "round"; context.lineWidth = legend.symbol.strokeWidth;
-      context.strokeStyle = legend.symbol.stroke; context.stroke();
+    if (symbol.strokeWidth) {
+      context.lineJoin = "round"; context.lineWidth = symbol.strokeWidth;
+      context.strokeStyle = symbol.stroke; context.stroke();
     }
     context.restore();
     context.fillStyle = legend.textColour || "black";
+    context.font = `${item.fontSize || legend.fontSize}px ${legend.fontFamily}`;
     context.fillText(item.label, item.x + item.textX, item.y + item.textY);
     if (item.subtitle) {
       context.fillStyle = legend.subtitleColour || "#566273";
       context.font = `${subtitleFontSize}px ${legend.fontFamily}`;
       context.fillText(item.subtitle, item.x + item.textX, item.y + item.subtitleY);
-      context.font = `${legend.fontSize}px ${legend.fontFamily}`;
     }
   }
   context.restore();
@@ -494,6 +519,11 @@ function drawColourBar(context, colourBar) {
 }
 
 const trimIndicatorPresence = new WeakMap();
+const domainPresence = new WeakMap();
+function hasGeneDomains(genes) {
+  if (!domainPresence.has(genes)) domainPresence.set(genes, [...genes.values()].some((gene) => gene.source.domains?.length));
+  return domainPresence.get(genes);
+}
 function hasTrimIndicators(loci) {
   if (!trimIndicatorPresence.has(loci)) {
     trimIndicatorPresence.set(loci, [...loci.values()].some((locus) => locus.trimIndicators?.length));
@@ -501,7 +531,7 @@ function hasTrimIndicators(loci) {
   return trimIndicatorPresence.get(loci);
 }
 
-export const CANVAS_LAYERS = ["links", "linkLabels", "tracks", "trimIndicators", "genes", "geneLabels", "clusterLabels", "tree", "annotations", "annotationLabels", "chrome"];
+export const CANVAS_LAYERS = ["links", "linkLabels", "tracks", "features", "trimIndicators", "genes", "domains", "geneLabels", "clusterLabels", "tree", "annotations", "annotationLabels", "chrome"];
 
 /** Draw selected layers of a renderer-neutral scene into Canvas 2D. */
 export function renderCanvas({
@@ -539,9 +569,22 @@ export function renderCanvas({
   const show = (layer) => layers.includes(layer);
   const showLinks = show("links") && config.link.show !== false, showGenes = show("genes");
   const displayScene = interpolateScene(previousScene, scene, progress);
+  const showDomains = show("domains") && config.gene.domains?.show !== false && hasGeneDomains(displayScene.genes);
+  const featureCache = new Map();
+  const featuresFor = (locus) => {
+    const uid = locus.source.uid;
+    if (!featureCache.has(uid)) {
+      const options = { preview, shape: config.gene.shape, size: config.feature?.size ?? 1 };
+      const previous = !preview && previousScene && progress < 1 ? previousScene.loci.get(uid) : null;
+      const target = previous ? scene.loci.get(uid) : locus;
+      featureCache.set(uid, previous && target ? interpolateSbolFeatures(previous, target, progress, options) : sbolFeatureGlyphs(locus, options));
+    }
+    return featureCache.get(uid);
+  };
   const showTrimIndicators = show("trimIndicators") && config.locus.trimIndicators?.show !== false &&
     (preview?.type === "locus-trim" || hasTrimIndicators(displayScene.loci));
-  const showLoci = showTrimIndicators || show("tracks");
+  const showFeatures = show("features") && config.plot.scaleGenes !== false;
+  const showLoci = showTrimIndicators || show("tracks") || showFeatures;
   const showGeneLabels = show("geneLabels") && config.gene.label.show;
   const showLinkLabels = show("linkLabels") && config.link.show !== false && config.link.label.show;
   const context = canvas.getContext("2d");
@@ -573,7 +616,7 @@ export function renderCanvas({
     ? sceneRecordsInViewport(displayScene, viewport, {
         links: showLinks || showLinkLabels,
         loci: showLoci,
-        genes: showGenes || showGeneLabels,
+        genes: showGenes || showDomains || showGeneLabels,
       })
     : null;
 
@@ -589,7 +632,7 @@ export function renderCanvas({
   const previewRecords = clusterPreview
     ? recordsForClusterPreview(displayScene, preview, viewport, {
         includeLinks: showLinks || showLinkLabels,
-        includeGenes: showGenes || showGeneLabels,
+        includeGenes: showGenes || showDomains || showGeneLabels,
       })
     : null;
 
@@ -682,7 +725,7 @@ export function renderCanvas({
         locus,
         viewport,
         config,
-        locusGeometryForPreview(preview, locus)
+        locusGeometryForPreview(preview, locus), preview, featuresFor(locus)
       );
     }
     context.restore();
@@ -714,14 +757,35 @@ export function renderCanvas({
       config.figureStyle.foreground
     );
   }
-  for (const gene of (showGenes || showGeneLabels)
+  for (const gene of (showGenes || showDomains || showGeneLabels)
     ? previewRecords?.genes || recordsFor(displayScene.genes, visible?.genes, "genes")
     : []) {
     const offsets = previewOffsetsForLocus(preview, gene.locus);
     const visible = geneVisibleForPreview(preview, gene);
     const geometry = geneGeometryForPreview(preview, gene);
-    if (showGenes) drawGene(context, gene, config, scales, offsets, visible, geometry, showGeneLabels);
-    else if (visible) drawGeneLabel(context, gene, config, geometry, offsets);
+    if (showGenes) drawGene(context, gene, config, scales, offsets, visible, geometry, false);
+    if (visible && showDomains) drawGeneDomains(context, gene, offsets, geometry,
+      !preview && previousScene ? previousScene.genes.get(gene.source.uid) : null,
+      !preview && previousScene ? scene.genes.get(gene.source.uid) : null, progress, displayScene.chrome?.legend?.domainColours, config.gene.domains);
+    if (visible && showGeneLabels) drawGeneLabel(context, gene, config, geometry, offsets);
+  }
+  if (showFeatures) {
+    context.save(); context.lineWidth = 1.5; context.lineCap = "round"; context.lineJoin = "round";
+    for (const locus of loci) for (const glyph of featuresFor(locus)) {
+      context.strokeStyle = glyph.colour || config.figureStyle.foreground;
+      context.beginPath();
+      for (const line of glyph.lines) line.forEach(([x, y], index) => index ? context.lineTo(x, y) : context.moveTo(x, y));
+      context.stroke();
+      if (glyph.text) {
+        context.fillStyle = glyph.colour || config.figureStyle.foreground;
+        context.font = `${glyph.text.fontSize}px ${config.plot.fontFamily}`;
+        context.save(); context.translate(glyph.text.x, glyph.text.y); context.rotate(glyph.text.angle * Math.PI / 180);
+        context.textAlign = { start: "left", middle: "center", end: "right" }[glyph.text.anchor];
+        context.textBaseline = glyph.text.baseline === "hanging" ? "top" : "alphabetic";
+        context.fillText(glyph.text.value, 0, 0); context.restore();
+      }
+    }
+    context.restore();
   }
   if (highlightGeneIds?.size) {
     for (const uid of highlightGeneIds) {

@@ -12,6 +12,8 @@ import { FactorisedMatches } from "../data/factorisedMatches.mjs";
 import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 import { allIndexedIds } from "../scene/spatialIndex.mjs";
 import { comparePainterOrder } from "../scene/painterOrder.mjs";
+import { sbolFeatureGlyphs, sbolTrackSegments } from "../features/sbol.mjs";
+import { geneDomainPolygons, domainGeneFill } from "../genes/domains.mjs";
 
 import {
   clusterLabelOffsetForPreview, clusterLabelTextForPreview, clusterOffsetForPreview,
@@ -163,6 +165,7 @@ export function renderSvg({
         // Hover must remain below genes: a handle drag may finish over a gene,
         // and the overlay must not intercept that pointer-up event.
         enter.append("g").attr("class", "genes");
+        enter.append("g").attr("class", "sbolFeatures").attr("pointer-events", "none");
         hover
           .append("rect")
           .attr("class", "hover")
@@ -245,6 +248,9 @@ export function renderSvg({
           .on("click", interactions.onGeneClick)
           .on("contextmenu", interactions.showGeneMenu)
           .attr("class", "genePolygon");
+        enter.append("g").attr("class", "geneDomains")
+          .on("click", interactions.onGeneClick)
+          .on("contextmenu", interactions.showGeneMenu);
         enter
           .append("polygon")
           .attr("class", "geneHighlight")
@@ -327,7 +333,7 @@ function renderPreview({ plot, data, scene, preview, config, scales, ids, intera
   const projected = { ...scene, loci: { get: (uid) => loci.get(uid) || scene.loci.get(uid) } };
   for (const uid of loci.keys()) {
     const group = element(ids.locus({ uid })).interrupt();
-    updateLoci(group, projected, config, highlightLocusIds);
+    updateLoci(group, projected, config, highlightLocusIds, preview, scene);
     if (preview.type === "locus-flip") group.select("g.hover").interrupt().attr("opacity", 0);
   }
   if ([preview.type, previous?.type].some((type) => type === "locus-trim" || type === "locus-flip")) {
@@ -339,7 +345,9 @@ function renderPreview({ plot, data, scene, preview, config, scales, ids, intera
       const polygon = geometry.flipAxis === undefined ? gene.localPolygon
         : genePolygonForPreview(preview, gene, { includeClusterOffset: false })
           .map((value, index) => value - (index % 2 ? gene.locus.y : gene.locus.x));
-      genes.set(uid, { ...gene, localPolygon: polygon, visible: geneVisibleForPreview(preview, gene),
+      genes.set(uid, { ...gene, localPolygon: polygon,
+        display: geometry.flipAxis !== undefined && geometry.flipScale < 0 ? { ...gene.display, strand: -gene.display.strand } : gene.display,
+        visible: geneVisibleForPreview(preview, gene),
         label: geometry.labelX === undefined ? gene.label
           : { ...gene.label, x: geometry.labelX - gene.locus.x },
       });
@@ -439,7 +447,7 @@ function createLocusResizeDrag({ plot, interactions }) {
     .on("end", (_, locus) => interactions.endLocusTrim(locus));
 }
 
-function updateLoci(selection, scene, config, highlightLocusIds) {
+function updateLoci(selection, scene, config, highlightLocusIds, preview = null, sourceScene = scene) {
   const trimIndicatorStyle = resolveTrimIndicatorStyle(config.locus.trimIndicators);
   const layout = (locus) => scene.loci.get(locus.uid);
   // D3 transitions are used for locus geometry, but annotation joins must be
@@ -454,8 +462,33 @@ function updateLoci(selection, scene, config, highlightLocusIds) {
     .attr("x2", (locus) => layout(locus).track.x2)
     .attr("y1", (locus) => layout(locus).track.y)
     .attr("y2", (locus) => layout(locus).track.y)
+    .attr("stroke-dasharray", (locus) => {
+      const source = sourceScene.loci.get(locus.uid), track = layout(locus).track;
+      const start = source.x + track.x1, end = source.x + track.x2;
+      let segments = sbolTrackSegments(source, config, start, end, preview, false).filter(([a, b]) => b > a);
+      if (start > end) segments = segments.reverse().map(([a, b]) => [end + start - b, end + start - a]);
+      let cursor = Math.min(start, end); const dash = [];
+      for (const [a, b] of segments) { dash.push(0, Math.max(0, a - cursor), b - a, 0); cursor = b; }
+      dash.push(0, Math.max(0, Math.max(start, end) - cursor));
+      return dash.join(" ");
+    })
     .style("stroke", config.locus.trackBar.colour)
     .style("stroke-width", config.locus.trackBar.stroke);
+  base.select("g.sbolFeatures").each(function (locus) {
+    const source = sourceScene.loci.get(locus.uid);
+    const marks = config.plot.scaleGenes === false ? [] : sbolFeatureGlyphs(source, { preview, includeOffsets: false, shape: config.gene.shape, size: config.feature?.size ?? 1 });
+    select(this).selectAll("path.sbolFeature").data(marks, (mark) => mark.uid).join("path")
+      .attr("class", "sbolFeature").attr("data-role", (mark) => mark.role)
+      .attr("fill", "none").attr("stroke", (mark) => mark.colour || config.figureStyle.foreground)
+      .attr("stroke-width", 1.5).attr("stroke-linecap", "round").attr("stroke-linejoin", "round")
+      .attr("d", (mark) => mark.lines.map((line) => line.map(([x, y], index) => `${index ? "L" : "M"}${x - source.x},${y - source.y}`).join("")).join(""));
+    select(this).selectAll("text.sbolFeatureLabel").data(marks.filter((mark) => mark.text), (mark) => mark.uid).join("text")
+      .attr("class", "sbolFeatureLabel").attr("x", (mark) => mark.text.x - source.x).attr("y", (mark) => mark.text.y - source.y)
+      .attr("text-anchor", (mark) => mark.text.anchor).attr("dominant-baseline", (mark) => mark.text.baseline === "hanging" ? "hanging" : null)
+      .attr("transform", (mark) => `rotate(${mark.text.angle} ${mark.text.x - source.x} ${mark.text.y - source.y})`).attr("font-size", (mark) => mark.text.fontSize).attr("font-family", config.plot.fontFamily)
+      .attr("fill", (mark) => mark.colour || config.figureStyle.foreground).style("pointer-events", "none")
+      .text((mark) => mark.text.value);
+  });
   selection
     .select("rect.locusHighlight")
     .attr("x", (locus) => layout(locus).hover.x)
@@ -508,9 +541,8 @@ function updateLoci(selection, scene, config, highlightLocusIds) {
 function updateGenes(selection, scene, config, scales, highlightGeneIds) {
   const geneLayout = (gene) => scene.genes.get(gene.uid);
   const fill = (gene) => {
-    if (gene.colour) return gene.colour;
     const group = scales.group(gene.uid);
-    return scales.colour(group);
+    return domainGeneFill(gene, config.gene.domains, gene.colour || scales.colour(group));
   };
 
   selection.attr("display", (gene) =>
@@ -526,6 +558,16 @@ function updateGenes(selection, scene, config, scales, highlightGeneIds) {
     .attr("fill", fill)
     .style("stroke", config.gene.shape.stroke)
     .style("stroke-width", config.gene.shape.strokeWidth);
+  selection.select("g.geneDomains").each(function (source) {
+    const layout = geneLayout(source);
+    const marks = config.gene.domains?.show === false || !layout ? [] : geneDomainPolygons(layout, { local: true, colours: scene.chrome?.legend?.domainColours, settings: config.gene.domains });
+    const polygons = select(this).selectAll("polygon.geneDomain").data(marks, (mark) => mark.key).join("polygon")
+      .attr("class", "geneDomain").attr("points", (mark) => mark.points.join(" "))
+      .attr("fill", (mark) => mark.colour).attr("stroke", config.gene.domains.borderColour).attr("stroke-opacity", 1)
+      .attr("stroke-width", config.gene.domains.borderWidth).attr("stroke-linejoin", "round");
+    polygons.selectAll("title").data((mark) => [mark]).join("title")
+      .text((mark) => mark.source.name || mark.source.accession || "Domain");
+  });
   selection
     .select("polygon.geneHighlight")
     .attr("points", (gene) => geneLayout(gene)?.localPolygon.join(" ") || "")
@@ -615,9 +657,13 @@ function renderLegend({ plot, legend, interactions, transform }) {
     .attr("class", "legend")
     .attr("transform", () => transform(legend.position));
 
+  key.selectAll("text.legend-heading").data(legend.headings || []).join("text")
+    .attr("class", "legend-heading").attr("x", (heading) => heading.x).attr("y", (heading) => heading.y)
+    .attr("fill", legend.textColour).attr("dominant-baseline", "middle").attr("font-weight", "bold")
+    .style("font-family", legend.fontFamily).style("font-size", `${legend.fontSize}px`).text((heading) => heading.label);
   const items = key
     .selectAll("g.element")
-    .data(legend.items, (item) => item.uid)
+    .data(legend.items, (item) => JSON.stringify([item.kind || "group", item.uid]))
     .join((enter) => {
       const item = enter.append("g").attr("class", "element");
       item
@@ -634,27 +680,28 @@ function renderLegend({ plot, legend, interactions, transform }) {
     });
 
   items.attr("transform", (item) => `translate(${item.x}, ${item.y})`);
-  const circles = items.selectAll("circle.legend-symbol").data((item) => legend.symbol.type === "circle" ? [item] : []).join("circle").lower()
-    .attr("cx", legend.symbol.x).attr("cy", legend.symbol.y).attr("r", legend.symbol.radius);
-  const polygons = items.selectAll("polygon.legend-symbol").data((item) => legend.symbol.type === "polygon" ? [item] : []).join("polygon").lower()
-    .attr("points", legend.symbol.points);
+  const circles = items.selectAll("circle.legend-symbol").data((item) => (item.symbol || legend.symbol).type === "circle" ? [item] : []).join("circle").lower()
+    .attr("cx", (item) => (item.symbol || legend.symbol).x).attr("cy", (item) => (item.symbol || legend.symbol).y).attr("r", (item) => (item.symbol || legend.symbol).radius);
+  const polygons = items.selectAll("polygon.legend-symbol").data((item) => (item.symbol || legend.symbol).type === "polygon" ? [item] : []).join("polygon").lower()
+    .attr("points", (item) => (item.symbol || legend.symbol).points);
   for (const symbols of [circles, polygons]) symbols
     .attr("class", (item) => `legend-symbol group-${item.uid}`)
-    .attr("stroke", legend.symbol.strokeWidth ? legend.symbol.stroke : "none")
-    .attr("stroke-width", legend.symbol.strokeWidth).attr("stroke-linejoin", "round")
+    .attr("stroke", (item) => (item.symbol || legend.symbol).strokeWidth ? (item.symbol || legend.symbol).stroke : "none")
+    .attr("stroke-width", (item) => (item.symbol || legend.symbol).strokeWidth).attr("stroke-linejoin", "round")
     .attr("fill", (item) => item.colour)
     .attr("cursor", "pointer")
-    .on("click", (event, item) => interactions.legendColour(event, item.source));
+    .on("click", (event, item) => item.kind === "domain" ? interactions.domainLegendMenu(event, item.source) : interactions.legendColour(event, item.source))
+    .on("contextmenu", (event, item) => { if (item.kind === "domain") interactions.domainLegendMenu(event, item.source); });
   const updateLegendText = (text) => text
     .attr("x", (item) => item.textX)
     .style("font-family", legend.fontFamily)
     .attr("cursor", "pointer")
-    .on("click", (event, item) => interactions.legendText(event, item.source))
-    .on("contextmenu", (event, item) => interactions.legendMenu(event, item.source));
+    .on("click", (event, item) => item.kind === "domain" ? interactions.domainLegendMenu(event, item.source) : interactions.legendText(event, item.source))
+    .on("contextmenu", (event, item) => item.kind === "domain" ? interactions.domainLegendMenu(event, item.source) : interactions.legendMenu(event, item.source));
   items.select("text.legend-label").call(updateLegendText)
     .text((item) => item.label)
     .attr("y", (item) => item.textY)
-    .style("font-size", `${legend.fontSize}px`);
+    .style("font-size", (item) => `${item.fontSize || legend.fontSize}px`);
   items.select("text.legend-subtitle").call(updateLegendText)
     .text((item) => item.subtitle)
     .attr("y", (item) => item.subtitleY ?? item.textY)

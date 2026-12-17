@@ -50,6 +50,27 @@ test("anchoring batches locus scale updates and reports only net flips", async (
   for (const { gene: record } of result.changes) assert.ok(Math.abs(midpoint(record) - midpoint(anchor)) < 1e-9);
 });
 
+for (const position of ["left", "centre", "right"]) test(`anchoring aligns displayed ${position} after flipping`, async () => {
+  const [{ createChartRuntime }, { normalizeChartData }, { createChartIndex }, { createChartState, getGeneState, getLocusOffset, getClusterOffset }] = await Promise.all([
+    import("../../src/chart/runtime.js"), import("../../src/data/normalize.mjs"), import("../../src/data/index.mjs"), import("../../src/chart/state.mjs"),
+  ]);
+  const data = normalizeChartData({ clusters: [
+    { uid: "a", loci: [{ uid: "la", start: 0, end: 200, genes: [{ uid: "a0", start: 20, end: 100, strand: 1 }] }] },
+    { uid: "b", loci: [{ uid: "lb", start: 0, end: 200, genes: [{ uid: "b0", start: 100, end: 130, strand: -1 }] }] },
+  ], links: [], groups: [{ uid: "g", genes: ["a0", "b0"] }], config: { updateGroups: false } });
+  const runtime = createChartRuntime(), state = createChartState(data);
+  runtime.setChartIndex(createChartIndex(data)); runtime.setChartState(state); runtime.updateScene(data);
+  const anchor = data.clusters[0].loci[0].genes[0], other = data.clusters[1].loci[0].genes[0];
+  const result = runtime.anchorGene(anchor, { position, flipMismatchedLoci: true });
+  assert.deepEqual([...result.flippedLoci], ["lb"]);
+  const fraction = { left: 0, centre: 0.5, right: 1 }[position];
+  const coordinate = (gene) => {
+    const display = getGeneState(state, gene);
+    return runtime.scales.x(display.start + (display.end - display.start) * fraction) + getLocusOffset(state, gene.locusUid) + getClusterOffset(state, gene.clusterUid);
+  };
+  assert.ok(Math.abs(coordinate(anchor) - coordinate(other)) < 1e-9);
+});
+
 test("colour scale resolves data domains without scanning links for fixed domains", async () => {
   const [{ createChartRuntime }, { createChartState }] = await Promise.all([
     import("../../src/chart/runtime.js"), import("../../src/chart/state.mjs"),

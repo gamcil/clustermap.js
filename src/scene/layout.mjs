@@ -1,3 +1,5 @@
+import { textDimensions } from "./text.mjs";
+import { domainColour } from "../genes/domains.mjs";
 import { layoutClusterLabels, collapsedRowCount } from "./clusterLabels.mjs";
 import { includeBounds } from "./bounds.mjs";
 import {
@@ -18,6 +20,7 @@ import { patchLinkRecords, LazyLinkRecords, UndrawableLinkLayout } from "./linkR
 import { locusContentBounds } from "../loci/layout.mjs";
 import { arrangeTrimIndicators, createTrimIndicators, resolveTrimIndicatorStyle } from "../loci/trimIndicators.mjs";
 import { layoutAnnotationPanels, annotationFigureBounds, annotationChromeRightEdge, legendTopExtent, legendContentBounds } from "../annotations/model.mjs";
+import { sbolFeatureBounds, sbolFeatureGlyphs } from "../features/sbol.mjs";
 
 function worldPolygon(points, x, y) {
   return points.map((point, index) => point + (index % 2 === 0 ? x : y));
@@ -110,18 +113,24 @@ export function figureBoundsForChrome(bounds, chrome, measureText = null) {
   return figureBounds;
 }
 
-function buildChrome(bounds, genes, chrome) {
+function buildChrome(bounds, genes, chrome, measureText = null) {
   if (!bounds || !chrome) return null;
 
-  const visibleGroupIds = new Set();
+  const visibleGroupIds = new Set(), domains = new Map();
   for (const gene of genes.values()) {
     if (!gene.visible) continue;
+    if (chrome.legend.showDomains && chrome.legend.domains?.show !== false) for (const domain of gene.source.domains || []) {
+      if (domain.hidden) continue;
+      const colour = domainColour(domain, chrome.legend.domainColours), id = domain.accession || domain.name || "Domain";
+      const key = JSON.stringify([id, colour]);
+      if (!domains.has(key)) domains.set(key, { ...domain, colour, key });
+    }
     const groupUid = chrome.legend.groupForGene(gene.source.uid);
     if (groupUid !== null) visibleGroupIds.add(groupUid);
   }
 
   const groups = chrome.legend.groups.filter(
-    (group) => !group.hidden && visibleGroupIds.has(group.uid)
+    (group) => chrome.legend.groupSettings?.show !== false && !group.hidden && visibleGroupIds.has(group.uid)
   );
   const scaleBarLength = chrome.scaleBar.coordinateFor(chrome.scaleBar.basePair);
   const scaleBar = {
@@ -172,11 +181,11 @@ function buildChrome(bounds, genes, chrome) {
       : 0
   );
   const columns = Math.min(
-    groups.length || 1,
+    Math.max(groups.length, domains.size, 1),
     Math.max(1, Math.floor(Number(chrome.legend.columns) || 1))
   );
   const columnWidth = Number(chrome.legend.columnWidth) || 160;
-  const rows = Math.ceil(groups.length / columns);
+  const rows = Math.ceil(Math.max(groups.length, domains.size ? 1 : 0) / columns);
   const fontSize = Number(chrome.legend.fontSize) || 14;
   const subtitleFontSize = Number(chrome.legend.subtitleFontSize) || Math.max(10, Math.round(fontSize * 0.72));
   const hasSubtitles = groups.some((group) => Boolean(group.subtitle));
@@ -220,6 +229,7 @@ function buildChrome(bounds, genes, chrome) {
     subtitleFontSize,
     hasSubtitles,
     fontFamily: chrome.legend.fontFamily,
+    headings: [],
     items: groups.map((group, index) => {
       const column = Math.floor(index / rows);
       const row = index % rows;
@@ -237,6 +247,74 @@ function buildChrome(bounds, genes, chrome) {
     }),
   };
 
+  if (domains.size) {
+    // Size each section's columns independently to its longest label, keeping
+    // the configured width as the minimum rather than letting text overlap.
+    const spaceSection = (items, sectionRows, sectionWidth, indent, slotWidth) => {
+      const columnFor = (item, index) => item.column ?? Math.floor(index / sectionRows);
+      const count = items.reduce((max, item, index) => Math.max(max, columnFor(item, index) + 1), 0);
+      const widths = Array(count).fill(sectionWidth);
+      for (let index = 0; index < items.length; index++) {
+        const item = items[index], column = columnFor(item, index);
+        const labelWidth = textDimensions(item.label, { fontSize: item.fontSize || fontSize, fontFamily: chrome.legend.fontFamily }, measureText).width;
+        const subtitleWidth = textDimensions(item.subtitle, { fontSize: subtitleFontSize, fontFamily: chrome.legend.fontFamily }, measureText).width;
+        widths[column] = Math.max(widths[column], slotWidth + 6 + Math.max(labelWidth, subtitleWidth) + 16);
+      }
+      const positions = widths.map((_, index) => widths.slice(0, index).reduce((sum, width) => sum + width, 0));
+      items.forEach((item, index) => { item.x = positions[columnFor(item, index)] + indent; item.textX = slotWidth + 6 - indent; });
+    };
+    const headingHeight = Math.max(20, fontSize * 1.5);
+    let offset = 0;
+    if (groups.length) {
+      legend.headings.push({ label: "Groups", x: 0, y: fontSize / 2 });
+      for (const item of legend.items) item.y += headingHeight;
+      offset = headingHeight + rows * step + 8;
+    }
+    legend.headings.push({ label: "Domains", x: 0, y: offset + fontSize / 2 });
+    offset += headingHeight;
+    const settings = chrome.legend.domains || {};
+    const domainColumns = Math.min(domains.size, Math.max(1, Math.floor(settings.columns || columns)));
+    const domainRows = Math.ceil(domains.size / domainColumns);
+    // Fill columns top-to-bottom, distributing the remainder across the first
+    // columns so every requested column is used when enough entries exist.
+    const perColumn = Math.floor(domains.size / domainColumns), extra = domains.size % domainColumns;
+    const domainCell = (index) => {
+      const longCount = (perColumn + 1) * extra;
+      if (index < longCount) return { column: Math.floor(index / (perColumn + 1)), row: index % (perColumn + 1) };
+      const rest = index - longCount;
+      return { column: extra + Math.floor(rest / perColumn), row: rest % perColumn };
+    };
+    const domainHeight = settings.entryHeight || entryHeight;
+    const domainStep = domainRows > 1 ? domainHeight * domainRows / (domainRows - 0.5) : domainHeight;
+    const domainBaseRadius = domainStep / 4, domainRadius = domainBaseRadius * (settings.symbolScale ?? 1);
+    const domainBorder = settings.symbolBorderWidth ?? borderWidth, pad = domainBorder / 2;
+    const domainHalfWidth = ["arrow", "rectangle"].includes(settings.symbol) ? domainRadius * 1.5 : domainRadius;
+    const domainBounds = { minX: -domainHalfWidth - pad, maxX: domainHalfWidth + pad, minY: domainBaseRadius - domainRadius - pad, maxY: domainBaseRadius + domainRadius + pad };
+    const domainSymbol = ["square", "rectangle"].includes(settings.symbol) ? { type: "polygon", bounds: domainBounds,
+      points: [-domainHalfWidth, domainBaseRadius - domainRadius, domainHalfWidth, domainBaseRadius - domainRadius, domainHalfWidth, domainBaseRadius + domainRadius, -domainHalfWidth, domainBaseRadius + domainRadius] }
+      : settings.symbol === "arrow" ? { type: "polygon", bounds: domainBounds,
+        points: getGenePolygonCoordinates({ start: -domainHalfWidth, end: domainHalfWidth, strand: 1 }, {
+          scaleX: (value) => value, shape: { bodyHeight: domainRadius, tipHeight: domainRadius / 2, tipLength: domainRadius },
+        }).map((value, i) => i % 2 ? value + domainBaseRadius - domainRadius : value) }
+      : { type: "circle", x: 0, y: domainBaseRadius, radius: domainRadius, bounds: domainBounds };
+    domainSymbol.strokeWidth = domainBorder; domainSymbol.stroke = settings.symbolBorderColour;
+    const domainItems = [...domains.values()].map((domain, index) => {
+      const { column, row } = domainCell(index);
+      return ({
+      uid: `domain:${domain.key}`, kind: "domain", source: domain,
+      label: domain.name && domain.accession && domain.name !== domain.accession ? `${domain.name} (${domain.accession})` : domain.name || domain.accession || "Domain",
+      colour: domain.colour, column, x: column * (settings.columnWidth || columnWidth),
+      y: offset + row * domainStep, textX: domainHalfWidth + pad + 6,
+      textY: domainBaseRadius + 1, fontSize: settings.fontSize || fontSize, symbol: domainSymbol,
+    }); });
+    // Anchor both sections at the left edge of their symbols and give their
+    // labels a common start, regardless of symbol shape or scale.
+    const groupIndent = -symbol.bounds.minX, domainIndent = -domainSymbol.bounds.minX;
+    const slotWidth = Math.max(groups.length ? symbol.bounds.maxX - symbol.bounds.minX : 0, domainSymbol.bounds.maxX - domainSymbol.bounds.minX);
+    if (groups.length) spaceSection(legend.items, rows, columnWidth, groupIndent, slotWidth);
+    spaceSection(domainItems, domainRows, settings.columnWidth || columnWidth, domainIndent, slotWidth);
+    legend.items.push(...domainItems);
+  }
   return { legend, scaleBar, colourBar };
 }
 
@@ -292,13 +370,14 @@ function createLocusLayout(locus, clusterLayout, {
   };
 }
 
-function extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle) {
+function extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle, scaleGenes = true, shape = null, featureSize = 1) {
   const { fontSize } = resolveTrimIndicatorStyle(trimIndicatorStyle);
   const maxY = Math.max(
     locus.y + locus.hover.y + locus.hover.height,
     ...locus.trimIndicators.map((indicator) => locus.y + indicator.y + fontSize + 1)
   );
   locus.bounds = { ...locus.bounds, maxY };
+  if (scaleGenes) locus.bounds = includeBounds(locus.bounds, sbolFeatureBounds(sbolFeatureGlyphs(locus, { shape, size: featureSize })));
   return locus;
 }
 
@@ -475,6 +554,8 @@ export function buildScene(
     clusterOrder = null,
     clusterSpacing,
     shape,
+    domainSettings = null,
+    featureSize = 1,
     label,
     link,
     linkVisible = () => true,
@@ -515,9 +596,9 @@ export function buildScene(
   for (const locus of loci.values()) {
     locus.rawTrimIndicators = locus.trimIndicators;
     locus.trimIndicators = arrangedTrimIndicators.get(locus.source.uid) || [];
-    extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle);
+    extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle, scaleGenes, shape, featureSize);
   }
-  const bounds = sceneBounds(loci, { shape, trimIndicatorStyle });
+  const bounds = sceneBounds(loci, { shape, trimIndicatorStyle, scaleGenes, featureSize, domainSettings });
   for (const cluster of clusters.values()) {
     cluster.bounds = boundsForLoci(cluster.loci);
   }
@@ -558,7 +639,7 @@ export function buildScene(
   const links = lazyLinks ? new LazyLinkRecords(linkIndexes.linkById, geometryLinks, linkVisible) : geometryLinks;
 
   const hitRegions = buildHitRegions(loci, genes);
-  const chromeLayout = buildChrome(bounds, genes, chrome);
+  const chromeLayout = buildChrome(bounds, genes, chrome, measureText);
   const annotations = projectSceneAnnotations(data.annotationPanels, clusters, bounds, chromeLayout,
     { annotationsEnabled, rowCountBar, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
   const scene = {
@@ -792,7 +873,7 @@ export function patchScene(scene, { loci: locusIds = [], clusters: clusterIds = 
     const locus = changedLoci.has(uid) ? previous : { ...previous, genes: [] };
     locus.rawTrimIndicators = rawIndicators.get(uid);
     locus.trimIndicators = indicators;
-    extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle);
+    extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle, options.scaleGenes, options.shape, options.featureSize);
     if (!changedLoci.has(uid)) {
       for (const previousGene of previous.genes) {
         const gene = { ...previousGene, locus };
@@ -885,7 +966,7 @@ export function patchScene(scene, { loci: locusIds = [], clusters: clusterIds = 
     [...ids].map((uid) => [uid, boundsFor(records.get(uid))]);
   const hitBounds = (regions) => boundsFromRegions([regions.move, regions.trimLeft, regions.trimRight]);
   const chrome = visibilityChanged && options.chrome
-    ? buildChrome(bounds, genes, options.chrome)
+    ? buildChrome(bounds, genes, options.chrome, options.measureText)
     : repositionChrome(scene.chrome, bounds, scene.bounds);
   const annotations = projectSceneAnnotations(scene.annotationPanelData, clusters, bounds, chrome,
     { ...options, rowOffset: geneMidpoint }, scene);

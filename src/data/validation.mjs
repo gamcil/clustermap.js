@@ -12,3 +12,10 @@ export function validateRecordFields(record, fail) {
     fail("identity must be a number from 0 to 1");
   }
 }
+
+export function validateMarkerFields(feature, fail) {
+  if (feature.markerHeight !== undefined && (!Number.isFinite(feature.markerHeight) || feature.markerHeight <= 0)) fail("markerHeight must be positive and finite");
+  if (feature.markerSide !== undefined && !["above", "below"].includes(feature.markerSide)) fail("markerSide must be above or below");
+  if (feature.markerLabelAnchor !== undefined && !["start", "middle", "end"].includes(feature.markerLabelAnchor)) fail("markerLabelAnchor must be start, middle or end");
+  if (feature.markerLabelAngle !== undefined && !Number.isFinite(feature.markerLabelAngle)) fail("markerLabelAngle must be finite");
+}

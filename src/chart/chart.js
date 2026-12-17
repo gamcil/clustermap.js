@@ -1,4 +1,7 @@
+import { domainColour, domainColourMap, domainIdentity } from "../genes/domains.mjs";
 import { createOrganizationControls } from "../ui/organizationControls.mjs";
+import { sbolRole } from "../features/sbol.mjs";
+import { color as parseColour } from "d3-color";
 import { createTreeNodeActions } from "../tree/nodeActions.mjs";
 import { CompactLinkStore } from "../data/linkStore.mjs";
 import { FactorisedMatches } from "../data/factorisedMatches.mjs";
@@ -134,7 +137,8 @@ export default function clusterMap() {
     if (!container || !model.data) return;
     runtime.invalidateTextMetrics();
     sceneCommit = null;
-    redraw({ animate: false });
+    if (retainedOverlay?.isOpen) updateFromOverlayMenu(() => redraw({ animate: false }));
+    else redraw({ animate: false });
   }
   let uiAppearance = "auto";
   function refreshUiAppearance() {
@@ -317,10 +321,10 @@ export default function clusterMap() {
     getRenderer: () => runtime.config.plot.renderer,
     getAdaptiveResolution: () => runtime.config.plot.adaptiveResolution,
   });
-  const anchorGene = (gene, { flipMismatchedLoci = false } = {}) => {
+  const anchorGene = (gene, { flipMismatchedLoci = false, position = "centre" } = {}) => {
     beginInteractionState();
     const sourceScene = runtime.getScene();
-    const result = runtime.anchorGene(gene, { flipMismatchedLoci });
+    const result = runtime.anchorGene(gene, { flipMismatchedLoci, position });
     const { changes, flippedLoci } = result;
     if (sourceScene && (changes.length || flippedLoci.size)) {
       sceneCommit = {
@@ -680,7 +684,7 @@ export default function clusterMap() {
       .map(([uid, entry]) => [uid, entry.rowRepresentative ?? null]).sort(([a], [b]) => a.localeCompare(b)));
   }
 
-  function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
+  function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null, mergeKey = null } = {}) {
     const sourceScene = runtime.getScene();
     const previousRows = collapsedRowsKey();
     const sceneRows = collapsedRowsKey(plotData?.tree);
@@ -693,7 +697,7 @@ export default function clusterMap() {
       runtime.setChartState(chartState);
     }
     if (!result.restoringAutomatic && previousRows === collapsedRowsKey() && sceneRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
-    return commitEdit(() => ({ change: result.history ? { ...result.history,
+    return commitEdit(() => ({ change: result.history ? { ...result.history, ...(mergeKey ? { mergeKey } : {}),
       ...(result.history.undoState ? { redoState: stateSnapshots.serialize(chartState, model.data) } : {}),
     } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
   }
@@ -904,6 +908,7 @@ export default function clusterMap() {
     legendText: (event, group) =>
       runtime.config.legend.onClickText ? runtime.config.legend.onClickText(event, group) : renameRecord(event, "groups", group),
     legendMenu: (event, group) => retainedOverlay.showGroupMenu(event, group),
+    domainLegendMenu: (event, domain) => retainedOverlay.showDomainMenu(event, domain),
   };
 
   const targetForEvent = (canvasNode, event) =>
@@ -1276,6 +1281,17 @@ export default function clusterMap() {
           updateGene: (gene, changes) => updateFromOverlayMenu(() => my.patch([
             { type: "genes.update", ids: [gene.uid], changes },
           ])),
+          domainColours: () => domainColourMap(model.data),
+          domainColour,
+          updateDomain: (gene, index, changes) => updateFromOverlayMenu(() => my.patch([
+            { type: "domains.update", geneId: gene.uid, index, changes },
+          ])),
+          domainTargets: (domain) => model.data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) =>
+            (gene.domains || []).flatMap((item, index) => domainIdentity(item) === domainIdentity(domain) ? [{ geneId: gene.uid, index }] : [])))),
+          updateDomains: (targets, changes) => {
+            const update = () => my.patch(targets.map(({ geneId, index }) => ({ type: "domains.update", geneId, index, changes })));
+            return changes.hidden ? update() : updateFromOverlayMenu(update);
+          },
           updateGroup: (group, changes) => {
             const update = () => my.patch([{ type: "groups.update", ids: [group.uid], changes }]);
             return changes.hidden === true ? update() : updateFromOverlayMenu(update);
@@ -1285,7 +1301,7 @@ export default function clusterMap() {
             targetId: target.uid,
             sourceIds,
           }]),
-          anchorGene: (gene) => anchorGene(gene, { flipMismatchedLoci: true }),
+          anchorGene: (gene, position) => anchorGene(gene, { flipMismatchedLoci: true, position }),
           get revealGene() { return runtime.config.gene.shape.onReveal; },
           get revealGroup() { return runtime.config.legend.onReveal; },
           getGroups: () => model.data.groups,
@@ -1417,6 +1433,9 @@ export default function clusterMap() {
     plotSettingsToolbar.hidden = !data.clusters?.length;
     positionFigureControls();
     if (plotOverlay) plotOverlay.update(plotUiContext);
+    else if (!plotUiLoad && data.clusters?.some((cluster) => cluster.loci?.some((locus) => locus.features?.length))) {
+      loadPlotUi();
+    }
     else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
       clearPlotUiTrigger();
       const surface = plotUiContext.surface;
@@ -1523,6 +1542,12 @@ export default function clusterMap() {
       .finally(() => { plotUiLoad = null; });
     return plotUiLoad;
   }
+
+  my.placeSequenceFeature = (button) => {
+    if (!button?.getBoundingClientRect) throw new TypeError("A placement control is required.");
+    loadPlotUi().then((overlay) => overlay?.startFeaturePlacement(button));
+    return my;
+  };
 
   function fitInitialView(surface, scene) {
     const node = surface.node();
@@ -1852,14 +1877,34 @@ export default function clusterMap() {
   };
   // Do not name this `apply`: D3 invokes callable charts through
   // Function.prototype.apply when mounting them.
-  my.patch = (operations) => {
+  my.patch = (operations, { mergeKey = null } = {}) => {
     if (!container || !model.data || !model.index) {
       throw new Error("Cannot patch chart data before the chart has rendered.");
     }
     finishLocusFlip();
+    my.previewSequenceFeature(null);
     cancelTreePresentationPreview();
-    applyPatch(operations);
+    applyPatch(operations, { mergeKey });
     return my;
+  };
+  /** Preview an existing symbol without changing project data or history. */
+  my.previewSequenceFeature = (value) => {
+    if (!value) {
+      if (scenePreview?.type === "feature-position") { scenePreview = null; scheduleScenePaint(); }
+      return my;
+    }
+    const locus = model.index?.locusById.get(value.locusId);
+    const feature = locus?.features?.find((entry) => entry.uid === value.featureId), bio = locus?.bio || locus;
+    if (!feature || !Number.isFinite(value.start) || !Number.isFinite(value.end) || value.start < bio.start || value.end > bio.end || value.end < value.start) return my;
+    const role = value.role ?? feature.role, strand = value.strand ?? feature.strand;
+    if (!sbolRole(role) || ![-1, 0, 1].includes(strand) ||
+        (["promoter", "transcription_start_site"].includes(sbolRole(role)) && strand === 0) ||
+        (value.colour != null && !parseColour(value.colour))) return my;
+    if (scenePreview && scenePreview.type !== "feature-position") return my;
+    scenePreview = { type: "feature-position", locusUid: value.locusId,
+      feature: { uid: value.featureId, start: value.start, end: value.end, role, strand,
+        name: value.name ?? feature.name, colour: value.colour === undefined ? feature.colour : value.colour } };
+    scheduleScenePaint(); return my;
   };
   my.rotateTreeNode = (uid) => { cancelTreePresentationPreview(); rendererInteractions.rotateTreeNode(uid); return my; };
   /** Transient tree styles; patch commits once, null cancels the preview. */

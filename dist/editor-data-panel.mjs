@@ -1,5 +1,5 @@
-import { d as defineDataPanel } from './editor/data-panel-bb0194b2.mjs';
-import './editor/annotation-editor-9c5a7f57.mjs';
-import './editor/search-field-9dade32f.mjs';
+import { d as defineDataPanel } from './editor/data-panel-debfc7f3.mjs';
+import './editor/editor-263bfcf3.mjs';
+import './editor/trimIndicators-44f1c5f6.mjs';
 
 if (globalThis.customElements) defineDataPanel();

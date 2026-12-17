@@ -1,7 +1,7 @@
 import { createWebGpuRenderer } from "./webgpu.js";
 import { renderCanvas } from "./canvas.js";
 
-const overlayLayers = ["tree", "trimIndicators", "geneLabels", "linkLabels", "clusterLabels", "annotationLabels", "chrome"];
+const overlayLayers = ["tree", "features", "trimIndicators", "domains", "geneLabels", "linkLabels", "clusterLabels", "annotationLabels", "chrome"];
 
 export function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
   paintOverlay = renderCanvas, paintFallback = renderCanvas, onStatus = () => {} } = {}) {

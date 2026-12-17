@@ -28,6 +28,8 @@
     "FACTORISED_LINKS.md",
     "TREE_SCHEMA.md",
     "ANNOTATION_SCHEMA.md",
+    "SBOL_FEATURES.md",
+    "GENE_DOMAINS.md",
     "LICENSE"
   ],
   "scripts": {

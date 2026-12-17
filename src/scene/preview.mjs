@@ -521,6 +521,7 @@ export function linkVisibleForPreview(scene, link, preview, config) {
 
 export function recordsForPreview(scene, preview, { includeClusters = false } = {}) {
   if (!preview) return null;
+  if (preview.type === "feature-position") return { loci: new Set([preview.locusUid]), genes: new Set(), links: new Set() };
   if (preview.type === "cluster-drag" && !includeClusters) {
     return {
       // Genes, tracks, and instanced link ribbons all resolve their row

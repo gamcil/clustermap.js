@@ -1,8 +1,10 @@
+import { domainGeneFill } from "../genes/domains.mjs";
 // Deliberately small, direct WebGPU renderer for the renderer-neutral scene.
 // It owns dense geometric marks and annotation rectangles. Canvas still draws
 // text and other decorations; SVG provides static export.
 
 import { color } from "d3-color";
+import { sbolTrackSegments } from "../features/sbol.mjs";
 import { sameCoordinate } from "../utils/values.mjs";
 import { worldViewport } from "../scene/camera.mjs";
 import { sceneRecordsInViewport } from "../scene/viewport.mjs";
@@ -371,11 +373,11 @@ function transparent(colour) {
   return [colour[0], colour[1], colour[2], 0];
 }
 
-function geneVertices(gene, scales, preview = null, clusterSlot = 0, strokeWidth = 1, strokeColour = "black") {
+function geneVertices(gene, scales, preview = null, clusterSlot = 0, strokeWidth = 1, strokeColour = "black", domainSettings = null) {
   const fill = [];
   const edge = [];
   const visible = geneVisibleForPreview(preview, gene);
-  const colour = rgba(gene.source.colour || scales.colour(scales.group(gene.source.uid)));
+  const colour = rgba(domainGeneFill(gene.source, domainSettings, gene.source.colour || scales.colour(scales.group(gene.source.uid))));
   pushGene(
     fill,
     edge,
@@ -482,6 +484,14 @@ function buildLinkRecords(scene, links, scales, config, locusSlots, device, offs
   for (const link of retained) {
     const record = linkRecordForGpu(scene, link, scales, config, locusSlots, offsetX, offsetY, values, indexByUid.size * 16);
     if (!record) continue;
+    if (scene.animationLinkIds && link.anchors) {
+      // Interpolated scene genes retain target bounds; their polygon and link
+      // anchors carry the actual in-flight geometry. Use those anchors here,
+      // with no locus transform, when rebuilding for non-translation frames.
+      const offset = indexByUid.size * 16;
+      values.set(link.anchors.slice(0, 3), offset); values[offset + 3] = 0;
+      values.set(link.anchors.slice(3, 6), offset + 4); values[offset + 7] = 0;
+    }
     indexByUid.set(link.source.uid, indexByUid.size);
   }
   return { values, indexByUid };
@@ -493,14 +503,11 @@ function trackVertices(locus, config, preview = null, clusterSlot = 0) {
   const y = preview?.type === "cluster-drag" ? 0 : previewY;
   const track = geometry.track || locus.track;
   const vertices = [];
-  pushStrokeSegment(
-    vertices,
-    [locus.x + track.x1 + x, locus.y + track.y + y],
-    [locus.x + track.x2 + x, locus.y + track.y + y],
-    rgba(config.locus.trackBar.colour, [0.07, 0.07, 0.07, 1]),
-    clusterSlot,
-    config.locus.trackBar.stroke
-  );
+  const start = locus.x + track.x1 + x, end = locus.x + track.x2 + x;
+  for (const [first, second] of sbolTrackSegments(locus, config, start, end, preview)) {
+    pushStrokeSegment(vertices, [first, locus.y + track.y + y], [second, locus.y + track.y + y],
+      rgba(config.locus.trackBar.colour, [0.07, 0.07, 0.07, 1]), clusterSlot, config.locus.trackBar.stroke);
+  }
   return new Float32Array(vertices);
 }
 
@@ -559,7 +566,7 @@ function buildGeometry(scene, scales, config) {
       scales,
       null,
       locusSlots.get(gene.locus.source.uid),
-      config.gene.shape.strokeWidth, config.gene.shape.stroke
+      config.gene.shape.strokeWidth, config.gene.shape.stroke, config.gene.domains
     );
     ranges.genes.set(gene.source.uid, {
       genes: genes.append(vertices.genes),
@@ -1244,7 +1251,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         scales,
         nextPreview,
         geometry.locusSlots.get(gene.locus.source.uid),
-        config.gene.shape.strokeWidth, config.gene.shape.stroke
+        config.gene.shape.strokeWidth, config.gene.shape.stroke, config.gene.domains
       );
       write("genes", ranges.genes, vertices.genes);
       write("geneEdges", ranges.geneEdges, vertices.geneEdges);
@@ -1340,7 +1347,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
         const ranges = geometry.ranges.genes.get(gene.source.uid);
         const target = nextScene.genes.get(gene.source.uid);
         if (!ranges || !target) continue;
-        const vertices = geneVertices(target, scales, null, slot, config.gene.shape.strokeWidth, config.gene.shape.stroke);
+        const vertices = geneVertices(target, scales, null, slot, config.gene.shape.strokeWidth, config.gene.shape.stroke, config.gene.domains);
         commit("genes", ranges.genes, translateVertices(vertices.genes, x, y, 7));
         commit("geneEdges", ranges.geneEdges, translateVertices(vertices.geneEdges, x, y, 10));
       }
@@ -1482,7 +1489,7 @@ async function initializeWebGpuRenderer(canvas, device, { onError = () => {} } =
           config.link.asLine ? 1 : 0,
           config.link.straight ? 1 : 0,
           config.link.strokeWidth,
-          animatedFrame ? 0 : linkRowInset(config),
+          animatedFrame || nextScene.animationLinkIds ? 0 : linkRowInset(config),
         ])
       );
       const encoder = device.createCommandEncoder();

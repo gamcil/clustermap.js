@@ -122,7 +122,7 @@ export function createCanvasBackend({ render = renderCanvas,
       layers: CANVAS_LAYERS.filter((layer) => layer !== "links" && layer !== "linkLabels"), clear: false });
     const locusFrame = screenFrame(recordBounds(scene, records.locus), size, camera);
     render({ ...options, canvas: locusCanvas, camera: { ...camera, x: camera.x - locusFrame.x, y: camera.y - locusFrame.y },
-      dimensions: locusFrame, include: records.locus, layers: ["tracks", "trimIndicators", "genes"] });
+      dimensions: locusFrame, include: records.locus, layers: ["tracks", "trimIndicators", "genes", "domains"] });
     cached = { scene, locusUid, canvas, camera: { ...camera }, config, tree, pixelRatio,
       width: size.width, height: size.height, baseCanvas, locusCanvas, locusFrame, records,
       dirtyFrame: screenFrame(recordBounds(scene, records.dynamic), size, camera) };
@@ -154,8 +154,10 @@ export function createCanvasBackend({ render = renderCanvas,
       context.restore();
     }
     if (records.stationaryGenes.size) render({ ...options, preview: null,
-      include: { genes: records.stationaryGenes }, layers: ["genes", "geneLabels"] });
-    render({ ...options, include: { loci: records.locus.loci }, layers: ["trimIndicators", "clusterLabels"] });
+      include: { genes: records.stationaryGenes }, layers: ["genes", "domains", "geneLabels"] });
+    // Feature glyphs are drawn live, so labels stay legible instead of being
+    // mirrored as part of the cached locus bitmap during the flip.
+    render({ ...options, include: { loci: records.locus.loci }, layers: ["features", "trimIndicators", "clusterLabels"] });
     return dirtyFrame;
   };
 

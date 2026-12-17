@@ -60,8 +60,8 @@ for (const shape of ["circle", "square", "arrow"]) test(`${shape} symbol borders
   const base = fixture(shape).scene.chrome.legend;
   const { runtime, scene, calls, canvas } = fixture(shape, { symbolScale: 2, symbolBorderWidth: 4, symbolBorderColour: "#abcdef" });
   const legend = scene.chrome.legend, box = legend.symbol.bounds, before = base.symbol.bounds;
-  assert.equal(box.maxX - box.minX, (before.maxX - before.minX) * 2 + 4);
-  assert.equal(box.maxY - box.minY, (before.maxY - before.minY) * 2 + 4);
+  assert.equal(box.maxX - box.minX, (before.maxX - before.minX - 1) * 2 + 4);
+  assert.equal(box.maxY - box.minY, (before.maxY - before.minY - 1) * 2 + 4);
   assert.equal(legend.items[0].textY, base.items[0].textY);
   assert.equal(legend.fontSize, base.fontSize);
   assert.ok(legend.items[0].textX >= box.maxX + 6);

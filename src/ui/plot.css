@@ -14,9 +14,17 @@
 .cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }
 .cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }
 .cm-chart > input.colourPicker { position:absolute; opacity:0; }
-.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }
+.cm-chart > div.tooltip { position:absolute; max-height:calc(100vh - 16px); overflow-y:auto; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }
 .cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }
+.cm-chart .tooltip-contents.cm-gene-tooltip { width:290px; }
 .cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }
+.cm-chart .cm-gene-anchor { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.cm-chart .cm-gene-anchor > span { white-space:nowrap; }
+.cm-chart .cm-gene-anchor-buttons { display:flex; flex:0 0 auto; min-width:max-content; margin-left:auto; }
+.cm-chart .cm-gene-anchor-buttons button { flex:0 0 auto; min-width:max-content; padding-inline:3px; border-radius:0; white-space:nowrap; }
+.cm-chart .cm-gene-anchor-buttons button + button { margin-left:-1px; }
+.cm-chart .cm-gene-anchor-buttons button:first-child { border-radius:4px 0 0 4px; }
+.cm-chart .cm-gene-anchor-buttons button:last-child { border-radius:0 4px 4px 0; }
 /* Compact, explicit labels keep tree actions understandable without a legend. */
 .cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }
 .cm-chart > .cm-tree-node-actions[hidden] { display:none; }
@@ -32,3 +40,18 @@
 .cm-chart > .cm-organization-controls { position:absolute; inset:0; z-index:3; pointer-events:none; }
 .cm-organization-controls button { position:absolute; width:20px; height:20px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:14px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; }
 .cm-organization-controls button:hover, .cm-organization-controls button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:2px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }
+
+.cm-chart .cm-domain-help { color:var(--cm-muted,var(--_cm-muted,#687586)); }
+.cm-chart .cm-gene-domains { display:grid; gap:4px; max-height:220px; overflow:auto; }
+.cm-chart .cm-gene-domain-card { position:relative; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; }
+.cm-chart .cm-gene-domain > summary { padding:5px 34px 5px 7px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
+.cm-chart .cm-domain-visibility { position:absolute; top:2px; right:3px; display:grid; place-items:center; width:24px; height:24px; min-height:0; padding:3px; border:0; background:transparent; color:inherit; cursor:pointer; }
+.cm-chart .cm-domain-visibility svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.cm-chart .cm-domain-hidden > .cm-gene-domain > summary { opacity:.6; }
+.cm-chart .cm-domain-swatch { float:right; width:14px; height:14px; margin:1px 0 0 6px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); box-sizing:border-box; }
+.cm-chart .cm-domain-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cm-chart .cm-gene-property { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.cm-chart .cm-gene-domain-fields { display:grid; gap:5px; padding:6px 8px 8px; }
+.cm-chart .cm-gene-domain-fields label { display:grid; grid-template-columns:75px minmax(0,1fr); gap:6px; align-items:center; }
+.cm-chart .cm-gene-domain-fields input[type=color] { width:30px; }
+.cm-chart .cm-domain-error { color:var(--cm-danger,var(--_cm-danger,#b42318)); }

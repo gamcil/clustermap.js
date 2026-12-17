@@ -138,8 +138,12 @@ export function legendContentBounds(legend, measureText = null) {
     bounds.minY = Math.min(bounds.minY, minY); bounds.maxY = Math.max(bounds.maxY, maxY);
   };
   if (!legend.visible || !legend.items.length) return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  for (const heading of legend.headings || []) {
+    const box = textBounds(heading.label, { fontSize: legend.fontSize, fontFamily: legend.fontFamily, baseline: "middle" }, measureText);
+    include(heading.x + box.minX, heading.x + box.maxX, heading.y + box.minY, heading.y + box.maxY);
+  }
   for (const item of legend.items) {
-    const symbol = legend.symbol.bounds;
+    const symbol = (item.symbol || legend.symbol).bounds;
     include(item.x + symbol.minX, item.x + symbol.maxX, item.y + symbol.minY, item.y + symbol.maxY);
     const addText = (value, fontSize, y) => {
       if (!value) return;
@@ -147,7 +151,7 @@ export function legendContentBounds(legend, measureText = null) {
       include(item.x + item.textX + text.minX, item.x + item.textX + text.maxX,
         item.y + y + text.minY, item.y + y + text.maxY);
     };
-    addText(item.label, legend.fontSize, item.textY);
+    addText(item.label, item.fontSize || legend.fontSize, item.textY);
     addText(item.subtitle, legend.subtitleFontSize, item.subtitleY);
   }
   return bounds;

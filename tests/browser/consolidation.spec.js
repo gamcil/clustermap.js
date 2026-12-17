@@ -33,6 +33,204 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("SBOL size control follows feature availability", async ({ page }) => {
+  await page.getByRole("button", { name: "Edit plot", exact: true }).focus();
+  await page.getByRole("button", { name: "Edit plot", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "Plot settings" });
+  await menu.getByRole("button", { name: "Genes", exact: true }).click();
+  const size = menu.getByRole("spinbutton", { name: "SBOL symbol size" });
+  await expect(size).toBeDisabled();
+  await page.evaluate(() => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].features = [{ uid: "promoter", role: "promoter", start: 2000, end: 2000, strand: 1 }];
+    chart.data(next);
+  });
+  await expect(size).toBeEnabled();
+  await size.fill("1.5"); await size.press("Tab");
+  expect(await page.evaluate(() => chart.config().feature.size)).toBe(1.5);
+});
+
+test("sequence features can be placed, edited in the data panel, and undone", async ({ page }) => {
+  await page.evaluate(async () => {
+    await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await panel.getByRole("button", { name: "Place on plot" }).click();
+  await expect(page.getByRole("dialog", { name: "Place sequence feature" })).toBeVisible();
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2);
+  const dialog = page.getByRole("dialog", { name: "Sequence feature settings" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("spinbutton", { name: "Position" })).toBeVisible();
+  await expect(dialog.getByRole("spinbutton", { name: "End" })).toBeHidden();
+  await dialog.getByRole("textbox", { name: "Name (optional)" }).fill("Test promoter");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].features?.length)).toBe(1);
+  const glyph = await page.locator("path.sbolFeature").first().boundingBox();
+  await page.mouse.click(glyph.x + glyph.width * 0.5, glyph.y + glyph.height * (3 / 13));
+  await expect(page.getByRole("dialog", { name: "Sequence feature settings" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Sequence feature settings" }).getByRole("button", { name: "Close", exact: true }).click();
+  const saved = await page.evaluate(() => chart.exportProject());
+  expect(saved.data.clusters[0].loci[0].features[0].name).toBe("Test promoter");
+  await expect(panel.getByText(/Test promoter/)).toBeVisible();
+  await panel.getByRole("button", { name: "Edit Test promoter" }).click();
+  await panel.getByRole("textbox", { name: "Name (optional)" }).fill("Edited promoter");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel.getByText(/Edited promoter/)).toBeVisible();
+  await page.evaluate(() => chart.undo());
+  await expect(panel.getByText(/Test promoter/)).toBeVisible();
+  await page.evaluate(() => { chart.undo(); chart.undo(); });
+  await expect(panel.getByText(/Test promoter/)).toHaveCount(0);
+  await page.evaluate((project) => chart.loadProject(project), saved);
+  await expect(panel.getByText(/Test promoter/)).toBeVisible();
+  await panel.getByRole("button", { name: "Delete Test promoter" }).click();
+  await expect(panel.getByText(/Test promoter/)).toHaveCount(0);
+  await page.evaluate(() => chart.undo());
+  await expect(panel.getByText(/Test promoter/)).toBeVisible();
+});
+
+test("sequence features can be placed on Canvas", async ({ page }) => {
+  await page.evaluate(() => chart.config({ plot: { renderer: "canvas" } }));
+  await page.evaluate(async () => { await import("/dist/editor-data-panel.mjs"); const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel); });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await panel.getByRole("button", { name: "Place on plot" }).click();
+  await expect(page.getByRole("dialog", { name: "Place sequence feature" })).toBeVisible();
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2);
+  const dialog = page.getByRole("dialog", { name: "Sequence feature settings" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].features?.length)).toBe(1);
+});
+
+test("the feature table preserves imported intervals and supports search", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].features = [{ uid: "interval", role: "SO:0000167", start: 2000, end: 2100, strand: 1, name: "Imported promoter" }];
+    chart.data(next); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await expect(panel.getByRole("region", { name: "Sequence features" }).getByText("Imported promoter")).toBeVisible();
+  const collapse = panel.getByRole("button", { name: "Collapse Cluster a / Sequence a" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
+  await expect(panel.getByText("Imported promoter")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Expand Cluster a / Sequence a" }).click();
+  await expect(panel.getByText("Imported promoter")).toBeVisible();
+  await panel.getByRole("button", { name: "Collapse visible" }).click();
+  await expect(panel.getByText("Imported promoter")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Expand visible" }).click();
+  await panel.getByRole("searchbox", { name: "Search sequence features" }).fill("missing");
+  await expect(panel.getByText("Imported promoter")).toHaveCount(0);
+  await panel.getByRole("searchbox", { name: "Search sequence features" }).fill("");
+  await panel.getByRole("button", { name: "Edit Imported promoter" }).click();
+  await expect(panel.getByRole("combobox", { name: "Coordinates" })).toHaveValue("interval");
+  await expect(panel.getByRole("spinbutton", { name: "Start" })).toHaveValue("2000");
+  await expect(panel.getByRole("spinbutton", { name: "End" })).toHaveValue("2100");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].end)).toBe(2100);
+});
+
+test("editing a feature updates data immediately and supports undo", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].features = [{ uid: "point", role: "promoter", start: 2000, end: 2000, strand: 1, name: "Promoter" }];
+    chart.data(next); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const glyph = page.locator("path.sbolFeature").first();
+  const before = await glyph.getAttribute("d"), panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await panel.getByRole("button", { name: "Edit Promoter" }).click();
+  await panel.getByRole("spinbutton", { name: "Position" }).fill("4000");
+  await expect.poll(() => glyph.getAttribute("d")).not.toBe(before);
+  await panel.getByRole("combobox", { name: "Type" }).selectOption("operator");
+  await expect(glyph).toHaveAttribute("data-role", "operator");
+  await panel.getByRole("textbox", { name: "Colour (optional)" }).fill("#ff0000");
+  await expect(glyph).toHaveAttribute("stroke", "#ff0000");
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(4000);
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].role)).toBe("operator");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await page.evaluate(() => { chart.undo(); chart.undo(); chart.undo(); });
+  await expect.poll(() => glyph.getAttribute("d")).toBe(before);
+  await expect(glyph).toHaveAttribute("data-role", "promoter");
+});
+
+test("feature positions update on Canvas and can be undone", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].features = [{ uid: "point", role: "operator", start: 2000, end: 2000, strand: 0, name: "Operator" }];
+    chart.config({ plot: { renderer: "canvas" } }); chart.data(next);
+    await import("/dist/editor-data-panel.mjs"); const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await panel.getByRole("button", { name: "Edit Operator" }).click();
+  const bitmap = () => page.locator("canvas.clusterMapCanvas").evaluate((canvas) => canvas.toDataURL());
+  const before = await bitmap();
+  await panel.getByRole("spinbutton", { name: "Position" }).fill("4000");
+  await expect.poll(bitmap).not.toBe(before);
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(4000);
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await page.evaluate(() => chart.undo());
+  await expect.poll(bitmap).toBe(before);
+});
+
+test("typing a feature position forms one undo step", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].features = [{ uid: "point", role: "promoter", start: 2000, end: 2000, strand: 1, name: "Promoter" }];
+    chart.data(next); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await panel.getByRole("button", { name: "Edit Promoter" }).click();
+  const position = panel.getByRole("spinbutton", { name: "Position" });
+  await position.fill(""); await position.pressSequentially("3500");
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(3500);
+  await page.evaluate(() => chart.undo());
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(2000);
+});
+
+test("the selected feature handle moves an interval without moving its locus", async ({ page }) => {
+  await page.evaluate(() => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].features = [{ uid: "point", role: "promoter", start: 2000, end: 2100, strand: 1, name: "Promoter" }];
+    chart.data(next); chart.clearHistory();
+  });
+  await expect(page.locator(".cm-feature-move-handle")).toHaveCount(1);
+  const glyph = await page.locator("path.sbolFeature").first().boundingBox();
+  await page.mouse.click(glyph.x + glyph.width * 0.5, glyph.y + glyph.height * (3 / 13));
+  const handle = page.getByRole("button", { name: "Move sequence feature" });
+  await expect(handle).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Sequence feature settings" });
+  await expect(dialog.locator("label.cm-feature-type-row svg[aria-label='Symbol preview']")).toBeVisible();
+  const menuBounds = await dialog.boundingBox(), handleBounds = await handle.boundingBox();
+  expect(menuBounds.y).toBeGreaterThanOrEqual(glyph.y + glyph.height);
+  expect(menuBounds.x >= glyph.x + glyph.width || menuBounds.x + menuBounds.width <= glyph.x ||
+    menuBounds.y >= glyph.y + glyph.height || menuBounds.y + menuBounds.height <= glyph.y).toBe(true);
+  expect(menuBounds.x >= handleBounds.x + handleBounds.width || menuBounds.x + menuBounds.width <= handleBounds.x ||
+    menuBounds.y >= handleBounds.y + handleBounds.height || menuBounds.y + menuBounds.height <= handleBounds.y).toBe(true);
+  const box = await handle.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const beforeLocus = await page.evaluate(() => chart.screenBounds({ loci: ["locus-a"] }));
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y, { steps: 4 });
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(2000);
+  await page.keyboard.press("Escape"); await page.mouse.up();
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(2000);
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y, { steps: 4 }); await page.mouse.up();
+  const moved = await page.evaluate(() => ({ feature: chart.data().clusters[0].loci[0].features[0], locus: chart.screenBounds({ loci: ["locus-a"] }) }));
+  expect(moved.feature.start).toBeGreaterThan(2000); expect(moved.feature.end - moved.feature.start).toBe(100);
+  expect(moved.locus.left).toBeCloseTo(beforeLocus.left, 2);
+  await page.evaluate(() => chart.undo());
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].features[0].start)).toBe(2000);
+});
+
 test("merge-height row cuts apply, undo and restore through the tree controls", async ({ page }) => {
   await page.evaluate(() => {
     const tree = chart.tree(); tree.distance = { kind: "mergeHeight" };
@@ -61,17 +259,17 @@ test("merge-height row cuts apply, undo and restore through the tree controls", 
   const height = dialog.getByRole("spinbutton", { name: "Collapse cut height" });
   const slider = dialog.getByRole("slider", { name: "Collapse cut height slider" });
   await page.evaluate(() => chart.clearHistory());
-  await slider.evaluate((input) => { input.value = "0.1"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await slider.evaluate((input) => { input.value = "0.3"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await slider.evaluate((input) => { input.value = "125"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await slider.evaluate((input) => { input.value = "375"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await expect(height).toHaveValue("0.3");
-  await expect(dialog.getByText(/2 visible rows/)).toBeVisible();
-  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(2);
-  expect(await page.evaluate(() => chart.tree().presentation.collapseCut.height)).toBe(0.3);
+  await expect(dialog.getByText(/3 visible rows/)).toBeVisible();
+  expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(3);
   await slider.evaluate((input) => { input.value = "0"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(await page.evaluate(() => new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("g.cluster").length)).toBe(3);
   await expect(dialog.getByText(/3 visible rows/)).toBeVisible();
-  await slider.evaluate((input) => { input.value = "0.3"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await slider.evaluate((input) => { input.value = "375"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await slider.evaluate((input) => input.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(await page.evaluate(() => chart.tree().presentation.collapseCut.height)).toBeCloseTo(0.3003, 4);
   expect(await page.evaluate(() => new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll(".tree-cut").length)).toBe(1);
   await page.evaluate(() => chart.undo());
   expect(await page.evaluate(() => chart.visibleData().clusters.length)).toBe(3);
@@ -841,7 +1039,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await page.evaluate(async (renderer) => {
       await import("/dist/editor-appearance-panel.mjs");
       window.legendClicks = [];
-      chart.config({ legend: { show: true, onClickSymbol: (_, group) => legendClicks.push(group.uid) } });
+      chart.config({ legend: { show: true, symbol: "circle", onClickSymbol: (_, group) => legendClicks.push(group.uid) } });
       const symbol = document.querySelector("g.legend .legend-symbol").getBoundingClientRect();
       const surface = document.querySelector("#plot svg").getBoundingClientRect(), camera = chart.state().camera;
       window.legendPoint = { x: (symbol.x + symbol.width / 2 - surface.left - camera.x) / camera.k,
@@ -1416,8 +1614,21 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await expect(labelButton).toHaveCSS("opacity", "1");
     await labelButton.click();
     const labelMenu = page.getByRole("dialog", { name: "Cluster labels settings" });
-    await expect(labelMenu.getByText("These settings apply to all cluster labels.")).toBeVisible();
-    await labelMenu.getByRole("combobox", { name: "Label alignment" }).selectOption("right");
+    expect((await labelMenu.boundingBox()).width).toBe(280);
+    await expect(labelMenu.locator("header")).toHaveCSS("border-bottom-width", "0px");
+    await expect(labelMenu.getByText(/These settings apply to/)).toHaveCount(0);
+    const alignmentChoices = labelMenu.getByRole("group", { name: "Label alignment" });
+    const labelSection = labelMenu.locator('[data-appearance-section="clusters-loci"] [data-settings-group]').filter({ hasText: "Align cluster labels" });
+    await expect(labelSection).toHaveCSS("border-top-width", "0px");
+    await expect(alignmentChoices.getByRole("button")).toHaveText(["Left", "Right"]);
+    await alignmentChoices.getByRole("button", { name: "Right" }).click();
+    expect((await alignmentChoices.boundingBox()).width).toBeLessThanOrEqual(110);
+    await expect(labelMenu.locator('label:has([data-config="cluster.labelAlignment"]) > span')).toHaveCSS("white-space", "nowrap");
+    for (const path of ["cluster.nameFontSize", "cluster.lociFontSize"]) {
+      const text = labelMenu.locator(`label:has([data-config="${path}"]) > span`);
+      const metrics = await text.evaluate((node) => ({ height: node.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(node).lineHeight) }));
+      expect(metrics.height).toBeLessThanOrEqual(metrics.lineHeight + 1);
+    }
     await expect(labelMenu.getByRole("spinbutton", { name: "Cluster spacing" })).toHaveCount(0);
     await labelMenu.getByRole("button", { name: "Close plot settings" }).click();
     const point = await page.evaluate(() => {
@@ -1436,36 +1647,105 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await expect(plotButton).toHaveCSS("opacity", "1");
     await plotButton.click();
     const plotMenu = page.getByRole("dialog", { name: "Plot settings" });
-    await expect(plotMenu.getByText("These settings apply to all clusters in the figure.")).toBeVisible();
+    await expect(plotMenu.getByText(/These settings apply to/)).toHaveCount(0);
     const tree = await page.evaluate(() => chart.screenBounds({ treeNodes: ["pair"] }));
     await page.mouse.move((tree.left + tree.right) / 2, (tree.top + tree.bottom) / 2);
     await expect(page.locator(".cm-tree-node-actions:not([hidden])")).toHaveCount(0);
     await expect(page.locator(".cm-plot-edit-frame:not([hidden])")).toHaveCount(0);
     await expect(plotMenu).toBeVisible();
     const categories = plotMenu.getByRole("navigation", { name: "Plot settings categories" });
+    const categoryBoxes = await categories.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+    expect(new Set(categoryBoxes).size).toBe(1);
     await expect(categories.getByRole("button", { name: "General" })).toHaveAttribute("aria-pressed", "true");
-    await expect(plotMenu.getByRole("combobox", { name: "Label alignment" })).toHaveCount(0);
-    const scale = plotMenu.getByRole("spinbutton", { name: "Scale factor" });
+    const figureGroup = plotMenu.locator('[data-appearance-section="plot"] [data-settings-group]');
+    const scaleGroup = plotMenu.locator('[data-appearance-section="plot-navigation"] [data-settings-group]').first();
+    await expect(figureGroup.locator("strong")).toHaveText("Figure");
+    await expect(scaleGroup.locator("strong")).toHaveText("Horizontal scale");
+    await expect(figureGroup.locator("strong")).toHaveCSS("display", "flex");
+    await expect(scaleGroup.locator("strong")).toHaveCSS("display", "flex");
+    await expect(plotMenu.getByRole("group", { name: "Label alignment" })).toHaveCount(0);
+    const scale = plotMenu.getByRole("spinbutton", { name: "Horizontal scale width" });
     await expect(scale).toBeVisible();
-    await expect(plotMenu.getByRole("checkbox", { name: "Scale genes" })).toBeVisible();
+    const layout = plotMenu.getByRole("group", { name: "Gene layout" });
+    await expect(layout.getByRole("button", { name: "To scale" })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => layout.getByRole("button").evaluateAll((buttons) => buttons.every((button) => button.scrollWidth <= button.clientWidth))).toBe(true);
     await scale.fill("18"); await scale.press("Tab");
     expect(await page.evaluate(() => chart.config().plot.scaleFactor)).toBe(18);
-    const advanced = plotMenu.locator("summary:visible").filter({ hasText: "Advanced" });
-    await expect(advanced).toHaveCount(1);
-    await advanced.click();
+    await layout.getByRole("button", { name: "Equal width" }).click();
+    expect(await page.evaluate(() => chart.config().plot.scaleGenes)).toBe(false);
+    await expect(plotMenu.getByText("Width per gene")).toBeVisible();
+    await expect(plotMenu.getByText(/Equal-width layout hides the scale bar/)).toBeVisible();
+    await page.evaluate(() => chart.undo());
+    await expect(plotMenu.getByText("Width per 1 kb")).toBeVisible();
+    await expect(plotMenu.locator("summary:visible").filter({ hasText: "Advanced" })).toHaveCount(0);
     await expect(plotMenu.getByRole("spinbutton", { name: "Transition (ms)" })).toBeVisible();
     await expect(plotMenu.getByRole("combobox", { name: "Renderer" })).toBeVisible();
-    await expect(plotMenu.getByRole("checkbox", { name: "Show minimap" })).toBeVisible();
+    const minimap = plotMenu.getByRole("checkbox", { name: "Show minimap" });
+    await expect(minimap).toBeVisible();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Minimap width" })).toBeHidden();
+    await minimap.check(); await expect(plotMenu.getByRole("spinbutton", { name: "Minimap width" })).toBeVisible();
+    await page.evaluate(() => chart.undo());
     await expect.poll(async () => { const rect = await plotMenu.boundingBox(); return rect.y + rect.height <= 942; }).toBe(true);
     await categories.getByRole("button", { name: "Genes" }).click();
     await expect(plotMenu.getByRole("checkbox", { name: "Show gene labels" })).toBeVisible();
-    await advanced.click();
+    await expect(plotMenu.getByRole("combobox", { name: "Label field" })).toBeHidden();
+    await plotMenu.getByRole("checkbox", { name: "Show gene labels" }).check();
+    await expect(plotMenu.getByRole("combobox", { name: "Label field" })).toBeVisible();
+    await plotMenu.getByRole("checkbox", { name: "Show gene labels" }).uncheck();
+    await page.evaluate(() => { chart.undo(); chart.undo(); });
+    await expect(plotMenu.getByRole("spinbutton", { name: "Body height" })).toHaveAttribute("min", "0");
+    await expect(plotMenu.locator('[data-config="gene.label.rotation"]')).not.toHaveAttribute("min", /.+/);
+    await expect(plotMenu.locator('[data-config="gene.label.start"]')).toHaveAttribute("max", "1");
+    const sbolSize = plotMenu.getByRole("spinbutton", { name: "SBOL symbol size" });
+    await expect(sbolSize).toHaveValue("1");
+    await expect(sbolSize).toBeDisabled();
     await expect(plotMenu.getByRole("spinbutton", { name: "Body height" })).toBeVisible();
+    const preview = plotMenu.getByRole("img", { name: "Gene arrow shape preview" });
+    await expect(plotMenu.getByRole("spinbutton", { name: "Tip height" })).toBeVisible();
+    const dimensions = await Promise.all(["Body height", "Tip height", "Tip length"].map((name) => plotMenu.getByRole("spinbutton", { name }).boundingBox()));
+    expect(Math.max(...dimensions.map((box) => box.y)) - Math.min(...dimensions.map((box) => box.y))).toBeLessThan(1);
+    await expect(preview).toHaveAttribute("viewBox", "0 0 180 60");
+    const points = await preview.locator("polygon").getAttribute("points");
+    const bodyGuide = await preview.locator('[data-guide="body"]').getAttribute("d");
+    await expect(preview.locator("[data-guide]")).toHaveCount(3);
+    await plotMenu.getByRole("spinbutton", { name: "Body height" }).fill("24");
+    await plotMenu.getByRole("spinbutton", { name: "Body height" }).press("Tab");
+    await expect(preview.locator("polygon")).not.toHaveAttribute("points", points);
+    await expect(preview).toHaveAttribute("viewBox", "0 0 180 60");
+    await expect(preview.locator('[data-guide="body"]')).not.toHaveAttribute("d", bodyGuide);
+    await plotMenu.getByRole("spinbutton", { name: "Body height" }).focus();
+    await expect(preview.locator('[data-guide="body"]')).toHaveCSS("stroke-width", "2px");
+    const strokeWidth = await plotMenu.getByRole("spinbutton", { name: "Stroke width" }).boundingBox();
+    const strokeColour = await plotMenu.getByLabel("Stroke colour", { exact: true }).boundingBox();
+    expect(Math.abs(strokeWidth.y + strokeWidth.height / 2 - strokeColour.y - strokeColour.height / 2)).toBeLessThan(1);
+    await page.evaluate(() => chart.undo());
     await categories.getByRole("button", { name: "Links" }).click();
     await expect(plotMenu.getByRole("checkbox", { name: "Show links" })).toBeVisible();
+    const shapeChoices = plotMenu.getByRole("group", { name: "Link shape" });
+    const toggleSizes = await Promise.all(["Link shape", "Link path", "Link endpoints"].map((name) => plotMenu.getByRole("group", { name }).boundingBox()));
+    expect(Math.max(...toggleSizes.map((box) => box.width)) - Math.min(...toggleSizes.map((box) => box.width))).toBeLessThan(1);
+    await shapeChoices.getByRole("button", { name: "Ribbons" }).focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await page.evaluate(() => chart.config().link.asLine)).toBe(true);
+    await expect(shapeChoices.getByRole("button", { name: "Lines" })).toHaveAttribute("aria-pressed", "true");
+    await page.evaluate(() => chart.undo());
+    await expect(plotMenu.getByRole("group", { name: "Link path" })).toBeVisible();
+    await plotMenu.getByRole("group", { name: "Link path" }).getByRole("button", { name: "Straight" }).click();
+    expect(await page.evaluate(() => chart.config().link.straight)).toBe(true);
+    await page.evaluate(() => chart.undo());
+    await expect(plotMenu.getByRole("spinbutton", { name: "Link padding" })).toBeHidden();
+    await plotMenu.getByRole("group", { name: "Link endpoints" }).getByRole("button", { name: "Outside" }).click();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Link padding" })).toBeVisible();
+    await page.evaluate(() => chart.undo());
+    await expect(plotMenu.getByRole("checkbox", { name: "Use group colour" })).toBeVisible();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Stroke width" })).toBeVisible();
     await categories.getByRole("button", { name: "Clusters & loci" }).click();
-    await advanced.click();
+    await expect(plotMenu.getByRole("spinbutton", { name: "Minimum genes" })).toBeVisible();
+    await expect(plotMenu.getByText(/rows shown.*eligible/)).toBeVisible();
     await expect(plotMenu.getByRole("spinbutton", { name: "Track stroke" })).toBeVisible();
+    const weight = plotMenu.getByRole("spinbutton", { name: "Trim indicator weight" });
+    await expect(weight).toHaveValue("600");
+    expect((await weight.boundingBox()).width).toBeGreaterThanOrEqual(70);
     await plotMenu.getByRole("spinbutton", { name: "Cluster spacing" }).fill("80");
     await plotMenu.getByRole("spinbutton", { name: "Cluster spacing" }).press("Tab");
     expect(await page.evaluate(() => chart.config().cluster.spacing)).toBe(80);
@@ -1504,7 +1784,9 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       await page.mouse.up();
       const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByText(/These settings apply to/)).toBeVisible();
+      expect((await dialog.boundingBox()).width).toBe(280);
+      await expect(dialog.locator("header")).toHaveCSS("border-bottom-width", "0px");
+      await expect(dialog.getByText(/These settings apply to/)).toHaveCount(0);
       const layout = await dialog.locator("clinker-appearance-panel").evaluate((panel) => {
         const fieldset = panel.shadowRoot.querySelector("fieldset:not([hidden])");
         const select = [...fieldset.querySelectorAll("select")].find((element) => element.getClientRects().length);
@@ -1841,4 +2123,478 @@ test("editor cleanup preserves host highlights and destruction releases state be
   expect(result.released).toEqual([]);
   expect(result.destroyed).toEqual({ state: null, data: null, undo: false, redo: false, bounds: null });
   expect(result.remounted).toBe(true);
+});
+
+test("domains appear in a searchable, collapsible data table", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].genes[0].domains = [{ name: "Shared domain", accession: "PF00001", start: 100, end: 500 }];
+    next.clusters[1].loci[0].genes[0].domains = [{ name: "Shared domain", accession: "PF00001", start: 200, end: 600 }];
+    chart.data(next); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  const table = panel.getByRole("region", { name: "Domains" });
+  await expect(table.getByText("Shared domain (2)")).toHaveCount(1);
+  await expect(table.getByText("Start (0-based nt)")).toBeVisible();
+  await expect(table.getByText("End (exclusive nt)")).toBeVisible();
+  await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in a0" })).toBeAttached();
+  await expect(table.getByRole("button", { name: "Edit End offset for Shared domain in a0" })).toBeAttached();
+  await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in b0" })).toBeAttached();
+  const occurrenceEye = table.getByRole("button", { name: "Hide Shared domain in a0" });
+  await expect(occurrenceEye.locator("svg")).toBeVisible(); await occurrenceEye.click();
+  await expect.poll(() => page.evaluate(() => chart.data().clusters.slice(0, 2).map((cluster) => Boolean(cluster.loci[0].genes[0].domains[0].hidden)))).toEqual([true, false]);
+  await expect(table.getByRole("button", { name: "Hide Shared domain", exact: true })).toHaveAttribute("data-mixed", "");
+  await table.getByRole("button", { name: "Show Shared domain in a0" }).click();
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].hidden)).toBe(false);
+  await page.evaluate(() => chart.clearHistory());
+  const colour = table.getByLabel("Colour for Shared domain"); await colour.fill("#123456");
+  await expect.poll(() => page.evaluate(() => [chart.data().clusters[0].loci[0].genes[0].domains[0].colour, chart.data().clusters[1].loci[0].genes[0].domains[0].colour])).toEqual(["#123456", "#123456"]);
+  expect(await page.evaluate(() => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("polygon.geneDomain")].map((node) => node.getAttribute("fill")))).toEqual(["#123456", "#123456"]);
+  await page.evaluate(() => chart.undo());
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].colour ?? null)).toBeNull();
+  await page.evaluate(() => chart.redo());
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[1].loci[0].genes[0].domains[0].colour)).toBe("#123456");
+  await panel.getByRole("button", { name: "Collapse visible" }).click();
+  await expect(table.getByText("Shared domain (2)")).toBeVisible(); await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in a0" })).toHaveCount(0);
+  await panel.getByRole("searchbox", { name: "Filter records" }).fill("PF00001");
+  await expect(table.getByText("Shared domain (2)")).toBeVisible(); await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in b0" })).toBeAttached();
+});
+
+test("position marker settings update live", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input); next.clusters[0].loci[0].features = [{ uid: "marker", role: "position_marker", name: "Site", start: 2000, end: 2000, strand: 0 }];
+    chart.data(next); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="features"]').click();
+  await panel.getByRole("button", { name: "Edit Site" }).click();
+  await panel.getByRole("spinbutton", { name: "Marker height" }).fill("30");
+  await panel.getByRole("combobox", { name: "Marker side" }).selectOption("below");
+  await panel.getByRole("combobox", { name: "Label anchor" }).selectOption("end");
+  await panel.getByRole("spinbutton", { name: "Label angle (degrees)" }).fill("45");
+  await expect.poll(() => page.evaluate(() => { const f = chart.data().clusters[0].loci[0].features[0]; return [f.markerHeight, f.markerSide, f.markerLabelAnchor, f.markerLabelAngle]; })).toEqual([30, "below", "end", 45]);
+});
+
+test("domain legend columns fit their labels independently of groups", async ({ page }) => {
+  await page.evaluate(async () => {
+    const data = await (await fetch("/fixtures/domains-example.json")).json();
+    chart.config({ plot: { renderer: "svg" }, legend: { show: true, position: "bottom", columns: 4, columnWidth: 100, domains: { columns: 4, columnWidth: 100 } } });
+    chart.data(data); await chart.whenReady();
+  });
+  const result = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll("g.legend g.element")].map((node) => {
+      const rect = node.querySelector(".legend-label").getBoundingClientRect();
+      const symbol = node.querySelector(".legend-symbol").getBoundingClientRect();
+      return { text: node.querySelector(".legend-label").textContent, left: Math.min(rect.left, symbol.left), right: rect.right, top: rect.top, bottom: rect.bottom };
+    });
+    return labels.filter((label) => label.text.startsWith("Example domain"));
+  });
+  expect(result).toHaveLength(4);
+  for (let i = 0; i < result.length; i++) for (let j = i + 1; j < result.length; j++) {
+    const a = result[i], b = result[j];
+    expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBeTruthy();
+  }
+});
+
+test("domain legend settings are independent and appear only when domains exist", async ({ page }) => {
+  await page.evaluate(async () => { await import("/dist/editor-appearance-panel.mjs"); const panel = document.createElement("clinker-appearance-panel"); panel.chart = chart; document.body.append(panel); });
+  const panel = page.locator("clinker-appearance-panel");
+  await expect(panel.locator('[data-config="gene.domains.borderWidth"]')).toHaveValue("1");
+  const columns = panel.getByRole("spinbutton", { name: "Domain legend columns" });
+  await expect(columns).toBeHidden();
+  await page.evaluate(async () => {
+    const data = await (await fetch("/fixtures/domains-example.json")).json();
+    chart.config({ plot: { renderer: "svg" }, legend: { show: true, symbol: "circle", columns: 1 } }); chart.data(data); await chart.whenReady();
+  });
+  const tabs = panel.locator('[data-legend-tabs]'); await expect(tabs).toBeVisible();
+  await tabs.getByRole("button", { name: "Domains" }).click();
+  await expect(columns).toBeVisible(); await columns.fill("3"); await columns.press("Tab");
+  await panel.getByRole("combobox", { name: "Domain legend symbol" }).selectOption("square");
+  expect(await page.evaluate(() => [chart.config().legend.columns, chart.config().legend.domains.columns, chart.config().legend.symbol, chart.config().legend.domains.symbol])).toEqual([1, 3, "circle", "square"]);
+  const marks = await page.evaluate(() => [...document.querySelectorAll("g.legend g.element")].map((entry) => ({ label: entry.querySelector(".legend-label").textContent, polygon: !!entry.querySelector("polygon.legend-symbol"), circle: !!entry.querySelector("circle.legend-symbol"), position: entry.getAttribute("transform") })));
+  const domains = marks.filter((entry) => entry.label.startsWith("Example domain"));
+  expect(domains).toHaveLength(4); expect(domains.every((entry) => entry.polygon)).toBeTruthy();
+  expect(new Set(domains.map((entry) => entry.position.match(/translate\(([^,]+)/)?.[1])).size).toBe(3);
+  expect(marks.filter((entry) => entry.label.startsWith("group")).every((entry) => entry.circle)).toBeTruthy();
+  await tabs.getByRole("button", { name: "Groups" }).click();
+  await panel.getByRole("checkbox", { name: "Show group legend" }).uncheck();
+  expect(await page.evaluate(() => [...document.querySelectorAll(".legend-label")].map((node) => node.textContent).some((label) => label.startsWith("group")))).toBe(false);
+  await tabs.getByRole("button", { name: "Domains" }).click();
+  await panel.getByRole("checkbox", { name: "Show domain legend" }).uncheck();
+  expect(await page.evaluate(() => [...document.querySelectorAll(".legend-heading")].map((node) => node.textContent))).not.toContain("Domains");
+});
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: domain legend menu edits and restores shared domains`, async ({ page }) => {
+  const point = await page.evaluate(async (renderer) => {
+    const data = await (await fetch("/fixtures/domains-example.json")).json();
+    chart.config({ plot: { renderer: "svg", transitionDuration: 0 }, legend: { show: true, position: "bottom" } });
+    chart.data(data); await chart.whenReady();
+    const label = [...document.querySelectorAll(".legend-label")].find((node) => node.textContent.includes("PF00001"));
+    const rect = label.getBoundingClientRect(), surface = document.querySelector("#plot svg").getBoundingClientRect(), camera = chart.state().camera;
+    const world = { x: (rect.left + 3 - surface.left - camera.x) / camera.k, y: (rect.top + rect.height / 2 - surface.top - camera.y) / camera.k };
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer } }); await chart.whenReady();
+    const node = [...document.querySelectorAll("#plot canvas, #plot svg")].find((element) => element.getClientRects().length), box = node.getBoundingClientRect(), next = chart.state().camera;
+    return { x: box.left + next.x + world.x * next.k, y: box.top + next.y + world.y * next.k };
+  }, renderer);
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  const menu = page.locator("#plot div.tooltip");
+  await expect(menu.getByText("Accession: PF00001")).toBeVisible();
+  await menu.getByLabel("Domain name").fill("Renamed domain"); await menu.getByLabel("Domain name").press("Tab");
+  await menu.getByLabel("Domain colour").fill("#123456");
+  const domains = () => page.evaluate(() => chart.data().clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) => (gene.domains || []).filter((domain) => domain.accession === "PF00001")))));
+  await expect.poll(async () => (await domains()).every((domain) => domain.name === "Renamed domain" && domain.colour === "#123456")).toBe(true);
+  await menu.getByRole("button", { name: "Hide domain" }).click();
+  expect((await domains()).every((domain) => domain.hidden)).toBe(true);
+  await page.evaluate(async () => { await import("/dist/editor-data-panel.mjs"); const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel); });
+  const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  await panel.getByRole("button", { name: "Show Renamed domain", exact: true }).click();
+  expect((await domains()).every((domain) => !domain.hidden)).toBe(true);
+  await page.evaluate(() => chart.undo()); expect((await domains()).every((domain) => domain.hidden)).toBe(true);
+});
+
+test("inline legend settings use section tabs when domains are present", async ({ page }) => {
+  await page.evaluate(async () => {
+    const data = await (await fetch("/fixtures/domains-example.json")).json();
+    chart.config({ plot: { renderer: "canvas" }, legend: { show: true, position: "right" } }); chart.data(data); await chart.whenReady();
+    const legend = chart.screenBounds({ legend: true }), state = chart.state(); state.camera.x += 200 - legend.left; state.camera.y += 200 - legend.top; chart.state(state);
+  });
+  const box = await page.evaluate(() => chart.screenBounds({ legend: true }));
+  await page.mouse.move(box.left + 10, box.top + 10);
+  const edit = page.getByRole("button", { name: "Edit legend", exact: true }); await expect(edit).toBeVisible(); await edit.click();
+  const dialog = page.getByRole("dialog", { name: "Legend settings" });
+  const tabs = dialog.locator('[data-legend-tabs]'); await expect(tabs).toBeVisible();
+  await expect(dialog.getByRole("spinbutton", { name: "Columns", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("spinbutton", { name: "Domain legend columns" })).toBeHidden();
+  await tabs.getByRole("button", { name: "Domains" }).click();
+  await expect(dialog.getByRole("spinbutton", { name: "Columns", exact: true })).toBeHidden();
+  await expect(dialog.getByRole("spinbutton", { name: "Domain legend columns" })).toBeVisible();
+  await expect(dialog.getByRole("group", { name: "Position", exact: true })).toBeVisible();
+});
+
+test("domain legend uses the requested number of columns when entries permit", async ({ page }) => {
+  const counts = await page.evaluate(async () => {
+    const data = await (await fetch("/fixtures/domains-example.json")).json();
+    chart.config({ plot: { renderer: "svg" }, legend: { show: true } }); chart.data(data); await chart.whenReady();
+    return [1, 2, 3, 4, 5].map((columns) => {
+      chart.config({ legend: { domains: { columns } } });
+      const x = [...document.querySelectorAll("g.legend g.element")].filter((node) => node.querySelector(".legend-label").textContent.startsWith("Example domain"))
+        .map((node) => node.getAttribute("transform").match(/translate\(([^,]+)/)?.[1]);
+      return new Set(x).size;
+    });
+  });
+  expect(counts).toEqual([1, 2, 3, 4, 4]);
+});
+
+for (const fixture of ["sbol", "domains"]) test(`${fixture} links stay attached to their genes throughout a Canvas flip`, async ({ page }) => {
+  const frames = await page.evaluate(async (fixture) => {
+    const data = await (await fetch(`/fixtures/${fixture}-example.json`)).json();
+    chart.config({ plot: { renderer: "canvas", transitionDuration: 600 }, gene: { domains: { show: true } } });
+    chart.data(data); await chart.whenReady();
+    const proto = CanvasRenderingContext2D.prototype, methods = ["clearRect", "beginPath", "moveTo", "lineTo", "bezierCurveTo", "fill"];
+    const original = Object.fromEntries(methods.map((name) => [name, proto[name]])), paths = new WeakMap(), captured = [];
+    let current = null;
+    try {
+      for (const name of methods) proto[name] = function (...args) {
+        if (this.canvas.classList.contains("clusterMapCanvas")) {
+          if (name === "clearRect") { current = { links: [], genes: [] }; captured.push(current); }
+          else if (name === "beginPath") paths.set(this, []);
+          else if (name === "fill") {
+            const path = paths.get(this) || [];
+            if (current && path.some(([kind]) => kind === "bezierCurveTo")) current.links.push(path);
+            else if (current && this.fillStyle === "#6e40aa" && path.length === 7) current.genes.push(path);
+          } else paths.get(this)?.push([name, ...args]);
+        }
+        return original[name].apply(this, args);
+      };
+      chart.flipLoci([data.clusters[0].loci[0].uid]);
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    } finally { for (const name of methods) proto[name] = original[name]; }
+    return captured.filter((frame) => frame.links.length && frame.genes.length).map((frame) => {
+      const gene = frame.genes[0], points = gene.map(([, x, y]) => [x, y]);
+      const xs = points.map(([x]) => x), ys = points.map(([, y]) => y), midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const endpoints = frame.links[0].flatMap(([kind, ...args]) => {
+        const x = kind === "bezierCurveTo" ? args[4] : args[0], y = kind === "bezierCurveTo" ? args[5] : args[1];
+        return Math.abs(y - midY) < 0.001 ? [x] : [];
+      });
+      return { gene: [Math.min(...xs), Math.max(...xs)], endpoints: endpoints.sort((a, b) => a - b) };
+    });
+  }, fixture);
+  expect(frames.length).toBeGreaterThan(5);
+  expect(Math.abs(frames[0].gene[0] - frames.at(-1).gene[0])).toBeGreaterThan(1);
+  for (const { gene, endpoints } of frames) {
+    expect(endpoints).toHaveLength(2);
+    expect(endpoints[0]).toBeCloseTo(gene[0], 4); expect(endpoints[1]).toBeCloseTo(gene[1], 4);
+  }
+});
+
+for (const fixture of ["sbol", "domains"]) test(`${fixture} flips animate link records through the WebGPU renderer`, async ({ page }) => {
+  const result = await page.evaluate(async (fixture) => {
+    chart.destroy();
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    let pipeline, bindings, recording = false; const frames = [];
+    const pass = {
+      setPipeline(value) { pipeline = value; }, setBindGroup(_index, value) { bindings = value.entries; }, setVertexBuffer() {},
+      draw(_vertices, count) {
+        if (!recording || pipeline?.vertex?.entryPoint !== "linkFillVertex" || !count) return;
+        const records = new Float32Array(bindings.find((item) => item.binding === 2).resource.buffer.data.buffer);
+        const indices = new Uint32Array(bindings.find((item) => item.binding === 3).resource.buffer.data.buffer);
+        const offset = indices[0] * 16;
+        frames.push([...records.slice(offset, offset + 3), ...records.slice(offset + 4, offset + 7)]);
+      }, end() {},
+    };
+    const device = {
+      limits: { maxBufferSize: 100000000, maxStorageBufferBindingSize: 100000000 },
+      createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+      createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createRenderPipeline: (value) => value,
+      createBindGroup: (descriptor) => descriptor, createTexture: () => ({ createView: () => ({}), destroy() {} }),
+      createCommandEncoder: () => ({ beginRenderPass: () => pass, finish: () => ({}) }),
+      createBuffer: ({ size, usage }) => ({ size, usage, data: new Uint8Array(size), destroy() {} }),
+      queue: { submit() {}, onSubmittedWorkDone: async () => {}, writeBuffer(buffer, offset, source, start = 0, length = source.byteLength) {
+        const bytes = source instanceof ArrayBuffer ? new Uint8Array(source, start, length) : new Uint8Array(source.buffer, source.byteOffset + start, length);
+        buffer.data.set(bytes, offset);
+      } },
+      addEventListener() {}, removeEventListener() {}, lost: new Promise(() => {}), destroy() {},
+    };
+    Object.defineProperty(navigator, "gpu", { configurable: true, value: { requestAdapter: async () => ({ requestDevice: async () => device }), getPreferredCanvasFormat: () => "bgra8unorm" } });
+    for (const [key, value] of Object.entries({ GPUShaderStage: { VERTEX: 1 }, GPUTextureUsage: { RENDER_ATTACHMENT: 16 }, GPUBufferUsage: { COPY_DST: 8, VERTEX: 32, UNIFORM: 64, STORAGE: 128 } })) Object.defineProperty(window, key, { configurable: true, value });
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      return kind === "webgpu" ? { configure() {}, unconfigure() {}, getCurrentTexture: () => ({ createView: () => ({}) }) } : originalGetContext.call(this, kind, ...args);
+    };
+    const { ClusterMap } = await import("/dist/clustermap.mjs");
+    const data = await (await fetch(`/fixtures/${fixture}-example.json`)).json();
+    const plot = ClusterMap().config({ plot: { renderer: "webgpu", transitionDuration: 500 } });
+    d3.select("#plot").datum(data).call(plot); await plot.whenReady();
+    const status = plot.rendererStatus(); recording = true;
+    plot.flipLoci([data.clusters[0].loci[0].uid]); await new Promise((resolve) => setTimeout(resolve, 650));
+    recording = false; plot.destroy(); HTMLCanvasElement.prototype.getContext = originalGetContext;
+    return { status, frames };
+  }, fixture);
+  expect(result.status.active).toBe("webgpu");
+  expect(result.frames.length).toBeGreaterThan(5);
+  const variation = [0, 1, 3, 4].map((index) => new Set(result.frames.map((frame) => frame[index].toFixed(3))).size);
+  expect(Math.max(...variation)).toBeGreaterThan(5);
+});
+
+for (const renderer of ["canvas", "svg", "webgpu"]) test(`${renderer} gene context menu closes when clicking outside the plot or menu`, async ({ page }) => {
+  await page.evaluate(async (renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer, transitionDuration: 0 } }); await chart.whenReady();
+  }, renderer);
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  const x = (gene.left + gene.right) / 2, y = (gene.top + gene.bottom) / 2;
+  const menu = page.locator("div.tooltip"), input = menu.locator("#gene-label-input");
+  await page.mouse.click(x, y, { button: "right" });
+  await expect(input).toBeVisible();
+  await page.mouse.click(1550, 900);
+  await expect(menu).toHaveAttribute("aria-hidden", "true");
+  await page.mouse.click(x, y, { button: "right" });
+  await expect(input).toBeVisible();
+  await input.click(); await expect(input).toBeVisible();
+  await page.mouse.click(1450, 800);
+  await expect(menu).toHaveAttribute("aria-hidden", "true");
+  await page.mouse.click(x, y, { button: "right" });
+  await expect(input).toBeVisible(); await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-hidden", "true");
+});
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer} first gene menu remains open across pointer leave and font redraw`, async ({ page }) => {
+  await page.evaluate(async (renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer, transitionDuration: 0 } }); await chart.whenReady();
+  }, renderer);
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2, { button: "right" });
+  const menu = page.locator("#plot div.tooltip"), field = menu.locator("#gene-label-input");
+  await expect(field).toBeVisible();
+  await page.mouse.move(1400, 750); await page.waitForTimeout(650);
+  await expect(field).toBeVisible();
+  await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+  await expect(field).toBeVisible();
+  await page.mouse.click(1550, 900); await expect(menu).toHaveAttribute("aria-hidden", "true");
+});
+
+test("gene menu anchors displayed edges and supports undo", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[1].loci[0].genes[0].start = 1000;
+    next.clusters[1].loci[0].genes[0].end = 1800;
+    next.clusters[1].loci[0].genes[0].strand = -1;
+    chart.data(next); await chart.whenReady(); chart.clearHistory();
+  });
+  const bounds = () => page.evaluate(() => ["a0", "b0"].map((uid) => chart.screenBounds({ genes: [uid] })));
+  const before = await bounds(), gene = before[0];
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2, { button: "right" });
+  const menu = page.locator("#plot div.tooltip");
+  const anchors = menu.getByRole("group", { name: "Anchor on gene" });
+  await expect(anchors.getByRole("button", { name: "Left" })).toBeVisible();
+  await expect(anchors.getByRole("button", { name: "Centre" })).toBeVisible();
+  const alignment = await anchors.evaluate((group) => {
+    const label = group.querySelector("span").getBoundingClientRect();
+    const buttons = [...group.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+    return { labelY: label.top + label.height / 2, buttonY: buttons[0].top + buttons[0].height / 2,
+      gap: buttons[1].left - buttons[0].right,
+      clipped: [...group.querySelectorAll("button")].some((button) => button.scrollWidth > button.clientWidth) };
+  });
+  expect(alignment.labelY).toBeCloseTo(alignment.buttonY, 0);
+  expect(alignment.gap).toBeLessThanOrEqual(0);
+  expect(alignment.clipped).toBe(false);
+  await page.setViewportSize({ width: 280, height: 950 });
+  await expect.poll(() => anchors.evaluate((group) => [...group.querySelectorAll("button")].every((button) => button.scrollWidth <= button.clientWidth && button.getBoundingClientRect().right <= group.getBoundingClientRect().right + 1))).toBe(true);
+  await page.setViewportSize({ width: 1600, height: 950 });
+  await anchors.getByRole("button", { name: "Right" }).click();
+  await expect.poll(async () => { const [a, b] = await bounds(); return Math.abs(a.right - b.right); }).toBeLessThan(1);
+  await page.evaluate(() => chart.undo());
+  await expect.poll(async () => Math.abs((await bounds())[1].left - before[1].left)).toBeLessThan(1);
+});
+
+test("gene menu orders domains by coding position and preserves their edit targets", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input), gene = next.clusters[0].loci[0].genes[0];
+    gene.strand = -1;
+    gene.domains = [{ name: "Later", start: 900, end: 1100 }, { name: "Earlier", start: 100, end: 300 }, { name: "Middle", start: 400, end: 600 }];
+    chart.data(next); await chart.whenReady();
+  });
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2, { button: "right" });
+  const menu = page.locator("#plot div.tooltip"), titles = menu.locator(".cm-domain-title");
+  await expect(titles).toHaveText(["Earlier", "Middle", "Later"]);
+  await menu.getByRole("button", { name: "Hide Earlier" }).click();
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains.map((domain) => Boolean(domain.hidden)))).toEqual([false, true, false]);
+  await menu.getByText("Earlier", { exact: true }).click();
+  const end = menu.getByRole("spinbutton", { name: "End for Earlier" }); await end.fill("1300"); await end.press("Tab");
+  const start = menu.getByRole("spinbutton", { name: "Start for Earlier" }); await start.fill("1200"); await start.press("Tab");
+  await expect(titles).toHaveText(["Middle", "Later", "Earlier"]);
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[1].start)).toBe(1200);
+});
+
+test("domain offsets and metadata are editable in the table and gene menu", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].genes[0].domains = [{ name: "Test domain", accession: "PF00001", start: 100, end: 500 }];
+    next.clusters[1].loci[0].genes[0].domains = [{ name: "Test domain", accession: "PF00001", start: 100, end: 500 }];
+    chart.data(next); await chart.whenReady(); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  const table = panel.getByRole("region", { name: "Domains" });
+  const startLabel = "Start offset for Test domain in a0";
+  await table.locator("clinker-editable-field").filter({ has: page.getByRole("button", { name: `Edit ${startLabel}` }) }).hover();
+  await table.getByRole("button", { name: `Edit ${startLabel}` }).click();
+  const start = table.getByRole("spinbutton", { name: startLabel }); await start.fill("150"); await start.press("Enter");
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].start)).toBe(150);
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2, { button: "right" });
+  const menu = page.locator("#plot div.tooltip");
+  const swatch = menu.locator(".cm-domain-swatch");
+  await expect(swatch).toBeVisible();
+  const card = menu.locator(".cm-gene-domain-card");
+  await card.getByRole("button", { name: "Hide Test domain" }).click();
+  await expect(card.getByRole("button", { name: "Show Test domain" })).toBeVisible();
+  await expect(card.locator("details")).not.toHaveAttribute("open", "");
+  await expect.poll(() => page.evaluate(() => chart.data().clusters.slice(0, 2).map((cluster) => Boolean(cluster.loci[0].genes[0].domains[0].hidden)))).toEqual([true, false]);
+  await card.getByRole("button", { name: "Show Test domain" }).click();
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].hidden)).toBe(false);
+  const alignment = await menu.locator(".cm-gene-property").evaluateAll((rows) => rows.map((row) => ({ right: row.getBoundingClientRect().right, value: row.lastElementChild.getBoundingClientRect().right })));
+  for (const row of alignment) expect(Math.abs(row.right - row.value)).toBeLessThan(1);
+  await menu.getByText("Test domain · PF00001").click();
+  await menu.getByLabel("Colour for Test domain").fill("#123456");
+  await expect(swatch).toHaveCSS("background-color", "rgb(18, 52, 86)");
+  const end = menu.getByRole("spinbutton", { name: "End for Test domain" }); await end.fill("600"); await end.press("Tab");
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].end)).toBe(600);
+  await expect(end).toBeVisible();
+  const name = menu.getByRole("textbox", { name: "Name for Test domain" }); await name.fill("Updated domain"); await name.press("Tab");
+  await expect.poll(() => page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].name)).toBe("Updated domain");
+  await expect(menu.getByText("Updated domain · PF00001")).toBeVisible();
+  const popupStart = menu.getByRole("spinbutton", { name: "Start for Test domain" }); await popupStart.fill("700"); await popupStart.press("Tab");
+  await expect(menu.getByRole("alert")).not.toBeEmpty();
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].start)).toBe(150);
+  await page.evaluate(() => chart.undo());
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].name)).toBe("Test domain");
+});
+
+test("mixed domain colours fit within the grouped data row", async ({ page }) => {
+  await page.evaluate(async () => {
+    const next = structuredClone(input);
+    next.clusters[0].loci[0].genes[0].domains = [{ name: "Shared domain", accession: "PF00001", start: 100, end: 500 }];
+    next.clusters[1].loci[0].genes[0].domains = [{ name: "Shared domain", accession: "PF00001", start: 200, end: 600 }];
+    chart.data(next); await import("/dist/editor-data-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  await page.evaluate(() => chart.patch([{ type: "domains.update", geneId: "a0", index: 0, changes: { colour: "#ff00cc" } }]));
+  const row = panel.locator(".cm-domain-branch").filter({ hasText: "Shared domain" });
+  const colour = row.getByLabel("Colour for Shared domain"), mixed = row.getByText("Mixed");
+  await expect(mixed).toBeVisible(); await expect(colour).toHaveValue("#ff00cc");
+  const [rowBox, inputBox, mixedBox] = await Promise.all([row.boundingBox(), colour.boundingBox(), mixed.boundingBox()]);
+  expect(inputBox.y).toBeGreaterThanOrEqual(rowBox.y); expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
+  expect(mixedBox.y).toBeGreaterThanOrEqual(rowBox.y); expect(mixedBox.y + mixedBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
+  expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(mixedBox.x);
+  await colour.fill("#123456");
+  await expect(row.getByText("Mixed")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => chart.data().clusters.slice(0, 2).map((cluster) => cluster.loci[0].genes[0].domains[0].colour))).toEqual(["#123456", "#123456"]);
+});
+
+test("real-domain demo shows imported Pfam domains and similarity links", async ({ page }) => {
+  await page.goto(new URL("/demo/?fixture=real-domains&test=1&renderer=svg", server.url).href);
+  await expect.poll(() => page.evaluate(() => window.__demoChart?.data()?.clusters?.length)).toBe(4);
+  const data = await page.evaluate(async () => { await window.__demoChart.whenReady(); return window.__demoChart.data(); });
+  expect(data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) => gene.domains || [])))).toHaveLength(93);
+  await expect(page.locator("polygon.geneDomain")).toHaveCount(93);
+  await expect(page.locator("path.geneLink").first()).toBeVisible();
+  await expect(page.locator(".legend-heading").filter({ hasText: "Domains" })).toBeVisible();
+  await expect(page.locator(".legend-label").filter({ hasText: "Condensation" })).toBeVisible();
+  const legendAlignment = await page.evaluate(() => {
+    const legend = document.querySelector("g.legend");
+    const headings = [...legend.querySelectorAll(".legend-heading")].map((node) => node.getBoundingClientRect());
+    const entries = [...legend.querySelectorAll("g.element")];
+    const group = entries.find((node) => node.querySelector(".legend-label").textContent.startsWith("Group"));
+    const domain = entries.find((node) => node.querySelector(".legend-label").textContent.includes("PF"));
+    const item = (node) => ({ symbol: node.querySelector(".legend-symbol").getBoundingClientRect(),
+      label: node.querySelector(".legend-label").getBoundingClientRect(),
+      stroke: node.querySelector(".legend-symbol").getAttribute("stroke"),
+      width: node.querySelector(".legend-symbol").getAttribute("stroke-width"),
+      points: node.querySelector(".legend-symbol").getAttribute("points").trim().split(/[ ,]+/).length });
+    return { headings, group: item(group), domain: item(domain) };
+  });
+  expect(legendAlignment.group.points).toBe(14); expect(legendAlignment.domain.points).toBe(8);
+  expect(legendAlignment.group.stroke).toBe("#000000"); expect(legendAlignment.domain.stroke).toBe("#000000");
+  expect(legendAlignment.group.width).toBe("1"); expect(legendAlignment.domain.width).toBe("1");
+  expect(legendAlignment.group.symbol.left).toBeCloseTo(legendAlignment.domain.symbol.left, 0);
+  expect(legendAlignment.group.label.left).toBeCloseTo(legendAlignment.domain.label.left, 0);
+  expect(legendAlignment.group.symbol.left).toBeCloseTo(legendAlignment.headings[0].left, 0);
+  await page.locator("#btn-editor").click();
+  const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  const table = panel.getByRole("region", { name: "Domains" });
+  await expect(table.getByText("Condensation (20)")).toBeVisible();
+  await expect(table.getByText("PF00668.23").first()).toBeVisible();
+});
+
+test("domain appearance controls update the real-domain plot", async ({ page }) => {
+  await page.goto(new URL("/demo/?fixture=real-domains&test=1&renderer=svg", server.url).href);
+  await expect.poll(() => page.evaluate(() => window.__demoChart?.data()?.clusters?.length)).toBe(4);
+  await page.evaluate(() => window.__demoChart.whenReady());
+  expect(await page.evaluate(() => window.__demoChart.config().gene.domains.style)).toBe("inset");
+  await page.evaluate(() => window.__demoChart.config({ gene: { domains: { style: "overlay", height: 1.4 } } }));
+  const mark = page.locator("polygon.geneDomain").first();
+  const overlayHeight = await mark.evaluate((node) => node.getBBox().height);
+  await page.locator("#btn-editor").click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  const panel = page.locator("clinker-appearance-panel");
+  const domainToggleWidths = await Promise.all(["Domain style", "Gene fill with domains"].map((name) => panel.getByRole("group", { name }).boundingBox()));
+  expect(Math.abs(domainToggleWidths[0].width - domainToggleWidths[1].width)).toBeLessThan(1);
+  for (const name of ["Domain style", "Gene fill with domains"]) {
+    await expect.poll(() => panel.getByRole("group", { name }).getByRole("button").evaluateAll((buttons) => buttons.every((button) => button.scrollWidth <= button.clientWidth))).toBe(true);
+  }
+  await panel.getByRole("group", { name: "Domain style" }).getByRole("button", { name: "Inset" }).click();
+  await panel.locator('[data-config="gene.domains.height"]').fill("0.5");
+  await panel.locator('[data-config="gene.domains.height"]').press("Tab");
+  await expect.poll(() => mark.evaluate((node) => node.getBBox().height)).toBeLessThan(overlayHeight);
+  await panel.getByRole("group", { name: "Gene fill with domains" }).getByRole("button", { name: "Neutral" }).click();
+  await expect.poll(() => mark.evaluate((node) => node.closest("g.gene").querySelector("polygon.genePolygon").getAttribute("fill"))).toBe("#eeeeee");
+  await panel.locator('[data-config="gene.domains.borderWidth"]').fill("2");
+  await panel.locator('[data-config="gene.domains.borderWidth"]').press("Tab");
+  await expect(mark).toHaveAttribute("stroke-width", "2");
 });

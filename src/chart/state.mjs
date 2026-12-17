@@ -396,6 +396,7 @@ export function anchorGeneGroup(chartState, {
   genes,
   locusForGene,
   coordinateForGene,
+  matchCoordinateForGene = coordinateForGene,
   flipMismatchedLoci = false,
   onLocusFlipped = () => {},
 }) {
@@ -416,17 +417,18 @@ export function anchorGeneGroup(chartState, {
     anchorsByCluster.set(gene.clusterUid, clusterGenes);
   }
 
-  const midpoint = coordinateForGene(anchor);
+  const target = coordinateForGene(anchor);
+  const matchTarget = matchCoordinateForGene(anchor);
   const changes = [];
   for (const [clusterUid, clusterGenes] of anchorsByCluster) {
     if (clusterGenes.some((gene) => gene.uid === anchor.uid)) continue;
     const closest = clusterGenes.reduce((best, gene) =>
-      Math.abs(coordinateForGene(gene) - midpoint) <
-      Math.abs(coordinateForGene(best) - midpoint)
+      Math.abs(matchCoordinateForGene(gene) - matchTarget) <
+      Math.abs(matchCoordinateForGene(best) - matchTarget)
         ? gene
         : best
     );
-    const offset = midpoint - coordinateForGene(closest);
+    const offset = target - coordinateForGene(closest);
     setClusterOffset(
       chartState,
       clusterUid,

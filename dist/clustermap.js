@@ -4,6 +4,87 @@
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, factory(global.ClusterMap = {}));
 })(this, (function (exports) { 'use strict';
 
+  // Domains are 5'-to-3' offsets into the source gene, in nucleotide units.
+  // Their coordinates remain independent of the current display orientation.
+  // Allocate colours per domain identity across the complete input, avoiding
+  // hash collisions between visible domains while keeping filtering stable.
+  const palette = ["#4e79a7", "#f28e2b", "#b07aa1", "#59a14f", "#e15759", "#76b7b2", "#edc949", "#ff9da7", "#9c755f", "#86bcb6", "#d37295", "#8cd17d", "#b6992d", "#499894", "#d4a6c8", "#fabfd2", "#79706e", "#a0cbe8", "#ffbe7d", "#d7b5a6", "#b6c967", "#ce8b59", "#9d9fd4", "#e2b46b"];
+  const domainIdentity = (domain) => String(domain.accession || domain.name || "domain");
+  function hashIdentity(key) {
+    let hash = 2166136261;
+    for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
+    return hash >>> 0;
+  }
+  function domainColourMap(data) {
+    const identities = new Set();
+    for (const cluster of data?.clusters || []) for (const locus of cluster.loci || []) for (const gene of locus.genes || [])
+      for (const domain of gene.domains || []) identities.add(domainIdentity(domain));
+    const result = new Map(), used = new Set();
+    for (const key of [...identities].sort()) {
+      const base = hashIdentity(key) % palette.length;
+      let index = base;
+      while (used.has(index) && used.size < palette.length) index = (index + 1) % palette.length;
+      used.add(index); result.set(key, palette[index]);
+    }
+    return result;
+  }
+  function domainColour(domain, colours = null) {
+    if (domain.colour) return domain.colour;
+    const key = domainIdentity(domain);
+    return colours?.get(key) || palette[hashIdentity(key) % palette.length];
+  }
+  function clipEdge(points, edge, keepLeft, axis = 0) {
+    const inside = (point) => keepLeft ? point[axis] <= edge : point[axis] >= edge;
+    const output = [];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[(i + points.length - 1) % points.length], b = points[i];
+      const aInside = inside(a), bInside = inside(b);
+      if (aInside !== bInside) {
+        const t = (edge - a[axis]) / (b[axis] - a[axis]);
+        output.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+      }
+      if (bInside) output.push(b);
+    }
+    return output;
+  }
+  function domainGeneFill(gene, settings, fallback) {
+    return settings?.show !== false && settings?.geneFill === "neutral" && gene.domains?.some((domain) => !domain.hidden) ? "#eeeeee" : fallback;
+  }
+  function geneDomainPolygons(gene, { local = false, previous = null, target = null, progress = 1, colours = null, settings = {} } = {}) {
+    const domains = gene?.source?.domains;
+    if (!domains?.length) return [];
+    const bio = gene.source.bio || gene.source, length = bio.end - bio.start;
+    const polygon = local ? gene.localPolygon : gene.polygon;
+    if (!(length > 0) || !polygon?.length) return [];
+    const points = []; for (let i = 0; i < polygon.length; i += 2) points.push([polygon[i], polygon[i + 1]]);
+    const left = Math.min(...points.map(([x]) => x)), right = Math.max(...points.map(([x]) => x));
+    const forward = gene.display.strand === 1;
+    return domains.flatMap((domain, index) => {
+      if (domain.hidden) return [];
+      const a = domain.start / length, b = domain.end / length;
+      let x1 = left + (forward ? a : 1 - b) * (right - left), x2 = left + (forward ? b : 1 - a) * (right - left);
+      if (previous && target && progress < 1) {
+        const extent = (layout) => {
+          const coords = local ? layout.localPolygon : layout.polygon;
+          if (!coords?.length) return null;
+          const xs = coords.filter((_, i) => i % 2 === 0), min = Math.min(...xs), max = Math.max(...xs);
+          return layout.display.strand === 1 ? [min + a * (max - min), min + b * (max - min)] : [min + (1 - b) * (max - min), min + (1 - a) * (max - min)];
+        };
+        const from = extent(previous), to = extent(target);
+        if (from && to) { x1 = from[0] + (to[0] - from[0]) * progress; x2 = from[1] + (to[1] - from[1]) * progress; }
+      }
+      // Height is relative to the whole arrow, including its tip. Clipping the
+      // inset to the arrow preserves its outline at any configured tip height.
+      const bodyTop = points[0][1], bodyBottom = points[points.length - 1][1];
+      const centre = (bodyTop + bodyBottom) / 2;
+      const overlay = settings.style === "overlay", height = settings.height ?? 1;
+      const halfBand = (Math.max(...points.map((point) => point[1])) - Math.min(...points.map((point) => point[1]))) * height / 2;
+      let clipped = overlay ? [[x1, centre - halfBand], [x2, centre - halfBand], [x2, centre + halfBand], [x1, centre + halfBand]] : clipEdge(clipEdge(points, x1, false), x2, true);
+      if (!overlay) clipped = clipEdge(clipEdge(clipped, centre - halfBand, false, 1), centre + halfBand, true, 1);
+      return clipped.length >= 3 ? [{ source: domain, key: index, colour: domainColour(domain, colours), points: clipped.flat() }] : [];
+    });
+  }
+
   function textFont({ fontSize, fontFamily, fontWeight = 400, fontStyle = "normal" }) {
     return `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
   }
@@ -150,6 +231,606 @@
       dispose() { clear(); layer.remove(); },
     };
   }
+
+  // A deliberately small set of SBOL Visual 3 sequence-feature glyphs.
+  // Coordinates are in the same biological coordinate system as the locus.
+  const SBOL_ROLES = Object.freeze({
+    "SO:0000167": "promoter",
+    "SO:0000315": "transcription_start_site",
+    "SO:0000141": "terminator",
+    "SO:0000139": "ribosome_entry_site",
+    "SO:0000057": "operator",
+    "SO:0000409": "binding_site",
+  });
+  const roleNames = new Set([...Object.values(SBOL_ROLES), "position_marker"]);
+  const sbolRole = (role) => SBOL_ROLES[role] || (roleNames.has(role) ? role : null);
+
+  /** Project feature symbols into world coordinates, without changing source data. */
+  function sbolFeatureGlyphs(locus, { preview = null, includeOffsets = true, shape = null, size = 1 } = {}) {
+    const sourceFeatures = locus?.source?.features;
+    const override = preview?.type === "feature-position" && preview.locusUid === locus?.source?.uid ? preview.feature : null;
+    const features = override ? sourceFeatures?.map((feature) => feature.uid === override.uid ? { ...feature, ...override } : feature) : sourceFeatures;
+    if (!features?.length) return [];
+    const state = locus.state, origin = (locus.source.bio || locus.source).start;
+    const length = (locus.source.bio || locus.source).end - origin;
+    const displayedLength = state.end - state.start;
+    if (!(displayedLength > 0)) return [];
+    const factor = (locus.worldEnd - locus.worldStart) / displayedLength;
+    const axis = preview?.type === "locus-flip" ? preview.axes?.get(locus.source.uid) : undefined;
+    const flipScale = axis === undefined ? 1 : 1 - 2 * preview.progress;
+    const dx = includeOffsets ? preview?.locusOffsets?.get(locus.source.uid) || 0 : 0;
+    const clusterUid = locus.cluster?.uid ?? locus.source.clusterUid;
+    const dy = includeOffsets ? preview?.clusterOffsets?.get(clusterUid) || 0 : 0;
+    const trim = preview?.loci?.get(locus.source.uid);
+    const glyphs = [];
+    for (const feature of features) {
+      const kind = sbolRole(feature.role);
+      if (!kind || feature.hidden) continue;
+      const start = feature.start - origin, end = feature.end - origin;
+      const displayStart = state.flipped ? length - end : start;
+      const displayEnd = state.flipped ? length - start : end;
+      if (displayStart < state.start || displayEnd > state.end) continue;
+      const display = (displayStart + displayEnd) / 2;
+      let x = locus.worldStart + (display - state.start) * factor;
+      if (trim && (locus.worldStart + (displayStart - state.start) * factor < trim.worldStart ||
+          locus.worldStart + (displayEnd - state.start) * factor > trim.worldEnd)) continue;
+      if (axis !== undefined) x = axis + (x - axis) * flipScale;
+      x += dx;
+      const y = locus.y + locus.track.y + dy;
+      const direction = (feature.strand === -1 ? -1 : 1) * (state.flipped ? -1 : 1) * flipScale;
+      let lines;
+      if (kind === "promoter" || kind === "transcription_start_site") {
+        const tip = x + 10 * direction;
+        lines = [[[x, y], [x, y - 10], [tip, y - 10]],
+          [[tip - 3 * direction, y - 13], [tip, y - 10], [tip - 3 * direction, y - 7]]];
+      } else if (kind === "terminator") {
+        lines = [[[x, y], [x, y - 10]], [[x - 5, y - 10], [x + 5, y - 10]]];
+      } else if (kind === "ribosome_entry_site") {
+        lines = [Array.from({ length: 13 }, (_, i) => {
+          const angle = Math.PI - Math.PI * i / 12;
+          return [x + 5 * Math.cos(angle), y - 6 * Math.sin(angle)];
+        })];
+      } else if (kind === "position_marker") {
+        const direction = feature.markerSide === "below" ? 1 : -1;
+        lines = [[[x, y], [x, y + direction * (feature.markerHeight ?? 10)]]];
+      } else {
+        lines = [[[x - 5, y - 5], [x - 5, y + 5], [x + 5, y + 5], [x + 5, y - 5]]];
+      }
+      const scale = size * (shape ? (shape.bodyHeight + 2 * shape.tipHeight) / 22 : 1);
+      lines = lines.map((line) => line.map(([px, py]) => [x + (px - x) * scale, y + (py - y) * scale]));
+      const text = kind === "position_marker" && feature.name
+        ? { value: feature.name, x, y: y + (feature.markerSide === "below" ? 1 : -1) * ((feature.markerHeight ?? 10) + 2) * scale,
+            fontSize: 10 * scale, anchor: feature.markerLabelAnchor || "middle", angle: feature.markerLabelAngle || 0,
+            baseline: feature.markerSide === "below" ? "hanging" : "alphabetic" } : null;
+      glyphs.push({ uid: feature.uid, role: kind, colour: feature.colour, label: feature.name || kind, lines, text });
+    }
+    return glyphs;
+  }
+
+  /** Interpolate matching feature geometry with the containing locus transition. */
+  function interpolateSbolFeatures(previous, next, progress, options = {}) {
+    const target = sbolFeatureGlyphs(next, options);
+    if (!previous || progress >= 1) return target;
+    const before = new Map(sbolFeatureGlyphs(previous, options).map((glyph) => [glyph.uid, glyph]));
+    const mix = (a, b) => a + (b - a) * progress;
+    return target.map((glyph) => {
+      const prior = before.get(glyph.uid);
+      if (!prior || prior.lines.length !== glyph.lines.length || prior.lines.some((line, i) => line.length !== glyph.lines[i].length)) return glyph;
+      const lines = glyph.lines.map((line, i) => line.map(([x, y], j) => [mix(prior.lines[i][j][0], x), mix(prior.lines[i][j][1], y)]));
+      const text = glyph.text && prior.text ? { ...glyph.text, x: mix(prior.text.x, glyph.text.x), y: mix(prior.text.y, glyph.text.y) } : glyph.text;
+      return { ...glyph, lines, text };
+    });
+  }
+
+  function sbolFeatureBounds(glyphs) {
+    let bounds = null;
+    for (const glyph of glyphs) for (const line of glyph.lines) for (const [x, y] of line) {
+      if (!bounds) bounds = { minX: x - 1, minY: y - 1, maxX: x + 1, maxY: y + 1 };
+      else {
+        bounds.minX = Math.min(bounds.minX, x - 1); bounds.maxX = Math.max(bounds.maxX, x + 1);
+        bounds.minY = Math.min(bounds.minY, y - 1); bounds.maxY = Math.max(bounds.maxY, y + 1);
+      }
+    }
+    for (const glyph of glyphs) if (bounds && glyph.text) {
+      const { x, y, value, fontSize, anchor, angle, baseline } = glyph.text;
+      const width = Math.max(fontSize, [...value].length * fontSize);
+      const left = anchor === "start" ? 0 : anchor === "end" ? -width : -width / 2;
+      const top = baseline === "hanging" ? 0 : -fontSize * 1.2;
+      const radians = angle * Math.PI / 180, cos = Math.cos(radians), sin = Math.sin(radians);
+      for (const px of [left, left + width]) for (const py of [top, top + fontSize * 1.4]) {
+        const xx = x + px * cos - py * sin, yy = y + px * sin + py * cos;
+        bounds.minX = Math.min(bounds.minX, xx); bounds.maxX = Math.max(bounds.maxX, xx);
+        bounds.minY = Math.min(bounds.minY, yy); bounds.maxY = Math.max(bounds.maxY, yy);
+      }
+    }
+    return bounds;
+  }
+
+  // Split the backbone at cup-shaped glyphs. Fixed slot count lets WebGPU update
+  // retained track geometry as a locus is trimmed or flipped during a preview.
+  function sbolTrackSegments(locus, config, start, end, preview = null, includeOffsets = true, glyphOverride = null) {
+    const source = locus.source?.features || [];
+    const count = source.filter((f) => ["operator", "binding_site"].includes(sbolRole(f.role))).length +
+      (source.some((f) => !["operator", "binding_site"].includes(sbolRole(f.role))) ? 1 : 0);
+    const low = Math.min(start, end), high = Math.max(start, end);
+    const glyphs = config.plot?.scaleGenes === false ? [] : glyphOverride || sbolFeatureGlyphs(locus, { preview, includeOffsets, shape: config.gene?.shape, size: config.feature?.size ?? 1 });
+    const gaps = glyphs.filter((g) => g.role === "operator" || g.role === "binding_site").map((g) => {
+      const xs = g.lines[0].map((point) => point[0]);
+      return [Math.max(low, Math.min(...xs)), Math.min(high, Math.max(...xs))];
+    }).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+    const segments = []; let position = low;
+    for (const [a, b] of gaps) { if (a > position) segments.push([position, a]); position = Math.max(position, b); }
+    segments.push([position, high]);
+    while (segments.length < count + 1) segments.push([high, high]);
+    return segments;
+  }
+
+  function define(constructor, factory, prototype) {
+    constructor.prototype = factory.prototype = prototype;
+    prototype.constructor = constructor;
+  }
+
+  function extend(parent, definition) {
+    var prototype = Object.create(parent.prototype);
+    for (var key in definition) prototype[key] = definition[key];
+    return prototype;
+  }
+
+  function Color() {}
+
+  var darker = 0.7;
+  var brighter = 1 / darker;
+
+  var reI = "\\s*([+-]?\\d+)\\s*",
+      reN = "\\s*([+-]?(?:\\d*\\.)?\\d+(?:[eE][+-]?\\d+)?)\\s*",
+      reP = "\\s*([+-]?(?:\\d*\\.)?\\d+(?:[eE][+-]?\\d+)?)%\\s*",
+      reHex = /^#([0-9a-f]{3,8})$/,
+      reRgbInteger = new RegExp(`^rgb\\(${reI},${reI},${reI}\\)$`),
+      reRgbPercent = new RegExp(`^rgb\\(${reP},${reP},${reP}\\)$`),
+      reRgbaInteger = new RegExp(`^rgba\\(${reI},${reI},${reI},${reN}\\)$`),
+      reRgbaPercent = new RegExp(`^rgba\\(${reP},${reP},${reP},${reN}\\)$`),
+      reHslPercent = new RegExp(`^hsl\\(${reN},${reP},${reP}\\)$`),
+      reHslaPercent = new RegExp(`^hsla\\(${reN},${reP},${reP},${reN}\\)$`);
+
+  var named = {
+    aliceblue: 0xf0f8ff,
+    antiquewhite: 0xfaebd7,
+    aqua: 0x00ffff,
+    aquamarine: 0x7fffd4,
+    azure: 0xf0ffff,
+    beige: 0xf5f5dc,
+    bisque: 0xffe4c4,
+    black: 0x000000,
+    blanchedalmond: 0xffebcd,
+    blue: 0x0000ff,
+    blueviolet: 0x8a2be2,
+    brown: 0xa52a2a,
+    burlywood: 0xdeb887,
+    cadetblue: 0x5f9ea0,
+    chartreuse: 0x7fff00,
+    chocolate: 0xd2691e,
+    coral: 0xff7f50,
+    cornflowerblue: 0x6495ed,
+    cornsilk: 0xfff8dc,
+    crimson: 0xdc143c,
+    cyan: 0x00ffff,
+    darkblue: 0x00008b,
+    darkcyan: 0x008b8b,
+    darkgoldenrod: 0xb8860b,
+    darkgray: 0xa9a9a9,
+    darkgreen: 0x006400,
+    darkgrey: 0xa9a9a9,
+    darkkhaki: 0xbdb76b,
+    darkmagenta: 0x8b008b,
+    darkolivegreen: 0x556b2f,
+    darkorange: 0xff8c00,
+    darkorchid: 0x9932cc,
+    darkred: 0x8b0000,
+    darksalmon: 0xe9967a,
+    darkseagreen: 0x8fbc8f,
+    darkslateblue: 0x483d8b,
+    darkslategray: 0x2f4f4f,
+    darkslategrey: 0x2f4f4f,
+    darkturquoise: 0x00ced1,
+    darkviolet: 0x9400d3,
+    deeppink: 0xff1493,
+    deepskyblue: 0x00bfff,
+    dimgray: 0x696969,
+    dimgrey: 0x696969,
+    dodgerblue: 0x1e90ff,
+    firebrick: 0xb22222,
+    floralwhite: 0xfffaf0,
+    forestgreen: 0x228b22,
+    fuchsia: 0xff00ff,
+    gainsboro: 0xdcdcdc,
+    ghostwhite: 0xf8f8ff,
+    gold: 0xffd700,
+    goldenrod: 0xdaa520,
+    gray: 0x808080,
+    green: 0x008000,
+    greenyellow: 0xadff2f,
+    grey: 0x808080,
+    honeydew: 0xf0fff0,
+    hotpink: 0xff69b4,
+    indianred: 0xcd5c5c,
+    indigo: 0x4b0082,
+    ivory: 0xfffff0,
+    khaki: 0xf0e68c,
+    lavender: 0xe6e6fa,
+    lavenderblush: 0xfff0f5,
+    lawngreen: 0x7cfc00,
+    lemonchiffon: 0xfffacd,
+    lightblue: 0xadd8e6,
+    lightcoral: 0xf08080,
+    lightcyan: 0xe0ffff,
+    lightgoldenrodyellow: 0xfafad2,
+    lightgray: 0xd3d3d3,
+    lightgreen: 0x90ee90,
+    lightgrey: 0xd3d3d3,
+    lightpink: 0xffb6c1,
+    lightsalmon: 0xffa07a,
+    lightseagreen: 0x20b2aa,
+    lightskyblue: 0x87cefa,
+    lightslategray: 0x778899,
+    lightslategrey: 0x778899,
+    lightsteelblue: 0xb0c4de,
+    lightyellow: 0xffffe0,
+    lime: 0x00ff00,
+    limegreen: 0x32cd32,
+    linen: 0xfaf0e6,
+    magenta: 0xff00ff,
+    maroon: 0x800000,
+    mediumaquamarine: 0x66cdaa,
+    mediumblue: 0x0000cd,
+    mediumorchid: 0xba55d3,
+    mediumpurple: 0x9370db,
+    mediumseagreen: 0x3cb371,
+    mediumslateblue: 0x7b68ee,
+    mediumspringgreen: 0x00fa9a,
+    mediumturquoise: 0x48d1cc,
+    mediumvioletred: 0xc71585,
+    midnightblue: 0x191970,
+    mintcream: 0xf5fffa,
+    mistyrose: 0xffe4e1,
+    moccasin: 0xffe4b5,
+    navajowhite: 0xffdead,
+    navy: 0x000080,
+    oldlace: 0xfdf5e6,
+    olive: 0x808000,
+    olivedrab: 0x6b8e23,
+    orange: 0xffa500,
+    orangered: 0xff4500,
+    orchid: 0xda70d6,
+    palegoldenrod: 0xeee8aa,
+    palegreen: 0x98fb98,
+    paleturquoise: 0xafeeee,
+    palevioletred: 0xdb7093,
+    papayawhip: 0xffefd5,
+    peachpuff: 0xffdab9,
+    peru: 0xcd853f,
+    pink: 0xffc0cb,
+    plum: 0xdda0dd,
+    powderblue: 0xb0e0e6,
+    purple: 0x800080,
+    rebeccapurple: 0x663399,
+    red: 0xff0000,
+    rosybrown: 0xbc8f8f,
+    royalblue: 0x4169e1,
+    saddlebrown: 0x8b4513,
+    salmon: 0xfa8072,
+    sandybrown: 0xf4a460,
+    seagreen: 0x2e8b57,
+    seashell: 0xfff5ee,
+    sienna: 0xa0522d,
+    silver: 0xc0c0c0,
+    skyblue: 0x87ceeb,
+    slateblue: 0x6a5acd,
+    slategray: 0x708090,
+    slategrey: 0x708090,
+    snow: 0xfffafa,
+    springgreen: 0x00ff7f,
+    steelblue: 0x4682b4,
+    tan: 0xd2b48c,
+    teal: 0x008080,
+    thistle: 0xd8bfd8,
+    tomato: 0xff6347,
+    turquoise: 0x40e0d0,
+    violet: 0xee82ee,
+    wheat: 0xf5deb3,
+    white: 0xffffff,
+    whitesmoke: 0xf5f5f5,
+    yellow: 0xffff00,
+    yellowgreen: 0x9acd32
+  };
+
+  define(Color, color, {
+    copy(channels) {
+      return Object.assign(new this.constructor, this, channels);
+    },
+    displayable() {
+      return this.rgb().displayable();
+    },
+    hex: color_formatHex, // Deprecated! Use color.formatHex.
+    formatHex: color_formatHex,
+    formatHex8: color_formatHex8,
+    formatHsl: color_formatHsl,
+    formatRgb: color_formatRgb,
+    toString: color_formatRgb
+  });
+
+  function color_formatHex() {
+    return this.rgb().formatHex();
+  }
+
+  function color_formatHex8() {
+    return this.rgb().formatHex8();
+  }
+
+  function color_formatHsl() {
+    return hslConvert(this).formatHsl();
+  }
+
+  function color_formatRgb() {
+    return this.rgb().formatRgb();
+  }
+
+  function color(format) {
+    var m, l;
+    format = (format + "").trim().toLowerCase();
+    return (m = reHex.exec(format)) ? (l = m[1].length, m = parseInt(m[1], 16), l === 6 ? rgbn(m) // #ff0000
+        : l === 3 ? new Rgb((m >> 8 & 0xf) | (m >> 4 & 0xf0), (m >> 4 & 0xf) | (m & 0xf0), ((m & 0xf) << 4) | (m & 0xf), 1) // #f00
+        : l === 8 ? rgba$1(m >> 24 & 0xff, m >> 16 & 0xff, m >> 8 & 0xff, (m & 0xff) / 0xff) // #ff000000
+        : l === 4 ? rgba$1((m >> 12 & 0xf) | (m >> 8 & 0xf0), (m >> 8 & 0xf) | (m >> 4 & 0xf0), (m >> 4 & 0xf) | (m & 0xf0), (((m & 0xf) << 4) | (m & 0xf)) / 0xff) // #f000
+        : null) // invalid hex
+        : (m = reRgbInteger.exec(format)) ? new Rgb(m[1], m[2], m[3], 1) // rgb(255, 0, 0)
+        : (m = reRgbPercent.exec(format)) ? new Rgb(m[1] * 255 / 100, m[2] * 255 / 100, m[3] * 255 / 100, 1) // rgb(100%, 0%, 0%)
+        : (m = reRgbaInteger.exec(format)) ? rgba$1(m[1], m[2], m[3], m[4]) // rgba(255, 0, 0, 1)
+        : (m = reRgbaPercent.exec(format)) ? rgba$1(m[1] * 255 / 100, m[2] * 255 / 100, m[3] * 255 / 100, m[4]) // rgb(100%, 0%, 0%, 1)
+        : (m = reHslPercent.exec(format)) ? hsla(m[1], m[2] / 100, m[3] / 100, 1) // hsl(120, 50%, 50%)
+        : (m = reHslaPercent.exec(format)) ? hsla(m[1], m[2] / 100, m[3] / 100, m[4]) // hsla(120, 50%, 50%, 1)
+        : named.hasOwnProperty(format) ? rgbn(named[format]) // eslint-disable-line no-prototype-builtins
+        : format === "transparent" ? new Rgb(NaN, NaN, NaN, 0)
+        : null;
+  }
+
+  function rgbn(n) {
+    return new Rgb(n >> 16 & 0xff, n >> 8 & 0xff, n & 0xff, 1);
+  }
+
+  function rgba$1(r, g, b, a) {
+    if (a <= 0) r = g = b = NaN;
+    return new Rgb(r, g, b, a);
+  }
+
+  function rgbConvert(o) {
+    if (!(o instanceof Color)) o = color(o);
+    if (!o) return new Rgb;
+    o = o.rgb();
+    return new Rgb(o.r, o.g, o.b, o.opacity);
+  }
+
+  function rgb(r, g, b, opacity) {
+    return arguments.length === 1 ? rgbConvert(r) : new Rgb(r, g, b, opacity == null ? 1 : opacity);
+  }
+
+  function Rgb(r, g, b, opacity) {
+    this.r = +r;
+    this.g = +g;
+    this.b = +b;
+    this.opacity = +opacity;
+  }
+
+  define(Rgb, rgb, extend(Color, {
+    brighter(k) {
+      k = k == null ? brighter : Math.pow(brighter, k);
+      return new Rgb(this.r * k, this.g * k, this.b * k, this.opacity);
+    },
+    darker(k) {
+      k = k == null ? darker : Math.pow(darker, k);
+      return new Rgb(this.r * k, this.g * k, this.b * k, this.opacity);
+    },
+    rgb() {
+      return this;
+    },
+    clamp() {
+      return new Rgb(clampi(this.r), clampi(this.g), clampi(this.b), clampa(this.opacity));
+    },
+    displayable() {
+      return (-0.5 <= this.r && this.r < 255.5)
+          && (-0.5 <= this.g && this.g < 255.5)
+          && (-0.5 <= this.b && this.b < 255.5)
+          && (0 <= this.opacity && this.opacity <= 1);
+    },
+    hex: rgb_formatHex, // Deprecated! Use color.formatHex.
+    formatHex: rgb_formatHex,
+    formatHex8: rgb_formatHex8,
+    formatRgb: rgb_formatRgb,
+    toString: rgb_formatRgb
+  }));
+
+  function rgb_formatHex() {
+    return `#${hex(this.r)}${hex(this.g)}${hex(this.b)}`;
+  }
+
+  function rgb_formatHex8() {
+    return `#${hex(this.r)}${hex(this.g)}${hex(this.b)}${hex((isNaN(this.opacity) ? 1 : this.opacity) * 255)}`;
+  }
+
+  function rgb_formatRgb() {
+    const a = clampa(this.opacity);
+    return `${a === 1 ? "rgb(" : "rgba("}${clampi(this.r)}, ${clampi(this.g)}, ${clampi(this.b)}${a === 1 ? ")" : `, ${a})`}`;
+  }
+
+  function clampa(opacity) {
+    return isNaN(opacity) ? 1 : Math.max(0, Math.min(1, opacity));
+  }
+
+  function clampi(value) {
+    return Math.max(0, Math.min(255, Math.round(value) || 0));
+  }
+
+  function hex(value) {
+    value = clampi(value);
+    return (value < 16 ? "0" : "") + value.toString(16);
+  }
+
+  function hsla(h, s, l, a) {
+    if (a <= 0) h = s = l = NaN;
+    else if (l <= 0 || l >= 1) h = s = NaN;
+    else if (s <= 0) h = NaN;
+    return new Hsl(h, s, l, a);
+  }
+
+  function hslConvert(o) {
+    if (o instanceof Hsl) return new Hsl(o.h, o.s, o.l, o.opacity);
+    if (!(o instanceof Color)) o = color(o);
+    if (!o) return new Hsl;
+    if (o instanceof Hsl) return o;
+    o = o.rgb();
+    var r = o.r / 255,
+        g = o.g / 255,
+        b = o.b / 255,
+        min = Math.min(r, g, b),
+        max = Math.max(r, g, b),
+        h = NaN,
+        s = max - min,
+        l = (max + min) / 2;
+    if (s) {
+      if (r === max) h = (g - b) / s + (g < b) * 6;
+      else if (g === max) h = (b - r) / s + 2;
+      else h = (r - g) / s + 4;
+      s /= l < 0.5 ? max + min : 2 - max - min;
+      h *= 60;
+    } else {
+      s = l > 0 && l < 1 ? 0 : h;
+    }
+    return new Hsl(h, s, l, o.opacity);
+  }
+
+  function hsl(h, s, l, opacity) {
+    return arguments.length === 1 ? hslConvert(h) : new Hsl(h, s, l, opacity == null ? 1 : opacity);
+  }
+
+  function Hsl(h, s, l, opacity) {
+    this.h = +h;
+    this.s = +s;
+    this.l = +l;
+    this.opacity = +opacity;
+  }
+
+  define(Hsl, hsl, extend(Color, {
+    brighter(k) {
+      k = k == null ? brighter : Math.pow(brighter, k);
+      return new Hsl(this.h, this.s, this.l * k, this.opacity);
+    },
+    darker(k) {
+      k = k == null ? darker : Math.pow(darker, k);
+      return new Hsl(this.h, this.s, this.l * k, this.opacity);
+    },
+    rgb() {
+      var h = this.h % 360 + (this.h < 0) * 360,
+          s = isNaN(h) || isNaN(this.s) ? 0 : this.s,
+          l = this.l,
+          m2 = l + (l < 0.5 ? l : 1 - l) * s,
+          m1 = 2 * l - m2;
+      return new Rgb(
+        hsl2rgb(h >= 240 ? h - 240 : h + 120, m1, m2),
+        hsl2rgb(h, m1, m2),
+        hsl2rgb(h < 120 ? h + 240 : h - 120, m1, m2),
+        this.opacity
+      );
+    },
+    clamp() {
+      return new Hsl(clamph(this.h), clampt(this.s), clampt(this.l), clampa(this.opacity));
+    },
+    displayable() {
+      return (0 <= this.s && this.s <= 1 || isNaN(this.s))
+          && (0 <= this.l && this.l <= 1)
+          && (0 <= this.opacity && this.opacity <= 1);
+    },
+    formatHsl() {
+      const a = clampa(this.opacity);
+      return `${a === 1 ? "hsl(" : "hsla("}${clamph(this.h)}, ${clampt(this.s) * 100}%, ${clampt(this.l) * 100}%${a === 1 ? ")" : `, ${a})`}`;
+    }
+  }));
+
+  function clamph(value) {
+    value = (value || 0) % 360;
+    return value < 0 ? value + 360 : value;
+  }
+
+  function clampt(value) {
+    return Math.max(0, Math.min(1, value || 0));
+  }
+
+  /* From FvD 13.37, CSS Color Module Level 3 */
+  function hsl2rgb(h, m1, m2) {
+    return (h < 60 ? m1 + (m2 - m1) * h / 60
+        : h < 180 ? m2
+        : h < 240 ? m1 + (m2 - m1) * (240 - h) / 60
+        : m1) * 255;
+  }
+
+  const radians = Math.PI / 180;
+  const degrees$1 = 180 / Math.PI;
+
+  var A = -0.14861,
+      B = +1.78277,
+      C = -0.29227,
+      D = -0.90649,
+      E = +1.97294,
+      ED = E * D,
+      EB = E * B,
+      BC_DA = B * C - D * A;
+
+  function cubehelixConvert(o) {
+    if (o instanceof Cubehelix) return new Cubehelix(o.h, o.s, o.l, o.opacity);
+    if (!(o instanceof Rgb)) o = rgbConvert(o);
+    var r = o.r / 255,
+        g = o.g / 255,
+        b = o.b / 255,
+        l = (BC_DA * b + ED * r - EB * g) / (BC_DA + ED - EB),
+        bl = b - l,
+        k = (E * (g - l) - C * bl) / D,
+        s = Math.sqrt(k * k + bl * bl) / (E * l * (1 - l)), // NaN if l=0 or l=1
+        h = s ? Math.atan2(k, bl) * degrees$1 - 120 : NaN;
+    return new Cubehelix(h < 0 ? h + 360 : h, s, l, o.opacity);
+  }
+
+  function cubehelix$1(h, s, l, opacity) {
+    return arguments.length === 1 ? cubehelixConvert(h) : new Cubehelix(h, s, l, opacity == null ? 1 : opacity);
+  }
+
+  function Cubehelix(h, s, l, opacity) {
+    this.h = +h;
+    this.s = +s;
+    this.l = +l;
+    this.opacity = +opacity;
+  }
+
+  define(Cubehelix, cubehelix$1, extend(Color, {
+    brighter(k) {
+      k = k == null ? brighter : Math.pow(brighter, k);
+      return new Cubehelix(this.h, this.s, this.l * k, this.opacity);
+    },
+    darker(k) {
+      k = k == null ? darker : Math.pow(darker, k);
+      return new Cubehelix(this.h, this.s, this.l * k, this.opacity);
+    },
+    rgb() {
+      var h = isNaN(this.h) ? 0 : (this.h + 120) * radians,
+          l = +this.l,
+          a = isNaN(this.s) ? 0 : this.s * l * (1 - l),
+          cosh = Math.cos(h),
+          sinh = Math.sin(h);
+      return new Rgb(
+        255 * (l + a * (A * cosh + B * sinh)),
+        255 * (l + a * (C * cosh + D * sinh)),
+        255 * (l + a * (E * cosh)),
+        this.opacity
+      );
+    }
+  }));
 
   /** Small screen-sized actions shared by the SVG and raster tree renderers. */
   function createTreeNodeActions(host, { rotate, toggle, isCollapsed }) {
@@ -1844,473 +2525,6 @@
 
     return drag;
   }
-
-  function define(constructor, factory, prototype) {
-    constructor.prototype = factory.prototype = prototype;
-    prototype.constructor = constructor;
-  }
-
-  function extend(parent, definition) {
-    var prototype = Object.create(parent.prototype);
-    for (var key in definition) prototype[key] = definition[key];
-    return prototype;
-  }
-
-  function Color() {}
-
-  var darker = 0.7;
-  var brighter = 1 / darker;
-
-  var reI = "\\s*([+-]?\\d+)\\s*",
-      reN = "\\s*([+-]?(?:\\d*\\.)?\\d+(?:[eE][+-]?\\d+)?)\\s*",
-      reP = "\\s*([+-]?(?:\\d*\\.)?\\d+(?:[eE][+-]?\\d+)?)%\\s*",
-      reHex = /^#([0-9a-f]{3,8})$/,
-      reRgbInteger = new RegExp(`^rgb\\(${reI},${reI},${reI}\\)$`),
-      reRgbPercent = new RegExp(`^rgb\\(${reP},${reP},${reP}\\)$`),
-      reRgbaInteger = new RegExp(`^rgba\\(${reI},${reI},${reI},${reN}\\)$`),
-      reRgbaPercent = new RegExp(`^rgba\\(${reP},${reP},${reP},${reN}\\)$`),
-      reHslPercent = new RegExp(`^hsl\\(${reN},${reP},${reP}\\)$`),
-      reHslaPercent = new RegExp(`^hsla\\(${reN},${reP},${reP},${reN}\\)$`);
-
-  var named = {
-    aliceblue: 0xf0f8ff,
-    antiquewhite: 0xfaebd7,
-    aqua: 0x00ffff,
-    aquamarine: 0x7fffd4,
-    azure: 0xf0ffff,
-    beige: 0xf5f5dc,
-    bisque: 0xffe4c4,
-    black: 0x000000,
-    blanchedalmond: 0xffebcd,
-    blue: 0x0000ff,
-    blueviolet: 0x8a2be2,
-    brown: 0xa52a2a,
-    burlywood: 0xdeb887,
-    cadetblue: 0x5f9ea0,
-    chartreuse: 0x7fff00,
-    chocolate: 0xd2691e,
-    coral: 0xff7f50,
-    cornflowerblue: 0x6495ed,
-    cornsilk: 0xfff8dc,
-    crimson: 0xdc143c,
-    cyan: 0x00ffff,
-    darkblue: 0x00008b,
-    darkcyan: 0x008b8b,
-    darkgoldenrod: 0xb8860b,
-    darkgray: 0xa9a9a9,
-    darkgreen: 0x006400,
-    darkgrey: 0xa9a9a9,
-    darkkhaki: 0xbdb76b,
-    darkmagenta: 0x8b008b,
-    darkolivegreen: 0x556b2f,
-    darkorange: 0xff8c00,
-    darkorchid: 0x9932cc,
-    darkred: 0x8b0000,
-    darksalmon: 0xe9967a,
-    darkseagreen: 0x8fbc8f,
-    darkslateblue: 0x483d8b,
-    darkslategray: 0x2f4f4f,
-    darkslategrey: 0x2f4f4f,
-    darkturquoise: 0x00ced1,
-    darkviolet: 0x9400d3,
-    deeppink: 0xff1493,
-    deepskyblue: 0x00bfff,
-    dimgray: 0x696969,
-    dimgrey: 0x696969,
-    dodgerblue: 0x1e90ff,
-    firebrick: 0xb22222,
-    floralwhite: 0xfffaf0,
-    forestgreen: 0x228b22,
-    fuchsia: 0xff00ff,
-    gainsboro: 0xdcdcdc,
-    ghostwhite: 0xf8f8ff,
-    gold: 0xffd700,
-    goldenrod: 0xdaa520,
-    gray: 0x808080,
-    green: 0x008000,
-    greenyellow: 0xadff2f,
-    grey: 0x808080,
-    honeydew: 0xf0fff0,
-    hotpink: 0xff69b4,
-    indianred: 0xcd5c5c,
-    indigo: 0x4b0082,
-    ivory: 0xfffff0,
-    khaki: 0xf0e68c,
-    lavender: 0xe6e6fa,
-    lavenderblush: 0xfff0f5,
-    lawngreen: 0x7cfc00,
-    lemonchiffon: 0xfffacd,
-    lightblue: 0xadd8e6,
-    lightcoral: 0xf08080,
-    lightcyan: 0xe0ffff,
-    lightgoldenrodyellow: 0xfafad2,
-    lightgray: 0xd3d3d3,
-    lightgreen: 0x90ee90,
-    lightgrey: 0xd3d3d3,
-    lightpink: 0xffb6c1,
-    lightsalmon: 0xffa07a,
-    lightseagreen: 0x20b2aa,
-    lightskyblue: 0x87cefa,
-    lightslategray: 0x778899,
-    lightslategrey: 0x778899,
-    lightsteelblue: 0xb0c4de,
-    lightyellow: 0xffffe0,
-    lime: 0x00ff00,
-    limegreen: 0x32cd32,
-    linen: 0xfaf0e6,
-    magenta: 0xff00ff,
-    maroon: 0x800000,
-    mediumaquamarine: 0x66cdaa,
-    mediumblue: 0x0000cd,
-    mediumorchid: 0xba55d3,
-    mediumpurple: 0x9370db,
-    mediumseagreen: 0x3cb371,
-    mediumslateblue: 0x7b68ee,
-    mediumspringgreen: 0x00fa9a,
-    mediumturquoise: 0x48d1cc,
-    mediumvioletred: 0xc71585,
-    midnightblue: 0x191970,
-    mintcream: 0xf5fffa,
-    mistyrose: 0xffe4e1,
-    moccasin: 0xffe4b5,
-    navajowhite: 0xffdead,
-    navy: 0x000080,
-    oldlace: 0xfdf5e6,
-    olive: 0x808000,
-    olivedrab: 0x6b8e23,
-    orange: 0xffa500,
-    orangered: 0xff4500,
-    orchid: 0xda70d6,
-    palegoldenrod: 0xeee8aa,
-    palegreen: 0x98fb98,
-    paleturquoise: 0xafeeee,
-    palevioletred: 0xdb7093,
-    papayawhip: 0xffefd5,
-    peachpuff: 0xffdab9,
-    peru: 0xcd853f,
-    pink: 0xffc0cb,
-    plum: 0xdda0dd,
-    powderblue: 0xb0e0e6,
-    purple: 0x800080,
-    rebeccapurple: 0x663399,
-    red: 0xff0000,
-    rosybrown: 0xbc8f8f,
-    royalblue: 0x4169e1,
-    saddlebrown: 0x8b4513,
-    salmon: 0xfa8072,
-    sandybrown: 0xf4a460,
-    seagreen: 0x2e8b57,
-    seashell: 0xfff5ee,
-    sienna: 0xa0522d,
-    silver: 0xc0c0c0,
-    skyblue: 0x87ceeb,
-    slateblue: 0x6a5acd,
-    slategray: 0x708090,
-    slategrey: 0x708090,
-    snow: 0xfffafa,
-    springgreen: 0x00ff7f,
-    steelblue: 0x4682b4,
-    tan: 0xd2b48c,
-    teal: 0x008080,
-    thistle: 0xd8bfd8,
-    tomato: 0xff6347,
-    turquoise: 0x40e0d0,
-    violet: 0xee82ee,
-    wheat: 0xf5deb3,
-    white: 0xffffff,
-    whitesmoke: 0xf5f5f5,
-    yellow: 0xffff00,
-    yellowgreen: 0x9acd32
-  };
-
-  define(Color, color, {
-    copy(channels) {
-      return Object.assign(new this.constructor, this, channels);
-    },
-    displayable() {
-      return this.rgb().displayable();
-    },
-    hex: color_formatHex, // Deprecated! Use color.formatHex.
-    formatHex: color_formatHex,
-    formatHex8: color_formatHex8,
-    formatHsl: color_formatHsl,
-    formatRgb: color_formatRgb,
-    toString: color_formatRgb
-  });
-
-  function color_formatHex() {
-    return this.rgb().formatHex();
-  }
-
-  function color_formatHex8() {
-    return this.rgb().formatHex8();
-  }
-
-  function color_formatHsl() {
-    return hslConvert(this).formatHsl();
-  }
-
-  function color_formatRgb() {
-    return this.rgb().formatRgb();
-  }
-
-  function color(format) {
-    var m, l;
-    format = (format + "").trim().toLowerCase();
-    return (m = reHex.exec(format)) ? (l = m[1].length, m = parseInt(m[1], 16), l === 6 ? rgbn(m) // #ff0000
-        : l === 3 ? new Rgb((m >> 8 & 0xf) | (m >> 4 & 0xf0), (m >> 4 & 0xf) | (m & 0xf0), ((m & 0xf) << 4) | (m & 0xf), 1) // #f00
-        : l === 8 ? rgba$1(m >> 24 & 0xff, m >> 16 & 0xff, m >> 8 & 0xff, (m & 0xff) / 0xff) // #ff000000
-        : l === 4 ? rgba$1((m >> 12 & 0xf) | (m >> 8 & 0xf0), (m >> 8 & 0xf) | (m >> 4 & 0xf0), (m >> 4 & 0xf) | (m & 0xf0), (((m & 0xf) << 4) | (m & 0xf)) / 0xff) // #f000
-        : null) // invalid hex
-        : (m = reRgbInteger.exec(format)) ? new Rgb(m[1], m[2], m[3], 1) // rgb(255, 0, 0)
-        : (m = reRgbPercent.exec(format)) ? new Rgb(m[1] * 255 / 100, m[2] * 255 / 100, m[3] * 255 / 100, 1) // rgb(100%, 0%, 0%)
-        : (m = reRgbaInteger.exec(format)) ? rgba$1(m[1], m[2], m[3], m[4]) // rgba(255, 0, 0, 1)
-        : (m = reRgbaPercent.exec(format)) ? rgba$1(m[1] * 255 / 100, m[2] * 255 / 100, m[3] * 255 / 100, m[4]) // rgb(100%, 0%, 0%, 1)
-        : (m = reHslPercent.exec(format)) ? hsla(m[1], m[2] / 100, m[3] / 100, 1) // hsl(120, 50%, 50%)
-        : (m = reHslaPercent.exec(format)) ? hsla(m[1], m[2] / 100, m[3] / 100, m[4]) // hsla(120, 50%, 50%, 1)
-        : named.hasOwnProperty(format) ? rgbn(named[format]) // eslint-disable-line no-prototype-builtins
-        : format === "transparent" ? new Rgb(NaN, NaN, NaN, 0)
-        : null;
-  }
-
-  function rgbn(n) {
-    return new Rgb(n >> 16 & 0xff, n >> 8 & 0xff, n & 0xff, 1);
-  }
-
-  function rgba$1(r, g, b, a) {
-    if (a <= 0) r = g = b = NaN;
-    return new Rgb(r, g, b, a);
-  }
-
-  function rgbConvert(o) {
-    if (!(o instanceof Color)) o = color(o);
-    if (!o) return new Rgb;
-    o = o.rgb();
-    return new Rgb(o.r, o.g, o.b, o.opacity);
-  }
-
-  function rgb(r, g, b, opacity) {
-    return arguments.length === 1 ? rgbConvert(r) : new Rgb(r, g, b, opacity == null ? 1 : opacity);
-  }
-
-  function Rgb(r, g, b, opacity) {
-    this.r = +r;
-    this.g = +g;
-    this.b = +b;
-    this.opacity = +opacity;
-  }
-
-  define(Rgb, rgb, extend(Color, {
-    brighter(k) {
-      k = k == null ? brighter : Math.pow(brighter, k);
-      return new Rgb(this.r * k, this.g * k, this.b * k, this.opacity);
-    },
-    darker(k) {
-      k = k == null ? darker : Math.pow(darker, k);
-      return new Rgb(this.r * k, this.g * k, this.b * k, this.opacity);
-    },
-    rgb() {
-      return this;
-    },
-    clamp() {
-      return new Rgb(clampi(this.r), clampi(this.g), clampi(this.b), clampa(this.opacity));
-    },
-    displayable() {
-      return (-0.5 <= this.r && this.r < 255.5)
-          && (-0.5 <= this.g && this.g < 255.5)
-          && (-0.5 <= this.b && this.b < 255.5)
-          && (0 <= this.opacity && this.opacity <= 1);
-    },
-    hex: rgb_formatHex, // Deprecated! Use color.formatHex.
-    formatHex: rgb_formatHex,
-    formatHex8: rgb_formatHex8,
-    formatRgb: rgb_formatRgb,
-    toString: rgb_formatRgb
-  }));
-
-  function rgb_formatHex() {
-    return `#${hex(this.r)}${hex(this.g)}${hex(this.b)}`;
-  }
-
-  function rgb_formatHex8() {
-    return `#${hex(this.r)}${hex(this.g)}${hex(this.b)}${hex((isNaN(this.opacity) ? 1 : this.opacity) * 255)}`;
-  }
-
-  function rgb_formatRgb() {
-    const a = clampa(this.opacity);
-    return `${a === 1 ? "rgb(" : "rgba("}${clampi(this.r)}, ${clampi(this.g)}, ${clampi(this.b)}${a === 1 ? ")" : `, ${a})`}`;
-  }
-
-  function clampa(opacity) {
-    return isNaN(opacity) ? 1 : Math.max(0, Math.min(1, opacity));
-  }
-
-  function clampi(value) {
-    return Math.max(0, Math.min(255, Math.round(value) || 0));
-  }
-
-  function hex(value) {
-    value = clampi(value);
-    return (value < 16 ? "0" : "") + value.toString(16);
-  }
-
-  function hsla(h, s, l, a) {
-    if (a <= 0) h = s = l = NaN;
-    else if (l <= 0 || l >= 1) h = s = NaN;
-    else if (s <= 0) h = NaN;
-    return new Hsl(h, s, l, a);
-  }
-
-  function hslConvert(o) {
-    if (o instanceof Hsl) return new Hsl(o.h, o.s, o.l, o.opacity);
-    if (!(o instanceof Color)) o = color(o);
-    if (!o) return new Hsl;
-    if (o instanceof Hsl) return o;
-    o = o.rgb();
-    var r = o.r / 255,
-        g = o.g / 255,
-        b = o.b / 255,
-        min = Math.min(r, g, b),
-        max = Math.max(r, g, b),
-        h = NaN,
-        s = max - min,
-        l = (max + min) / 2;
-    if (s) {
-      if (r === max) h = (g - b) / s + (g < b) * 6;
-      else if (g === max) h = (b - r) / s + 2;
-      else h = (r - g) / s + 4;
-      s /= l < 0.5 ? max + min : 2 - max - min;
-      h *= 60;
-    } else {
-      s = l > 0 && l < 1 ? 0 : h;
-    }
-    return new Hsl(h, s, l, o.opacity);
-  }
-
-  function hsl(h, s, l, opacity) {
-    return arguments.length === 1 ? hslConvert(h) : new Hsl(h, s, l, opacity == null ? 1 : opacity);
-  }
-
-  function Hsl(h, s, l, opacity) {
-    this.h = +h;
-    this.s = +s;
-    this.l = +l;
-    this.opacity = +opacity;
-  }
-
-  define(Hsl, hsl, extend(Color, {
-    brighter(k) {
-      k = k == null ? brighter : Math.pow(brighter, k);
-      return new Hsl(this.h, this.s, this.l * k, this.opacity);
-    },
-    darker(k) {
-      k = k == null ? darker : Math.pow(darker, k);
-      return new Hsl(this.h, this.s, this.l * k, this.opacity);
-    },
-    rgb() {
-      var h = this.h % 360 + (this.h < 0) * 360,
-          s = isNaN(h) || isNaN(this.s) ? 0 : this.s,
-          l = this.l,
-          m2 = l + (l < 0.5 ? l : 1 - l) * s,
-          m1 = 2 * l - m2;
-      return new Rgb(
-        hsl2rgb(h >= 240 ? h - 240 : h + 120, m1, m2),
-        hsl2rgb(h, m1, m2),
-        hsl2rgb(h < 120 ? h + 240 : h - 120, m1, m2),
-        this.opacity
-      );
-    },
-    clamp() {
-      return new Hsl(clamph(this.h), clampt(this.s), clampt(this.l), clampa(this.opacity));
-    },
-    displayable() {
-      return (0 <= this.s && this.s <= 1 || isNaN(this.s))
-          && (0 <= this.l && this.l <= 1)
-          && (0 <= this.opacity && this.opacity <= 1);
-    },
-    formatHsl() {
-      const a = clampa(this.opacity);
-      return `${a === 1 ? "hsl(" : "hsla("}${clamph(this.h)}, ${clampt(this.s) * 100}%, ${clampt(this.l) * 100}%${a === 1 ? ")" : `, ${a})`}`;
-    }
-  }));
-
-  function clamph(value) {
-    value = (value || 0) % 360;
-    return value < 0 ? value + 360 : value;
-  }
-
-  function clampt(value) {
-    return Math.max(0, Math.min(1, value || 0));
-  }
-
-  /* From FvD 13.37, CSS Color Module Level 3 */
-  function hsl2rgb(h, m1, m2) {
-    return (h < 60 ? m1 + (m2 - m1) * h / 60
-        : h < 180 ? m2
-        : h < 240 ? m1 + (m2 - m1) * (240 - h) / 60
-        : m1) * 255;
-  }
-
-  const radians = Math.PI / 180;
-  const degrees$1 = 180 / Math.PI;
-
-  var A = -0.14861,
-      B = +1.78277,
-      C = -0.29227,
-      D = -0.90649,
-      E = +1.97294,
-      ED = E * D,
-      EB = E * B,
-      BC_DA = B * C - D * A;
-
-  function cubehelixConvert(o) {
-    if (o instanceof Cubehelix) return new Cubehelix(o.h, o.s, o.l, o.opacity);
-    if (!(o instanceof Rgb)) o = rgbConvert(o);
-    var r = o.r / 255,
-        g = o.g / 255,
-        b = o.b / 255,
-        l = (BC_DA * b + ED * r - EB * g) / (BC_DA + ED - EB),
-        bl = b - l,
-        k = (E * (g - l) - C * bl) / D,
-        s = Math.sqrt(k * k + bl * bl) / (E * l * (1 - l)), // NaN if l=0 or l=1
-        h = s ? Math.atan2(k, bl) * degrees$1 - 120 : NaN;
-    return new Cubehelix(h < 0 ? h + 360 : h, s, l, o.opacity);
-  }
-
-  function cubehelix$1(h, s, l, opacity) {
-    return arguments.length === 1 ? cubehelixConvert(h) : new Cubehelix(h, s, l, opacity == null ? 1 : opacity);
-  }
-
-  function Cubehelix(h, s, l, opacity) {
-    this.h = +h;
-    this.s = +s;
-    this.l = +l;
-    this.opacity = +opacity;
-  }
-
-  define(Cubehelix, cubehelix$1, extend(Color, {
-    brighter(k) {
-      k = k == null ? brighter : Math.pow(brighter, k);
-      return new Cubehelix(this.h, this.s, this.l * k, this.opacity);
-    },
-    darker(k) {
-      k = k == null ? darker : Math.pow(darker, k);
-      return new Cubehelix(this.h, this.s, this.l * k, this.opacity);
-    },
-    rgb() {
-      var h = isNaN(this.h) ? 0 : (this.h + 120) * radians,
-          l = +this.l,
-          a = isNaN(this.s) ? 0 : this.s * l * (1 - l),
-          cosh = Math.cos(h),
-          sinh = Math.sin(h);
-      return new Rgb(
-        255 * (l + a * (A * cosh + B * sinh)),
-        255 * (l + a * (C * cosh + D * sinh)),
-        255 * (l + a * (E * cosh)),
-        this.opacity
-      );
-    }
-  }));
 
   function basis(t1, v0, v1, v2, v3) {
     var t2 = t1 * t1, t3 = t2 * t1;
@@ -5013,6 +5227,13 @@
     }
   }
 
+  function validateMarkerFields(feature, fail) {
+    if (feature.markerHeight !== undefined && (!Number.isFinite(feature.markerHeight) || feature.markerHeight <= 0)) fail("markerHeight must be positive and finite");
+    if (feature.markerSide !== undefined && !["above", "below"].includes(feature.markerSide)) fail("markerSide must be above or below");
+    if (feature.markerLabelAnchor !== undefined && !["start", "middle", "end"].includes(feature.markerLabelAnchor)) fail("markerLabelAnchor must be start, middle or end");
+    if (feature.markerLabelAngle !== undefined && !Number.isFinite(feature.markerLabelAngle)) fail("markerLabelAngle must be finite");
+  }
+
   // Immutable columnar link table for canonical, ordered Clinker link IDs.
   // Inputs are copied: callers can mutate their arrays without affecting a chart
   // or an old scene. Sparse edit overlays share the immutable columns.
@@ -7127,6 +7348,7 @@
 
   function recordsForPreview(scene, preview, { includeClusters = false } = {}) {
     if (!preview) return null;
+    if (preview.type === "feature-position") return { loci: new Set([preview.locusUid]), genes: new Set(), links: new Set() };
     if (preview.type === "cluster-drag" && !includeClusters) {
       return {
         // Genes, tracks, and instanced link ribbons all resolve their row
@@ -7917,10 +8139,10 @@
   }
 
   /** Figure content excludes the hover region and trim handles. */
-  function locusContentBounds(locus, { shape, trimIndicatorStyle = {} }, geometry = locus) {
+  function locusContentBounds(locus, { shape, trimIndicatorStyle = {}, scaleGenes = true, featureSize = 1, domainSettings = null }, geometry = locus) {
     const { x = 0, y = 0 } = geometry.offsets || {};
     const { fontSize } = resolveTrimIndicatorStyle(trimIndicatorStyle);
-    return {
+    const bounds = {
       minX: geometry.worldStart ?? locus.worldStart + x,
       maxX: geometry.worldEnd ?? locus.worldEnd + x,
       minY: locus.y + y,
@@ -7930,6 +8152,17 @@
           .map((indicator) => locus.y + y + indicator.y + fontSize + 1)
       ),
     };
+    if (domainSettings?.show !== false && domainSettings?.style === "overlay" && locus.genes?.some((gene) => gene.visible && gene.source.domains?.some((domain) => !domain.hidden))) {
+      const centre = locus.y + y + shape.tipHeight + shape.bodyHeight / 2;
+      const half = (shape.bodyHeight + 2 * shape.tipHeight) * (domainSettings.height ?? 1) / 2 + (domainSettings.borderWidth || 0) / 2;
+      bounds.minY = Math.min(bounds.minY, centre - half); bounds.maxY = Math.max(bounds.maxY, centre + half);
+    }
+    const features = scaleGenes ? sbolFeatureBounds(sbolFeatureGlyphs(locus, { shape, size: featureSize })) : null;
+    if (features) {
+      bounds.minX = Math.min(bounds.minX, features.minX + x); bounds.maxX = Math.max(bounds.maxX, features.maxX + x);
+      bounds.minY = Math.min(bounds.minY, features.minY + y); bounds.maxY = Math.max(bounds.maxY, features.maxY + y);
+    }
+    return bounds;
   }
 
   function xDistance(scaleX, start, end) {
@@ -8160,8 +8393,12 @@
       bounds.minY = Math.min(bounds.minY, minY); bounds.maxY = Math.max(bounds.maxY, maxY);
     };
     if (!legend.visible || !legend.items.length) return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    for (const heading of legend.headings || []) {
+      const box = textBounds(heading.label, { fontSize: legend.fontSize, fontFamily: legend.fontFamily, baseline: "middle" }, measureText);
+      include(heading.x + box.minX, heading.x + box.maxX, heading.y + box.minY, heading.y + box.maxY);
+    }
     for (const item of legend.items) {
-      const symbol = legend.symbol.bounds;
+      const symbol = (item.symbol || legend.symbol).bounds;
       include(item.x + symbol.minX, item.x + symbol.maxX, item.y + symbol.minY, item.y + symbol.maxY);
       const addText = (value, fontSize, y) => {
         if (!value) return;
@@ -8169,7 +8406,7 @@
         include(item.x + item.textX + text.minX, item.x + item.textX + text.maxX,
           item.y + y + text.minY, item.y + y + text.maxY);
       };
-      addText(item.label, legend.fontSize, item.textY);
+      addText(item.label, item.fontSize || legend.fontSize, item.textY);
       addText(item.subtitle, legend.subtitleFontSize, item.subtitleY);
     }
     return bounds;
@@ -8613,18 +8850,24 @@
     return figureBounds;
   }
 
-  function buildChrome(bounds, genes, chrome) {
+  function buildChrome(bounds, genes, chrome, measureText = null) {
     if (!bounds || !chrome) return null;
 
-    const visibleGroupIds = new Set();
+    const visibleGroupIds = new Set(), domains = new Map();
     for (const gene of genes.values()) {
       if (!gene.visible) continue;
+      if (chrome.legend.showDomains && chrome.legend.domains?.show !== false) for (const domain of gene.source.domains || []) {
+        if (domain.hidden) continue;
+        const colour = domainColour(domain, chrome.legend.domainColours), id = domain.accession || domain.name || "Domain";
+        const key = JSON.stringify([id, colour]);
+        if (!domains.has(key)) domains.set(key, { ...domain, colour, key });
+      }
       const groupUid = chrome.legend.groupForGene(gene.source.uid);
       if (groupUid !== null) visibleGroupIds.add(groupUid);
     }
 
     const groups = chrome.legend.groups.filter(
-      (group) => !group.hidden && visibleGroupIds.has(group.uid)
+      (group) => chrome.legend.groupSettings?.show !== false && !group.hidden && visibleGroupIds.has(group.uid)
     );
     const scaleBarLength = chrome.scaleBar.coordinateFor(chrome.scaleBar.basePair);
     const scaleBar = {
@@ -8675,11 +8918,11 @@
         : 0
     );
     const columns = Math.min(
-      groups.length || 1,
+      Math.max(groups.length, domains.size, 1),
       Math.max(1, Math.floor(Number(chrome.legend.columns) || 1))
     );
     const columnWidth = Number(chrome.legend.columnWidth) || 160;
-    const rows = Math.ceil(groups.length / columns);
+    const rows = Math.ceil(Math.max(groups.length, domains.size ? 1 : 0) / columns);
     const fontSize = Number(chrome.legend.fontSize) || 14;
     const subtitleFontSize = Number(chrome.legend.subtitleFontSize) || Math.max(10, Math.round(fontSize * 0.72));
     const hasSubtitles = groups.some((group) => Boolean(group.subtitle));
@@ -8723,6 +8966,7 @@
       subtitleFontSize,
       hasSubtitles,
       fontFamily: chrome.legend.fontFamily,
+      headings: [],
       items: groups.map((group, index) => {
         const column = Math.floor(index / rows);
         const row = index % rows;
@@ -8740,6 +8984,74 @@
       }),
     };
 
+    if (domains.size) {
+      // Size each section's columns independently to its longest label, keeping
+      // the configured width as the minimum rather than letting text overlap.
+      const spaceSection = (items, sectionRows, sectionWidth, indent, slotWidth) => {
+        const columnFor = (item, index) => item.column ?? Math.floor(index / sectionRows);
+        const count = items.reduce((max, item, index) => Math.max(max, columnFor(item, index) + 1), 0);
+        const widths = Array(count).fill(sectionWidth);
+        for (let index = 0; index < items.length; index++) {
+          const item = items[index], column = columnFor(item, index);
+          const labelWidth = textDimensions(item.label, { fontSize: item.fontSize || fontSize, fontFamily: chrome.legend.fontFamily }, measureText).width;
+          const subtitleWidth = textDimensions(item.subtitle, { fontSize: subtitleFontSize, fontFamily: chrome.legend.fontFamily }, measureText).width;
+          widths[column] = Math.max(widths[column], slotWidth + 6 + Math.max(labelWidth, subtitleWidth) + 16);
+        }
+        const positions = widths.map((_, index) => widths.slice(0, index).reduce((sum, width) => sum + width, 0));
+        items.forEach((item, index) => { item.x = positions[columnFor(item, index)] + indent; item.textX = slotWidth + 6 - indent; });
+      };
+      const headingHeight = Math.max(20, fontSize * 1.5);
+      let offset = 0;
+      if (groups.length) {
+        legend.headings.push({ label: "Groups", x: 0, y: fontSize / 2 });
+        for (const item of legend.items) item.y += headingHeight;
+        offset = headingHeight + rows * step + 8;
+      }
+      legend.headings.push({ label: "Domains", x: 0, y: offset + fontSize / 2 });
+      offset += headingHeight;
+      const settings = chrome.legend.domains || {};
+      const domainColumns = Math.min(domains.size, Math.max(1, Math.floor(settings.columns || columns)));
+      const domainRows = Math.ceil(domains.size / domainColumns);
+      // Fill columns top-to-bottom, distributing the remainder across the first
+      // columns so every requested column is used when enough entries exist.
+      const perColumn = Math.floor(domains.size / domainColumns), extra = domains.size % domainColumns;
+      const domainCell = (index) => {
+        const longCount = (perColumn + 1) * extra;
+        if (index < longCount) return { column: Math.floor(index / (perColumn + 1)), row: index % (perColumn + 1) };
+        const rest = index - longCount;
+        return { column: extra + Math.floor(rest / perColumn), row: rest % perColumn };
+      };
+      const domainHeight = settings.entryHeight || entryHeight;
+      const domainStep = domainRows > 1 ? domainHeight * domainRows / (domainRows - 0.5) : domainHeight;
+      const domainBaseRadius = domainStep / 4, domainRadius = domainBaseRadius * (settings.symbolScale ?? 1);
+      const domainBorder = settings.symbolBorderWidth ?? borderWidth, pad = domainBorder / 2;
+      const domainHalfWidth = ["arrow", "rectangle"].includes(settings.symbol) ? domainRadius * 1.5 : domainRadius;
+      const domainBounds = { minX: -domainHalfWidth - pad, maxX: domainHalfWidth + pad, minY: domainBaseRadius - domainRadius - pad, maxY: domainBaseRadius + domainRadius + pad };
+      const domainSymbol = ["square", "rectangle"].includes(settings.symbol) ? { type: "polygon", bounds: domainBounds,
+        points: [-domainHalfWidth, domainBaseRadius - domainRadius, domainHalfWidth, domainBaseRadius - domainRadius, domainHalfWidth, domainBaseRadius + domainRadius, -domainHalfWidth, domainBaseRadius + domainRadius] }
+        : settings.symbol === "arrow" ? { type: "polygon", bounds: domainBounds,
+          points: getGenePolygonCoordinates({ start: -domainHalfWidth, end: domainHalfWidth, strand: 1 }, {
+            scaleX: (value) => value, shape: { bodyHeight: domainRadius, tipHeight: domainRadius / 2, tipLength: domainRadius },
+          }).map((value, i) => i % 2 ? value + domainBaseRadius - domainRadius : value) }
+        : { type: "circle", x: 0, y: domainBaseRadius, radius: domainRadius, bounds: domainBounds };
+      domainSymbol.strokeWidth = domainBorder; domainSymbol.stroke = settings.symbolBorderColour;
+      const domainItems = [...domains.values()].map((domain, index) => {
+        const { column, row } = domainCell(index);
+        return ({
+        uid: `domain:${domain.key}`, kind: "domain", source: domain,
+        label: domain.name && domain.accession && domain.name !== domain.accession ? `${domain.name} (${domain.accession})` : domain.name || domain.accession || "Domain",
+        colour: domain.colour, column, x: column * (settings.columnWidth || columnWidth),
+        y: offset + row * domainStep, textX: domainHalfWidth + pad + 6,
+        textY: domainBaseRadius + 1, fontSize: settings.fontSize || fontSize, symbol: domainSymbol,
+      }); });
+      // Anchor both sections at the left edge of their symbols and give their
+      // labels a common start, regardless of symbol shape or scale.
+      const groupIndent = -symbol.bounds.minX, domainIndent = -domainSymbol.bounds.minX;
+      const slotWidth = Math.max(groups.length ? symbol.bounds.maxX - symbol.bounds.minX : 0, domainSymbol.bounds.maxX - domainSymbol.bounds.minX);
+      if (groups.length) spaceSection(legend.items, rows, columnWidth, groupIndent, slotWidth);
+      spaceSection(domainItems, domainRows, settings.columnWidth || columnWidth, domainIndent, slotWidth);
+      legend.items.push(...domainItems);
+    }
     return { legend, scaleBar, colourBar };
   }
 
@@ -8795,13 +9107,14 @@
     };
   }
 
-  function extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle) {
+  function extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle, scaleGenes = true, shape = null, featureSize = 1) {
     const { fontSize } = resolveTrimIndicatorStyle(trimIndicatorStyle);
     const maxY = Math.max(
       locus.y + locus.hover.y + locus.hover.height,
       ...locus.trimIndicators.map((indicator) => locus.y + indicator.y + fontSize + 1)
     );
     locus.bounds = { ...locus.bounds, maxY };
+    if (scaleGenes) locus.bounds = includeBounds(locus.bounds, sbolFeatureBounds(sbolFeatureGlyphs(locus, { shape, size: featureSize })));
     return locus;
   }
 
@@ -8978,6 +9291,8 @@
       clusterOrder = null,
       clusterSpacing,
       shape,
+      domainSettings = null,
+      featureSize = 1,
       label,
       link,
       linkVisible = () => true,
@@ -9018,9 +9333,9 @@
     for (const locus of loci.values()) {
       locus.rawTrimIndicators = locus.trimIndicators;
       locus.trimIndicators = arrangedTrimIndicators.get(locus.source.uid) || [];
-      extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle);
+      extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle, scaleGenes, shape, featureSize);
     }
-    const bounds = sceneBounds(loci, { shape, trimIndicatorStyle });
+    const bounds = sceneBounds(loci, { shape, trimIndicatorStyle, scaleGenes, featureSize, domainSettings });
     for (const cluster of clusters.values()) {
       cluster.bounds = boundsForLoci(cluster.loci);
     }
@@ -9061,7 +9376,7 @@
     const links = lazyLinks ? new LazyLinkRecords(linkIndexes.linkById, geometryLinks, linkVisible) : geometryLinks;
 
     const hitRegions = buildHitRegions(loci, genes);
-    const chromeLayout = buildChrome(bounds, genes, chrome);
+    const chromeLayout = buildChrome(bounds, genes, chrome, measureText);
     const annotations = projectSceneAnnotations(data.annotationPanels, clusters, bounds, chromeLayout,
       { annotationsEnabled, rowCountBar, fontFamily, rowOffset: geneMidpoint, measureText, textMetricsRevision, theme, tree });
     const scene = {
@@ -9295,7 +9610,7 @@
       const locus = changedLoci.has(uid) ? previous : { ...previous, genes: [] };
       locus.rawTrimIndicators = rawIndicators.get(uid);
       locus.trimIndicators = indicators;
-      extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle);
+      extendLocusBoundsForTrimIndicators(locus, trimIndicatorStyle, options.scaleGenes, options.shape, options.featureSize);
       if (!changedLoci.has(uid)) {
         for (const previousGene of previous.genes) {
           const gene = { ...previousGene, locus };
@@ -9388,7 +9703,7 @@
       [...ids].map((uid) => [uid, boundsFor(records.get(uid))]);
     const hitBounds = (regions) => boundsFromRegions([regions.move, regions.trimLeft, regions.trimRight]);
     const chrome = visibilityChanged && options.chrome
-      ? buildChrome(bounds, genes, options.chrome)
+      ? buildChrome(bounds, genes, options.chrome, options.measureText)
       : repositionChrome(scene.chrome, bounds, scene.bounds);
     const annotations = projectSceneAnnotations(scene.annotationPanelData, clusters, bounds, chrome,
       { ...options, rowOffset: geneMidpoint }, scene);
@@ -9543,12 +9858,12 @@
     if (legend?.visible && (targets.legend || targets.legendItems?.length || targets.legendSymbols?.length)) {
       const items = targets.legend ? legend.items : legend.items.filter((item) => (targets.legendItems || []).includes(item.uid));
       if (items.length) {
-        const box = legendContentBounds({ ...legend, items }, measureText);
+        const box = legendContentBounds({ ...legend, items, headings: targets.legend ? legend.headings : [] }, measureText);
         include({ minX: legend.position.x + box.minX, maxX: legend.position.x + box.maxX,
           minY: legend.position.y + box.minY, maxY: legend.position.y + box.maxY });
       }
       for (const item of targets.legendSymbols?.length ? legend.items : []) if (targets.legendSymbols.includes(item.uid)) {
-        const box = legend.symbol.bounds;
+        const box = (item.symbol || legend.symbol).bounds;
         include({ minX: legend.position.x + item.x + box.minX, maxX: legend.position.x + item.x + box.maxX,
           minY: legend.position.y + item.y + box.minY, maxY: legend.position.y + item.y + box.maxY });
       }
@@ -9675,6 +9990,7 @@
         const geometry = locusGeometryForPreview(preview, locus);
         const content = locusContentBounds(locus, {
           shape: config.gene.shape, trimIndicatorStyle: config.locus.trimIndicators,
+          scaleGenes: config.plot.scaleGenes, featureSize: config.feature.size, domainSettings: config.gene.domains,
         }, geometry);
         includeBounds(structural, content);
       }
@@ -10585,6 +10901,7 @@
     genes,
     locusForGene,
     coordinateForGene,
+    matchCoordinateForGene = coordinateForGene,
     flipMismatchedLoci = false,
     onLocusFlipped = () => {},
   }) {
@@ -10605,17 +10922,18 @@
       anchorsByCluster.set(gene.clusterUid, clusterGenes);
     }
 
-    const midpoint = coordinateForGene(anchor);
+    const target = coordinateForGene(anchor);
+    const matchTarget = matchCoordinateForGene(anchor);
     const changes = [];
     for (const [clusterUid, clusterGenes] of anchorsByCluster) {
       if (clusterGenes.some((gene) => gene.uid === anchor.uid)) continue;
       const closest = clusterGenes.reduce((best, gene) =>
-        Math.abs(coordinateForGene(gene) - midpoint) <
-        Math.abs(coordinateForGene(best) - midpoint)
+        Math.abs(matchCoordinateForGene(gene) - matchTarget) <
+        Math.abs(matchCoordinateForGene(best) - matchTarget)
           ? gene
           : best
       );
-      const offset = midpoint - coordinateForGene(closest);
+      const offset = target - coordinateForGene(closest);
       setClusterOffset(
         chartState,
         clusterUid,
@@ -11084,7 +11402,10 @@
     records("clusters", data.clusters);
     for (const cluster of data.clusters) {
       records("loci", cluster.loci);
-      for (const locus of cluster.loci) records("genes", locus.genes);
+      for (const locus of cluster.loci) {
+        records("genes", locus.genes);
+        if (locus.features !== undefined) records("features", locus.features);
+      }
     }
     if (!linkStore(data.links)) records("links", data.links);
     records("groups", data.groups ?? []);
@@ -11102,9 +11423,32 @@
       range(locus, `locus '${locus.uid}'`);
       if (locus.offset !== undefined && !Number.isFinite(locus.offset)) fail(`locus '${locus.uid}' offset must be finite`);
       if (locus.bio !== undefined) range(locus.bio, `locus '${locus.uid}' bio`);
+      for (const feature of locus.features || []) {
+        range(feature, `feature '${feature.uid}'`);
+        validateMarkerFields(feature, (message) => fail(`feature '${feature.uid}' ${message}`));
+        const role = sbolRole(feature.role);
+        if (!role) fail(`feature '${feature.uid}' requires a supported SBOL role`);
+        if (![-1, 0, 1].includes(feature.strand)) fail(`feature '${feature.uid}' strand must be -1, 0 or 1`);
+        if ((role === "promoter" || role === "transcription_start_site") && feature.strand === 0) {
+          fail(`feature '${feature.uid}' requires a direction`);
+        }
+      }
       for (const gene of locus.genes) {
         range(gene, `gene '${gene.uid}'`, true);
         if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
+        if (gene.domains !== undefined) {
+          if (!Array.isArray(gene.domains)) fail(`gene '${gene.uid}' domains must be an array`);
+          const bio = gene.bio || gene, length = bio.end - bio.start;
+          if (gene.domains.length && ![-1, 1].includes(bio.strand)) fail(`gene '${gene.uid}' domains require a directional strand`);
+          for (const domain of gene.domains) {
+            if (!isPlainObject(domain) || !Number.isSafeInteger(domain.start) || !Number.isSafeInteger(domain.end) ||
+                domain.start < 0 || domain.start >= domain.end || domain.end > length ||
+                (domain.accession != null && typeof domain.accession !== "string")) {
+              fail(`gene '${gene.uid}' contains an invalid domain`);
+            }
+            validateRecordFields(domain, (message) => fail(`gene '${gene.uid}' domain ${message}`));
+          }
+        }
       }
     }
     for (const link of linkStore(data.links) ? [] : data.links) {
@@ -11573,7 +11917,8 @@
         reindex = "groups";
       }
     }
-    return { presentationOnly, refilterLinks: !presentationOnly, reindex, rebuildState, captureState };
+    const featuresOnly = Array.isArray(operations) && operations.every((operation) => ["features.set", "domains.recolour", "domains.update"].includes(operation?.type));
+    return { presentationOnly, refilterLinks: !presentationOnly && !featuresOnly, reindex, rebuildState, captureState };
   }
 
   function operationError(message) {
@@ -11771,6 +12116,24 @@
   }
 
   function applyOperation(data, index, operation, preparedLinks = null) {
+    if (operation.type === "domains.update") {
+      const domain = index.geneById.get(operation.geneId).domains[operation.index];
+      for (const [key, value] of Object.entries(operation.changes)) {
+        if (value === null) delete domain[key]; else domain[key] = value;
+      }
+      return;
+    }
+    if (operation.type === "domains.recolour") {
+      for (const { geneId, index: position } of operation.targets) {
+        const domain = index.geneById.get(geneId).domains[position];
+        if (operation.colour == null) delete domain.colour; else domain.colour = operation.colour;
+      }
+      return;
+    }
+    if (operation.type === "features.set") {
+      index.locusById.get(operation.locusId).features = structuredClone(operation.features);
+      return;
+    }
     const updateRecords = fieldsForType[operation.type] && recordsForOperation(index, operation.type);
     if (updateRecords) {
       if (operation.type === "links.update") {
@@ -11847,6 +12210,16 @@
   }
 
   function inverseOperation(data, index, operation) {
+    if (operation.type === "domains.update") {
+      const domain = index.geneById.get(operation.geneId).domains[operation.index];
+      return [{ type: "domains.update", geneId: operation.geneId, index: operation.index,
+        changes: Object.fromEntries(Object.keys(operation.changes).map((key) => [key, domain[key] ?? null])) }];
+    }
+    if (operation.type === "domains.recolour") return operation.targets.map(({ geneId, index: position }) => ({
+      type: "domains.recolour", targets: [{ geneId, index: position }], colour: index.geneById.get(geneId).domains[position].colour ?? null,
+    }));
+    if (operation.type === "features.set") return [{ type: "features.set", locusId: operation.locusId,
+      features: structuredClone(index.locusById.get(operation.locusId).features || []) }];
     if (operation.type.startsWith("groups.") && !["groups.reorder", "groups.update"].includes(operation.type)) {
       const affected = new Set(operation.ids || operation.removeIds || []);
       if (operation.type === "groups.create") affected.add(operation.group.uid);
@@ -11910,6 +12283,8 @@
       throw operationError("operations must be a non-empty array");
     }
     const originalIndex = index;
+    const featureDraft = operations.some((operation) => operation?.type === "features.set")
+      ? new Map([...index.locusById].map(([uid, locus]) => [uid, locus.features || []])) : null;
     const groupIds = new Set(index.groupById.keys());
     // Track only IDs changed in the batch, never copy the full link index.
     const presence = (records) => {
@@ -11920,7 +12295,52 @@
     const genePresence = presence(index.geneById), linkPresence = presence(index.linkById);
     const validationIndex = { ...index, geneById: genePresence, linkById: linkPresence };
     const annotationDraft = { annotationPanels: data.annotationPanels, clusters: data.clusters };
+    const domainDraft = new Map();
     const applied = operations.map((operation) => {
+      if (operation?.type === "domains.update") {
+        const { geneId, index: position, changes } = operation, gene = index.geneById.get(geneId);
+        if (!genePresence.has(geneId) || !gene || !Number.isSafeInteger(position) || position < 0 || !gene.domains?.[position]) throw operationError("domains.update requires a known domain");
+        if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !["start", "end", "name", "accession", "colour", "hidden"].includes(key))) throw operationError("domains.update contains an unsupported field");
+        const key = JSON.stringify([geneId, position]);
+        const next = { ...(domainDraft.get(key) || gene.domains[position]), ...changes };
+        if (next.hidden === null) delete next.hidden;
+        const bio = gene.bio || gene, length = bio.end - bio.start;
+        if (!Number.isSafeInteger(next.start) || !Number.isSafeInteger(next.end) || next.start < 0 || next.start >= next.end || next.end > length) throw operationError("domains.update requires 0 <= start < end <= gene length");
+        if (next.accession != null && typeof next.accession !== "string") throw operationError("domains.update accession must be text or null");
+        validateRecordFields(next, (message) => { throw operationError(`domains.update ${message}`); });
+        domainDraft.set(key, next);
+        return { type: operation.type, geneId, index: position, changes: { ...changes } };
+      }
+      if (operation?.type === "domains.recolour") {
+        if (!Array.isArray(operation.targets) || !operation.targets.length) throw operationError("domains.recolour requires targets");
+        if (operation.colour !== null && typeof operation.colour !== "string") throw operationError("domains.recolour requires a colour or null");
+        validateRecordFields({ colour: operation.colour }, (message) => { throw operationError(`domains.recolour ${message}`); });
+        const seen = new Set();
+        const targets = operation.targets.map(({ geneId, index: position }) => {
+          const gene = index.geneById.get(geneId), key = JSON.stringify([geneId, position]);
+          if (!genePresence.has(geneId) || !gene || !Number.isSafeInteger(position) || position < 0 || !gene.domains?.[position] || seen.has(key)) throw operationError("domains.recolour contains an invalid or duplicate target");
+          seen.add(key); return { geneId, index: position };
+        });
+        return { type: operation.type, targets, colour: operation.colour };
+      }
+      if (operation?.type === "features.set") {
+        const locus = index.locusById.get(operation.locusId);
+        if (!locus || !Array.isArray(operation.features)) throw operationError("features.set requires a known locus and features array");
+        const features = structuredClone(operation.features), seen = new Set();
+        for (const feature of features) {
+          if (!isPlainObject(feature) || !isRecordId(feature.uid) || seen.has(feature.uid)) throw operationError("features.set requires unique feature IDs");
+          seen.add(feature.uid);
+          validateRecordFields(feature, (message) => { throw operationError(`features.set ${message}`); });
+          validateMarkerFields(feature, (message) => { throw operationError(`features.set ${message}`); });
+          const role = sbolRole(feature.role), bio = locus.bio || locus;
+          if (!role || !Number.isFinite(feature.start) || !Number.isFinite(feature.end) || feature.start < bio.start || feature.end > bio.end || feature.end < feature.start ||
+            ![-1, 0, 1].includes(feature.strand) || ((role === "promoter" || role === "transcription_start_site") && feature.strand === 0)) {
+            throw operationError("features.set contains an invalid role, position or strand");
+          }
+        }
+        featureDraft.set(operation.locusId, features);
+        return { type: operation.type, locusId: operation.locusId, features };
+      }
       if (isTreeOperation(operation)) return normalizeTreeOperation(data.tree, operation);
       if (isAnnotationOperation(operation)) {
         const normalized = normalizeAnnotationOperation(annotationDraft, operation);
@@ -11943,6 +12363,11 @@
       }
       return normalized;
     });
+    const featureIds = new Set();
+    for (const features of featureDraft?.values() || []) for (const feature of features) {
+      if (featureIds.has(feature.uid)) throw operationError(`duplicate feature ID ${feature.uid}`);
+      featureIds.add(feature.uid);
+    }
     validateTreeOperationBatch(data.tree, applied, treeConfig, data.clusters);
     validateAnnotationChanges(data, annotationDraft.annotationPanels);
     // Preflight the entire link batch before any chart data is mutated.
@@ -12079,7 +12504,7 @@ ${attribute("auto")} { --_cm-ui-scheme:light dark; }
   const lightControlStyles = controlStyles.replaceAll(":where(:host,.cm-ui)", ".cm-ui");
 
   const css$1 = uiAppearanceStyles(":where(.cm-chart,.cm-ui)") + lightControlStyles +
-    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapCollapseLine { position:absolute; z-index:2; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }\n.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n.cm-chart > .cm-organization-controls { position:absolute; inset:0; z-index:3; pointer-events:none; }\n.cm-organization-controls button { position:absolute; width:20px; height:20px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:14px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; }\n.cm-organization-controls button:hover, .cm-organization-controls button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:2px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n";
+    ".cm-chart { background:var(--cm-background,var(--_cm-background)); }\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { z-index:1; background:transparent; color-scheme:light; }\n.cm-chart > .clusterMapFigureSurface { z-index:0; box-shadow:0 2px 12px rgba(0,0,0,.2); outline:1px solid var(--cm-border,var(--_cm-border)); }\n.cm-chart > .clusterMapFigureDimensions { z-index:2; color:var(--cm-muted,var(--_cm-muted)); font:var(--cm-font,var(--_cm-font)); line-height:20px; white-space:nowrap; }\n.cm-chart > canvas.clusterMapMinimap { color-scheme:light; }\n\n.cm-chart > :is(svg.clusterMap,canvas.clusterMapCanvas) { position:relative; }\n.cm-chart > :is(canvas.clusterMapCanvas,canvas.clusterMapWebGpuOverlay) { display:block; width:100%; height:100%; }\n.cm-chart > canvas.clusterMapCanvas { outline:none; cursor:grab; }\n.cm-chart > canvas.clusterMapWebGpuOverlay { position:absolute; inset:0; pointer-events:none; }\n.cm-chart > canvas.clusterMapCollapseLine { position:absolute; z-index:2; pointer-events:none; }\n.cm-chart > canvas.clusterMapMinimap { position:absolute; z-index:2; display:block; box-sizing:border-box; background:white; box-shadow:0 1px 4px rgba(0,0,0,.25); cursor:grab; touch-action:none; }\n.cm-chart > :is(.clusterMapFigureSurface,.clusterMapFigureDimensions) { position:absolute; left:0; top:0; pointer-events:none; }\n.cm-chart > .clusterMapFigureSurface { transform-origin:0 0; }\n.cm-chart > .clusterMapFigureSurface--frameless { outline:none; box-shadow:none; }\n.cm-chart > input.colourPicker { position:absolute; opacity:0; }\n.cm-chart > div.tooltip { position:absolute; max-height:calc(100vh - 16px); overflow-y:auto; pointer-events:none; z-index:4; --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; }\n.cm-chart .tooltip-contents { display:flex; flex-direction:column; gap:6px; width:260px; max-width:calc(100vw - 40px); }\n.cm-chart .tooltip-contents.cm-gene-tooltip { width:290px; }\n.cm-chart .tooltip-contents :is(input:not([type=color]),select) { box-sizing:border-box; width:100%; }\n.cm-chart .cm-gene-anchor { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }\n.cm-chart .cm-gene-anchor > span { white-space:nowrap; }\n.cm-chart .cm-gene-anchor-buttons { display:flex; flex:0 0 auto; min-width:max-content; margin-left:auto; }\n.cm-chart .cm-gene-anchor-buttons button { flex:0 0 auto; min-width:max-content; padding-inline:3px; border-radius:0; white-space:nowrap; }\n.cm-chart .cm-gene-anchor-buttons button + button { margin-left:-1px; }\n.cm-chart .cm-gene-anchor-buttons button:first-child { border-radius:4px 0 0 4px; }\n.cm-chart .cm-gene-anchor-buttons button:last-child { border-radius:0 4px 4px 0; }\n/* Compact, explicit labels keep tree actions understandable without a legend. */\n.cm-chart > .cm-tree-node-actions { position:absolute; z-index:5; display:flex; gap:1px; padding:2px; border:1px solid #cbd2d9; border-radius:4px; background:#fff; box-shadow:0 1px 3px #0002; }\n.cm-chart > .cm-tree-node-actions[hidden] { display:none; }\n.cm-tree-node-actions button { min-height:26px; padding:2px 8px; cursor:pointer; font:500 12px/1 system-ui,sans-serif; color:#344250; background:transparent; border:0; border-radius:3px; white-space:nowrap; }\n.cm-tree-node-actions button + button { border-left:1px solid #e4e8ed; border-radius:0 3px 3px 0; }\n.cm-tree-node-actions button:hover, .cm-tree-node-actions button:focus-visible { background:#edf3f8; outline:1px solid #8aaccd; }\n.cm-chart > .cm-plot-settings-toolbar { position:absolute; z-index:3; inset:0; pointer-events:none; }\n.cm-chart > .cm-plot-settings-toolbar[hidden] { display:none; }\n.cm-plot-settings-toolbar button { position:absolute; min-height:26px; padding:3px 9px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); box-shadow:0 1px 4px #0002; color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:500 12px system-ui,sans-serif; cursor:pointer; opacity:0; pointer-events:none; }\n.cm-plot-settings-toolbar button[data-revealed], .cm-plot-settings-toolbar button:focus-visible { opacity:1; pointer-events:auto; }\n.cm-plot-settings-toolbar button[hidden] { display:none; }\n.cm-plot-settings-toolbar button:hover, .cm-plot-settings-toolbar button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:1px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n.cm-chart > .cm-organization-controls { position:absolute; inset:0; z-index:3; pointer-events:none; }\n.cm-organization-controls button { position:absolute; width:20px; height:20px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); font:14px/1 system-ui,sans-serif; cursor:pointer; pointer-events:auto; }\n.cm-organization-controls button:hover, .cm-organization-controls button:focus-visible { background:var(--cm-hover,var(--_cm-hover,#e3ecf8)); outline:2px solid var(--cm-focus-ring,var(--_cm-focus-ring,#1677ff)); }\n\n.cm-chart .cm-domain-help { color:var(--cm-muted,var(--_cm-muted,#687586)); }\n.cm-chart .cm-gene-domains { display:grid; gap:4px; max-height:220px; overflow:auto; }\n.cm-chart .cm-gene-domain-card { position:relative; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); border-radius:4px; }\n.cm-chart .cm-gene-domain > summary { padding:5px 34px 5px 7px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; }\n.cm-chart .cm-domain-visibility { position:absolute; top:2px; right:3px; display:grid; place-items:center; width:24px; height:24px; min-height:0; padding:3px; border:0; background:transparent; color:inherit; cursor:pointer; }\n.cm-chart .cm-domain-visibility svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }\n.cm-chart .cm-domain-hidden > .cm-gene-domain > summary { opacity:.6; }\n.cm-chart .cm-domain-swatch { float:right; width:14px; height:14px; margin:1px 0 0 6px; border:1px solid var(--cm-border,var(--_cm-border,#cbd3de)); box-sizing:border-box; }\n.cm-chart .cm-domain-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }\n.cm-chart .cm-gene-property { display:flex; align-items:center; justify-content:space-between; gap:8px; }\n.cm-chart .cm-gene-domain-fields { display:grid; gap:5px; padding:6px 8px 8px; }\n.cm-chart .cm-gene-domain-fields label { display:grid; grid-template-columns:75px minmax(0,1fr); gap:6px; align-items:center; }\n.cm-chart .cm-gene-domain-fields input[type=color] { width:30px; }\n.cm-chart .cm-domain-error { color:var(--cm-danger,var(--_cm-danger,#b42318)); }\n";
 
   /** Figure colours are independent of the interface/system theme. */
   function figureConfig(config) {
@@ -12093,7 +12518,8 @@ ${attribute("auto")} { --_cm-ui-scheme:light dark; }
         leafGuide: { ...config.tree?.leafGuide, colour: config.tree?.leafGuide?.colour ?? theme.guide } },
       gene: { ...config.gene, shape: { ...config.gene?.shape, stroke: config.gene?.shape?.stroke ?? theme.outline } },
       locus: { ...config.locus, trackBar: { ...config.locus?.trackBar, colour: config.locus?.trackBar?.colour ?? theme.outline } },
-      legend: { ...config.legend, symbolBorderColour: config.legend?.symbolBorderColour ?? theme.outline },
+      legend: { ...config.legend, symbolBorderColour: config.legend?.symbolBorderColour ?? theme.outline,
+        domains: { ...config.legend?.domains, symbolBorderColour: config.legend?.domains?.symbolBorderColour ?? theme.outline } },
       scaleBar: { ...config.scaleBar, colour: config.scaleBar?.colour ?? theme.foreground },
     };
   }
@@ -12383,6 +12809,18 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return container;
   }
 
+  /** Shared eye glyph for domain visibility controls. */
+  function visibilityIcon(document, hidden = false) {
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(namespace, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    const eye = document.createElementNS(namespace, "path"); eye.setAttribute("d", "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z");
+    const pupil = document.createElementNS(namespace, "circle"); pupil.setAttribute("cx", "12"); pupil.setAttribute("cy", "12"); pupil.setAttribute("r", "3");
+    const slash = document.createElementNS(namespace, "path"); slash.setAttribute("d", "M4 4l16 16"); slash.setAttribute("data-visibility-slash", "");
+    if (!hidden) slash.setAttribute("display", "none");
+    svg.append(eye, pupil, slash); return svg;
+  }
+
   // Browser-only tooltip lifecycle shared by any chart renderer. Menu content is
 
   function createHtmlOverlay({
@@ -12411,6 +12849,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
 
     const dismissOnOutsideClick = (event) => {
       const node = tooltip.node();
+      if (event.button !== undefined && event.button !== 0) return;
       if (!node || event.target === node || node.contains(event.target) || event.composedPath?.().includes(node)) return;
       hide();
     };
@@ -12432,10 +12871,15 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       tooltip.html("").append(() => contents.node());
       tooltip.attr("aria-hidden", null).property("inert", false).style("position", "fixed");
       position(event);
+      // Register as soon as the menu opens. Waiting until the pointer enters
+      // the tooltip leaves context menus unable to dismiss on an outside click.
+      if (windowRef) select(windowRef).on(clickEvent, dismissOnOutsideClick, { capture: true }).on(keyEvent, (key) => {
+        if (key.key === "Escape") { key.preventDefault(); hide(treeMenu); }
+      });
     };
 
-    const geneContents = (gene) => {
-      const div = create$1("div").attr("class", "tooltip-contents");
+    const geneContents = (gene, originEvent) => {
+      const div = create$1("div").attr("class", "tooltip-contents cm-gene-tooltip");
       div.append("label").attr("for", "gene-label-input").text("Edit label");
       const text = div.append("input").attr("id", "gene-label-input").attr("type", "text")
         .attr("value", gene.label || gene.name || gene.uid);
@@ -12445,16 +12889,83 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       const names = gene.names || {};
       select.selectAll("option").data(Object.keys(names)).join("option")
         .text((key) => `${names[key]} [${key}]`).attr("value", (key) => names[key]);
+      if (gene.domains?.length) {
+        const domainColours = actions.domainColours();
+        div.append("strong").text("Domains");
+        div.append("small").attr("class", "cm-domain-help").text(`Gene offsets: 0-based, end exclusive · ${(gene.bio || gene).end - (gene.bio || gene).start} nt`);
+        const list = div.append("div").attr("class", "cm-gene-domains");
+        const orderDomains = (a, b) => a.domain.start - b.domain.start || a.domain.end - b.domain.end || a.index - b.index;
+        const entries = gene.domains.map((domain, index) => ({ domain, index })).sort(orderDomains);
+        entries.forEach(({ domain, index }) => {
+          const card = list.append("div").datum({ domain, index }).attr("class", "cm-gene-domain-card");
+          const section = card.append("details").attr("class", "cm-gene-domain");
+          section.on("toggle", () => { if (!tooltip.property("inert")) position(originEvent); });
+          const summary = section.append("summary");
+          const swatch = summary.append("span").attr("class", "cm-domain-swatch").attr("aria-hidden", "true")
+            .style("background-color", actions.domainColour(domain, domainColours));
+          const title = summary.append("span").attr("class", "cm-domain-title").text([domain.name, domain.accession].filter(Boolean).join(" · ") || "Domain");
+          const visibility = card.append("button").attr("type", "button").attr("class", "cm-domain-visibility");
+          const icon = visibilityIcon(tooltip.node().ownerDocument, Boolean(domain.hidden));
+          visibility.node().append(icon);
+          const slash = icon.querySelector("[data-visibility-slash]");
+          const updateVisibility = () => {
+            const label = `${domain.hidden ? "Show" : "Hide"} ${domain.name || domain.accession || "domain"}`;
+            visibility.attr("aria-label", label).attr("title", label);
+            if (domain.hidden) slash.removeAttribute("display"); else slash.setAttribute("display", "none");
+            card.classed("cm-domain-hidden", Boolean(domain.hidden));
+          };
+          updateVisibility();
+          const fields = section.append("div").attr("class", "cm-gene-domain-fields");
+          const status = fields.append("small").attr("class", "cm-domain-error").attr("role", "alert");
+          const addField = (key, label, type, value) => {
+            const row = fields.insert("label", ".cm-domain-error"); row.append("span").text(label);
+            const input = row.append("input").attr("type", type).attr("aria-label", `${label} for ${domain.name || domain.accession || "domain"}`)
+              .property("value", value ?? "");
+            if (type === "number") input.attr("min", 0).attr("max", (gene.bio || gene).end - (gene.bio || gene).start).attr("step", 1).attr("required", true);
+            input.on("change", (event) => {
+              const raw = event.target.value;
+              const next = type === "number" ? (raw === "" ? NaN : Number(raw)) : raw.trim() || null;
+              try {
+                actions.updateDomain(gene, index, { [key]: next }); status.text("");
+                title.text([domain.name, domain.accession].filter(Boolean).join(" · ") || "Domain");
+                swatch.style("background-color", actions.domainColour(domain, actions.domainColours()));
+                updateVisibility();
+                if (key === "start" || key === "end") list.selectAll(".cm-gene-domain-card").sort(orderDomains);
+              } catch (error) { status.text(error.message); }
+            });
+          };
+          addField("name", "Name", "text", domain.name);
+          addField("accession", "Accession", "text", domain.accession);
+          addField("start", "Start", "number", domain.start);
+          addField("end", "End", "number", domain.end);
+          visibility.on("click", (event) => {
+            event.stopPropagation();
+            try { actions.updateDomain(gene, index, { hidden: !domain.hidden }); status.text(""); updateVisibility(); }
+            catch (error) { status.text(error.message); }
+          });
+          const colourRow = fields.insert("label", ".cm-domain-error"); colourRow.append("span").text("Colour");
+          const picker = color(actions.domainColour(domain, domainColours));
+          colourRow.append("input").attr("type", "color").attr("aria-label", `Colour for ${domain.name || domain.accession || "domain"}`)
+            .property("value", picker ? picker.formatHex() : "#000000")
+            .on("change", (event) => { try { actions.updateDomain(gene, index, { colour: event.target.value }); swatch.style("background-color", event.target.value); status.text(""); } catch (error) { status.text(error.message); } });
+        });
+      }
       const groupId = scales.group(gene.uid);
-      const group = div.append("div").style("margin-top", "2px");
+      const group = div.append("div").attr("class", "cm-gene-property").style("margin-top", "2px");
       group.append("span").text("Similarity group: ");
       group.append("span").text(scales.name(groupId)).style("color", scales.colour(groupId)).style("font-weight", "bold");
       const colour = color(gene.colour || scales.colour(groupId));
       const pickerColour = colour ? colour.formatHex() : "#000000";
-      div.append("label").text("Choose gene colour: ").append("input")
+      const geneColour = div.append("label").attr("class", "cm-gene-property");
+      geneColour.append("span").text("Choose gene colour:");
+      geneColour.append("input")
         .attr("type", "color").attr("value", pickerColour).property("value", pickerColour)
         .on("change", (event) => actions.updateGene(gene, { colour: event.target.value }));
-      div.append("button").text("Anchor map on gene").on("click", () => actions.anchorGene(gene));
+      const anchor = div.append("div").attr("class", "cm-gene-anchor").attr("role", "group").attr("aria-label", "Anchor on gene");
+      anchor.append("span").text("Anchor on gene:");
+      anchor.append("div").attr("class", "cm-gene-anchor-buttons").selectAll("button")
+        .data([["left", "Left"], ["centre", "Centre"], ["right", "Right"]]).join("button")
+        .attr("type", "button").text((option) => option[1]).on("click", (event, option) => actions.anchorGene(gene, option[0]));
       if (typeof actions.revealGene === "function") {
         div.append("button").text("Reveal in data editor").on("click", () => {
           actions.revealGene(gene);
@@ -12498,6 +13009,23 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       return div;
     };
 
+    const domainContents = (domain) => {
+      const div = create$1("div").attr("class", "tooltip-contents");
+      const targets = actions.domainTargets(domain);
+      div.append("label").attr("for", "domain-legend-name").text("Domain name");
+      div.append("input").attr("id", "domain-legend-name").attr("type", "text").property("value", domain.name || "")
+        .on("change", (event) => actions.updateDomains(targets, { name: event.target.value.trim() || null }));
+      if (domain.accession) div.append("div").text(`Accession: ${domain.accession}`);
+      const row = div.append("label").attr("class", "cm-gene-property");
+      row.append("span").text("Domain colour:");
+      const value = color(domain.colour);
+      row.append("input").attr("type", "color").attr("aria-label", "Domain colour")
+        .property("value", value ? value.formatHex() : "#000000")
+        .on("change", (event) => actions.updateDomains(targets, { colour: event.target.value }));
+      div.append("button").text("Hide domain").on("click", () => { actions.updateDomains(targets, { hidden: true }); hide(); });
+      return div;
+    };
+
     return {
       node: tooltip.node(),
       hide,
@@ -12511,21 +13039,14 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
           .style("pointer-events", "all");
         // A chart must never replace another chart's window listener. The
         // namespace is supplied by the chart runtime and removed on dismissal.
-        if (windowRef) select(windowRef).on(clickEvent, dismissOnOutsideClick);
+        if (windowRef) select(windowRef).on(clickEvent, dismissOnOutsideClick, { capture: true });
       },
-      leave: () => {
-        if (treeMenu) return;
-        const active = document.activeElement;
-        if (active?.tagName === "INPUT" && tooltip.node().contains(active)) return;
-        tooltip
-          .transition()
-          .delay(400)
-          .style("opacity", 0)
-          .style("pointer-events", "none");
-      },
+      // Menus remain open until an explicit outside click or Escape.
+      leave: () => {},
       show,
-      showGeneMenu: (event, gene) => { event.preventDefault(); show(event, geneContents(gene)); },
+      showGeneMenu: (event, gene) => { event.preventDefault(); show(event, geneContents(gene, event)); },
       showGroupMenu: (event, group) => { event.preventDefault(); show(event, groupContents(group)); },
+      showDomainMenu: (event, domain) => { event.preventDefault(); show(event, domainContents(domain)); },
       showTreeMenu: (event, uid) => {
         event.preventDefault(); event.stopPropagation();
         focusTarget = event.target;
@@ -12537,7 +13058,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         show(event, select(controls));
         treeMenu = true;
         if (windowRef) {
-          select(windowRef).on(clickEvent, dismissOnOutsideClick).on(keyEvent, (key) => {
+          select(windowRef).on(clickEvent, dismissOnOutsideClick, { capture: true }).on(keyEvent, (key) => {
             if (key.key === "Escape" && treeMenu) { key.preventDefault(); hide(true); }
           });
         }
@@ -12980,11 +13501,11 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const legend = scene.chrome?.legend;
     if (!legend?.visible || point.x < legend.position.x + legend.symbol.bounds.minX ||
         point.y < legend.position.y + legend.symbol.bounds.minY) return null;
-    const { symbol } = legend, bounds = symbol.bounds;
     for (let i = legend.items.length - 1; i >= 0; i--) {
       const item = legend.items[i], x = point.x - legend.position.x - item.x, y = point.y - legend.position.y - item.y;
+      const symbol = item.symbol || legend.symbol, bounds = symbol.bounds;
       if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) continue;
-      if (containsRegion(symbol, { x, y })) return { action: "legend-colour", group: item.source };
+      if (containsRegion(symbol, { x, y })) return item.kind === "domain" ? { action: "domain-legend", domain: item.source } : { action: "legend-colour", group: item.source };
     }
     return null;
   }
@@ -12999,6 +13520,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       context.font = `${legend.fontSize}px ${legend.fontFamily}`;
       const subtitleFontSize = legend.subtitleFontSize || Math.max(10, Math.round(legend.fontSize * 0.72));
       for (const item of [...legend.items].reverse()) {
+        context.font = `${item.fontSize || legend.fontSize}px ${legend.fontFamily}`;
         const x = legend.position.x + item.x;
         const y = legend.position.y + item.y;
         const textX = x + item.textX;
@@ -13014,7 +13536,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
           point.y <= y + (item.subtitleY ?? item.textY) + subtitleFontSize / 2
         ) {
           context.restore();
-          return { action: "legend-text", group: item.source };
+          return item.kind === "domain" ? { action: "domain-legend", domain: item.source } : { action: "legend-text", group: item.source };
         }
       }
       context.restore();
@@ -13157,7 +13679,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       polygon(context, gene.polygon);
     }
     const group = scales.group(gene.source.uid);
-    context.fillStyle = gene.source.colour || scales.colour(group);
+    context.fillStyle = domainGeneFill(gene.source, config.gene.domains, gene.source.colour || scales.colour(group));
     context.strokeStyle = config.gene.shape.stroke;
     context.lineWidth = config.gene.shape.strokeWidth;
     context.fill();
@@ -13165,6 +13687,21 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     if (geometry.flipAxis !== undefined) context.restore();
 
     if (showLabel) drawGeneLabel(context, gene, config, geometry);
+    context.restore();
+  }
+
+  function drawGeneDomains(context, gene, offsets, geometry, previous = null, target = null, progress = 1, colours = null, settings = {}) {
+    const marks = geneDomainPolygons(gene, { previous, target, progress, colours, settings });
+    if (!marks.length) return;
+    context.save(); context.translate(offsets.x || 0, offsets.y || 0);
+    if (geometry.flipAxis !== undefined) {
+      context.translate(geometry.flipAxis, 0); context.scale(geometry.flipScale, 1); context.translate(-geometry.flipAxis, 0);
+    }
+    for (const mark of marks) {
+      polygon(context, mark.points); context.fillStyle = mark.colour; context.fill();
+      if (settings.borderWidth > 0) { context.save(); context.strokeStyle = settings.borderColour; context.lineWidth = settings.borderWidth;
+        context.lineJoin = "round"; context.stroke(); context.restore(); }
+    }
     context.restore();
   }
 
@@ -13232,7 +13769,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     context.fillRect(locus.x + hover.rightHandleX + (offsets?.x || 0), y, 8, hover.height);
   }
 
-  function drawLocusTrack(context, locus, viewport, config, geometry = {}) {
+  function drawLocusTrack(context, locus, viewport, config, geometry = {}, preview = null, glyphs = null) {
     const { x: offsetX = 0, y: offsetY = 0 } = geometry.offsets || geometry;
     const track = geometry.track || locus.track;
     // Compact test scenes and third-party scene consumers may only provide the
@@ -13241,12 +13778,14 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       track.x1 === undefined ? geometry.worldStart ?? locus.worldStart + offsetX : locus.x + track.x1 + offsetX;
     const worldEnd =
       track.x2 === undefined ? geometry.worldEnd ?? locus.worldEnd + offsetX : locus.x + track.x2 + offsetX;
-    const start = viewport ? Math.max(Math.min(worldStart, worldEnd), viewport.minX) : worldStart;
-    const end = viewport ? Math.min(Math.max(worldStart, worldEnd), viewport.maxX) : worldEnd;
+    const start = viewport ? Math.max(Math.min(worldStart, worldEnd), viewport.minX) : Math.min(worldStart, worldEnd);
+    const end = viewport ? Math.min(Math.max(worldStart, worldEnd), viewport.maxX) : Math.max(worldStart, worldEnd);
     if (end < start) return;
     context.beginPath();
-    context.moveTo(start, locus.y + track.y + offsetY);
-    context.lineTo(end, locus.y + track.y + offsetY);
+    for (const [a, b] of sbolTrackSegments(locus, config, worldStart, worldEnd, preview, true, glyphs)) {
+      const left = Math.max(a, start), right = Math.min(b, end);
+      if (right > left) { context.moveTo(left, locus.y + track.y + offsetY); context.lineTo(right, locus.y + track.y + offsetY); }
+    }
     context.strokeStyle = config.locus.trackBar.colour;
     context.lineWidth = config.locus.trackBar.stroke;
     context.stroke();
@@ -13325,24 +13864,29 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const subtitleFontSize = legend.subtitleFontSize || Math.max(10, Math.round(legend.fontSize * 0.72));
     context.textAlign = "start";
     context.textBaseline = "middle";
+    context.fillStyle = legend.textColour || "black";
+    context.font = `bold ${legend.fontSize}px ${legend.fontFamily}`;
+    for (const heading of legend.headings || []) context.fillText(heading.label, heading.x, heading.y);
+    context.font = `${legend.fontSize}px ${legend.fontFamily}`;
     for (const item of legend.items) {
+      const symbol = item.symbol || legend.symbol;
       context.save(); context.translate(item.x, item.y);
-      if (legend.symbol.type === "circle") {
-        context.beginPath(); context.arc(legend.symbol.x, legend.symbol.y, legend.symbol.radius, 0, 2 * Math.PI);
-      } else polygon(context, legend.symbol.points);
+      if (symbol.type === "circle") {
+        context.beginPath(); context.arc(symbol.x, symbol.y, symbol.radius, 0, 2 * Math.PI);
+      } else polygon(context, symbol.points);
       context.fillStyle = item.colour; context.fill();
-      if (legend.symbol.strokeWidth) {
-        context.lineJoin = "round"; context.lineWidth = legend.symbol.strokeWidth;
-        context.strokeStyle = legend.symbol.stroke; context.stroke();
+      if (symbol.strokeWidth) {
+        context.lineJoin = "round"; context.lineWidth = symbol.strokeWidth;
+        context.strokeStyle = symbol.stroke; context.stroke();
       }
       context.restore();
       context.fillStyle = legend.textColour || "black";
+      context.font = `${item.fontSize || legend.fontSize}px ${legend.fontFamily}`;
       context.fillText(item.label, item.x + item.textX, item.y + item.textY);
       if (item.subtitle) {
         context.fillStyle = legend.subtitleColour || "#566273";
         context.font = `${subtitleFontSize}px ${legend.fontFamily}`;
         context.fillText(item.subtitle, item.x + item.textX, item.y + item.subtitleY);
-        context.font = `${legend.fontSize}px ${legend.fontFamily}`;
       }
     }
     context.restore();
@@ -13397,6 +13941,11 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
   }
 
   const trimIndicatorPresence = new WeakMap();
+  const domainPresence = new WeakMap();
+  function hasGeneDomains(genes) {
+    if (!domainPresence.has(genes)) domainPresence.set(genes, [...genes.values()].some((gene) => gene.source.domains?.length));
+    return domainPresence.get(genes);
+  }
   function hasTrimIndicators(loci) {
     if (!trimIndicatorPresence.has(loci)) {
       trimIndicatorPresence.set(loci, [...loci.values()].some((locus) => locus.trimIndicators?.length));
@@ -13404,7 +13953,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return trimIndicatorPresence.get(loci);
   }
 
-  const CANVAS_LAYERS = ["links", "linkLabels", "tracks", "trimIndicators", "genes", "geneLabels", "clusterLabels", "tree", "annotations", "annotationLabels", "chrome"];
+  const CANVAS_LAYERS = ["links", "linkLabels", "tracks", "features", "trimIndicators", "genes", "domains", "geneLabels", "clusterLabels", "tree", "annotations", "annotationLabels", "chrome"];
 
   /** Draw selected layers of a renderer-neutral scene into Canvas 2D. */
   function renderCanvas({
@@ -13442,9 +13991,22 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const show = (layer) => layers.includes(layer);
     const showLinks = show("links") && config.link.show !== false, showGenes = show("genes");
     const displayScene = interpolateScene(previousScene, scene, progress);
+    const showDomains = show("domains") && config.gene.domains?.show !== false && hasGeneDomains(displayScene.genes);
+    const featureCache = new Map();
+    const featuresFor = (locus) => {
+      const uid = locus.source.uid;
+      if (!featureCache.has(uid)) {
+        const options = { preview, shape: config.gene.shape, size: config.feature?.size ?? 1 };
+        const previous = !preview && previousScene && progress < 1 ? previousScene.loci.get(uid) : null;
+        const target = previous ? scene.loci.get(uid) : locus;
+        featureCache.set(uid, previous && target ? interpolateSbolFeatures(previous, target, progress, options) : sbolFeatureGlyphs(locus, options));
+      }
+      return featureCache.get(uid);
+    };
     const showTrimIndicators = show("trimIndicators") && config.locus.trimIndicators?.show !== false &&
       (preview?.type === "locus-trim" || hasTrimIndicators(displayScene.loci));
-    const showLoci = showTrimIndicators || show("tracks");
+    const showFeatures = show("features") && config.plot.scaleGenes !== false;
+    const showLoci = showTrimIndicators || show("tracks") || showFeatures;
     const showGeneLabels = show("geneLabels") && config.gene.label.show;
     const showLinkLabels = show("linkLabels") && config.link.show !== false && config.link.label.show;
     const context = canvas.getContext("2d");
@@ -13476,7 +14038,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       ? sceneRecordsInViewport(displayScene, viewport, {
           links: showLinks || showLinkLabels,
           loci: showLoci,
-          genes: showGenes || showGeneLabels,
+          genes: showGenes || showDomains || showGeneLabels,
         })
       : null;
 
@@ -13492,7 +14054,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const previewRecords = clusterPreview
       ? recordsForClusterPreview(displayScene, preview, viewport, {
           includeLinks: showLinks || showLinkLabels,
-          includeGenes: showGenes || showGeneLabels,
+          includeGenes: showGenes || showDomains || showGeneLabels,
         })
       : null;
 
@@ -13585,7 +14147,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
           locus,
           viewport,
           config,
-          locusGeometryForPreview(preview, locus)
+          locusGeometryForPreview(preview, locus), preview, featuresFor(locus)
         );
       }
       context.restore();
@@ -13617,14 +14179,35 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         config.figureStyle.foreground
       );
     }
-    for (const gene of (showGenes || showGeneLabels)
+    for (const gene of (showGenes || showDomains || showGeneLabels)
       ? previewRecords?.genes || recordsFor(displayScene.genes, visible?.genes, "genes")
       : []) {
       const offsets = previewOffsetsForLocus(preview, gene.locus);
       const visible = geneVisibleForPreview(preview, gene);
       const geometry = geneGeometryForPreview(preview, gene);
-      if (showGenes) drawGene(context, gene, config, scales, offsets, visible, geometry, showGeneLabels);
-      else if (visible) drawGeneLabel(context, gene, config, geometry, offsets);
+      if (showGenes) drawGene(context, gene, config, scales, offsets, visible, geometry, false);
+      if (visible && showDomains) drawGeneDomains(context, gene, offsets, geometry,
+        !preview && previousScene ? previousScene.genes.get(gene.source.uid) : null,
+        !preview && previousScene ? scene.genes.get(gene.source.uid) : null, progress, displayScene.chrome?.legend?.domainColours, config.gene.domains);
+      if (visible && showGeneLabels) drawGeneLabel(context, gene, config, geometry, offsets);
+    }
+    if (showFeatures) {
+      context.save(); context.lineWidth = 1.5; context.lineCap = "round"; context.lineJoin = "round";
+      for (const locus of loci) for (const glyph of featuresFor(locus)) {
+        context.strokeStyle = glyph.colour || config.figureStyle.foreground;
+        context.beginPath();
+        for (const line of glyph.lines) line.forEach(([x, y], index) => index ? context.lineTo(x, y) : context.moveTo(x, y));
+        context.stroke();
+        if (glyph.text) {
+          context.fillStyle = glyph.colour || config.figureStyle.foreground;
+          context.font = `${glyph.text.fontSize}px ${config.plot.fontFamily}`;
+          context.save(); context.translate(glyph.text.x, glyph.text.y); context.rotate(glyph.text.angle * Math.PI / 180);
+          context.textAlign = { start: "left", middle: "center", end: "right" }[glyph.text.anchor];
+          context.textBaseline = glyph.text.baseline === "hanging" ? "top" : "alphabetic";
+          context.fillText(glyph.text.value, 0, 0); context.restore();
+        }
+      }
+      context.restore();
     }
     if (highlightGeneIds?.size) {
       for (const uid of highlightGeneIds) {
@@ -13797,6 +14380,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
           // Hover must remain below genes: a handle drag may finish over a gene,
           // and the overlay must not intercept that pointer-up event.
           enter.append("g").attr("class", "genes");
+          enter.append("g").attr("class", "sbolFeatures").attr("pointer-events", "none");
           hover
             .append("rect")
             .attr("class", "hover")
@@ -13879,6 +14463,9 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
             .on("click", interactions.onGeneClick)
             .on("contextmenu", interactions.showGeneMenu)
             .attr("class", "genePolygon");
+          enter.append("g").attr("class", "geneDomains")
+            .on("click", interactions.onGeneClick)
+            .on("contextmenu", interactions.showGeneMenu);
           enter
             .append("polygon")
             .attr("class", "geneHighlight")
@@ -13961,7 +14548,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     const projected = { ...scene, loci: { get: (uid) => loci.get(uid) || scene.loci.get(uid) } };
     for (const uid of loci.keys()) {
       const group = element(ids.locus({ uid })).interrupt();
-      updateLoci(group, projected, config, highlightLocusIds);
+      updateLoci(group, projected, config, highlightLocusIds, preview, scene);
       if (preview.type === "locus-flip") group.select("g.hover").interrupt().attr("opacity", 0);
     }
     if ([preview.type, previous?.type].some((type) => type === "locus-trim" || type === "locus-flip")) {
@@ -13973,7 +14560,9 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         const polygon = geometry.flipAxis === undefined ? gene.localPolygon
           : genePolygonForPreview(preview, gene, { includeClusterOffset: false })
             .map((value, index) => value - (index % 2 ? gene.locus.y : gene.locus.x));
-        genes.set(uid, { ...gene, localPolygon: polygon, visible: geneVisibleForPreview(preview, gene),
+        genes.set(uid, { ...gene, localPolygon: polygon,
+          display: geometry.flipAxis !== undefined && geometry.flipScale < 0 ? { ...gene.display, strand: -gene.display.strand } : gene.display,
+          visible: geneVisibleForPreview(preview, gene),
           label: geometry.labelX === undefined ? gene.label
             : { ...gene.label, x: geometry.labelX - gene.locus.x },
         });
@@ -14073,7 +14662,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       .on("end", (_, locus) => interactions.endLocusTrim(locus));
   }
 
-  function updateLoci(selection, scene, config, highlightLocusIds) {
+  function updateLoci(selection, scene, config, highlightLocusIds, preview = null, sourceScene = scene) {
     const trimIndicatorStyle = resolveTrimIndicatorStyle(config.locus.trimIndicators);
     const layout = (locus) => scene.loci.get(locus.uid);
     // D3 transitions are used for locus geometry, but annotation joins must be
@@ -14088,8 +14677,33 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       .attr("x2", (locus) => layout(locus).track.x2)
       .attr("y1", (locus) => layout(locus).track.y)
       .attr("y2", (locus) => layout(locus).track.y)
+      .attr("stroke-dasharray", (locus) => {
+        const source = sourceScene.loci.get(locus.uid), track = layout(locus).track;
+        const start = source.x + track.x1, end = source.x + track.x2;
+        let segments = sbolTrackSegments(source, config, start, end, preview, false).filter(([a, b]) => b > a);
+        if (start > end) segments = segments.reverse().map(([a, b]) => [end + start - b, end + start - a]);
+        let cursor = Math.min(start, end); const dash = [];
+        for (const [a, b] of segments) { dash.push(0, Math.max(0, a - cursor), b - a, 0); cursor = b; }
+        dash.push(0, Math.max(0, Math.max(start, end) - cursor));
+        return dash.join(" ");
+      })
       .style("stroke", config.locus.trackBar.colour)
       .style("stroke-width", config.locus.trackBar.stroke);
+    base.select("g.sbolFeatures").each(function (locus) {
+      const source = sourceScene.loci.get(locus.uid);
+      const marks = config.plot.scaleGenes === false ? [] : sbolFeatureGlyphs(source, { preview, includeOffsets: false, shape: config.gene.shape, size: config.feature?.size ?? 1 });
+      select(this).selectAll("path.sbolFeature").data(marks, (mark) => mark.uid).join("path")
+        .attr("class", "sbolFeature").attr("data-role", (mark) => mark.role)
+        .attr("fill", "none").attr("stroke", (mark) => mark.colour || config.figureStyle.foreground)
+        .attr("stroke-width", 1.5).attr("stroke-linecap", "round").attr("stroke-linejoin", "round")
+        .attr("d", (mark) => mark.lines.map((line) => line.map(([x, y], index) => `${index ? "L" : "M"}${x - source.x},${y - source.y}`).join("")).join(""));
+      select(this).selectAll("text.sbolFeatureLabel").data(marks.filter((mark) => mark.text), (mark) => mark.uid).join("text")
+        .attr("class", "sbolFeatureLabel").attr("x", (mark) => mark.text.x - source.x).attr("y", (mark) => mark.text.y - source.y)
+        .attr("text-anchor", (mark) => mark.text.anchor).attr("dominant-baseline", (mark) => mark.text.baseline === "hanging" ? "hanging" : null)
+        .attr("transform", (mark) => `rotate(${mark.text.angle} ${mark.text.x - source.x} ${mark.text.y - source.y})`).attr("font-size", (mark) => mark.text.fontSize).attr("font-family", config.plot.fontFamily)
+        .attr("fill", (mark) => mark.colour || config.figureStyle.foreground).style("pointer-events", "none")
+        .text((mark) => mark.text.value);
+    });
     selection
       .select("rect.locusHighlight")
       .attr("x", (locus) => layout(locus).hover.x)
@@ -14142,9 +14756,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
   function updateGenes(selection, scene, config, scales, highlightGeneIds) {
     const geneLayout = (gene) => scene.genes.get(gene.uid);
     const fill = (gene) => {
-      if (gene.colour) return gene.colour;
       const group = scales.group(gene.uid);
-      return scales.colour(group);
+      return domainGeneFill(gene, config.gene.domains, gene.colour || scales.colour(group));
     };
 
     selection.attr("display", (gene) =>
@@ -14160,6 +14773,16 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       .attr("fill", fill)
       .style("stroke", config.gene.shape.stroke)
       .style("stroke-width", config.gene.shape.strokeWidth);
+    selection.select("g.geneDomains").each(function (source) {
+      const layout = geneLayout(source);
+      const marks = config.gene.domains?.show === false || !layout ? [] : geneDomainPolygons(layout, { local: true, colours: scene.chrome?.legend?.domainColours, settings: config.gene.domains });
+      const polygons = select(this).selectAll("polygon.geneDomain").data(marks, (mark) => mark.key).join("polygon")
+        .attr("class", "geneDomain").attr("points", (mark) => mark.points.join(" "))
+        .attr("fill", (mark) => mark.colour).attr("stroke", config.gene.domains.borderColour).attr("stroke-opacity", 1)
+        .attr("stroke-width", config.gene.domains.borderWidth).attr("stroke-linejoin", "round");
+      polygons.selectAll("title").data((mark) => [mark]).join("title")
+        .text((mark) => mark.source.name || mark.source.accession || "Domain");
+    });
     selection
       .select("polygon.geneHighlight")
       .attr("points", (gene) => geneLayout(gene)?.localPolygon.join(" ") || "")
@@ -14249,9 +14872,13 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       .attr("class", "legend")
       .attr("transform", () => transform(legend.position));
 
+    key.selectAll("text.legend-heading").data(legend.headings || []).join("text")
+      .attr("class", "legend-heading").attr("x", (heading) => heading.x).attr("y", (heading) => heading.y)
+      .attr("fill", legend.textColour).attr("dominant-baseline", "middle").attr("font-weight", "bold")
+      .style("font-family", legend.fontFamily).style("font-size", `${legend.fontSize}px`).text((heading) => heading.label);
     const items = key
       .selectAll("g.element")
-      .data(legend.items, (item) => item.uid)
+      .data(legend.items, (item) => JSON.stringify([item.kind || "group", item.uid]))
       .join((enter) => {
         const item = enter.append("g").attr("class", "element");
         item
@@ -14268,27 +14895,28 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       });
 
     items.attr("transform", (item) => `translate(${item.x}, ${item.y})`);
-    const circles = items.selectAll("circle.legend-symbol").data((item) => legend.symbol.type === "circle" ? [item] : []).join("circle").lower()
-      .attr("cx", legend.symbol.x).attr("cy", legend.symbol.y).attr("r", legend.symbol.radius);
-    const polygons = items.selectAll("polygon.legend-symbol").data((item) => legend.symbol.type === "polygon" ? [item] : []).join("polygon").lower()
-      .attr("points", legend.symbol.points);
+    const circles = items.selectAll("circle.legend-symbol").data((item) => (item.symbol || legend.symbol).type === "circle" ? [item] : []).join("circle").lower()
+      .attr("cx", (item) => (item.symbol || legend.symbol).x).attr("cy", (item) => (item.symbol || legend.symbol).y).attr("r", (item) => (item.symbol || legend.symbol).radius);
+    const polygons = items.selectAll("polygon.legend-symbol").data((item) => (item.symbol || legend.symbol).type === "polygon" ? [item] : []).join("polygon").lower()
+      .attr("points", (item) => (item.symbol || legend.symbol).points);
     for (const symbols of [circles, polygons]) symbols
       .attr("class", (item) => `legend-symbol group-${item.uid}`)
-      .attr("stroke", legend.symbol.strokeWidth ? legend.symbol.stroke : "none")
-      .attr("stroke-width", legend.symbol.strokeWidth).attr("stroke-linejoin", "round")
+      .attr("stroke", (item) => (item.symbol || legend.symbol).strokeWidth ? (item.symbol || legend.symbol).stroke : "none")
+      .attr("stroke-width", (item) => (item.symbol || legend.symbol).strokeWidth).attr("stroke-linejoin", "round")
       .attr("fill", (item) => item.colour)
       .attr("cursor", "pointer")
-      .on("click", (event, item) => interactions.legendColour(event, item.source));
+      .on("click", (event, item) => item.kind === "domain" ? interactions.domainLegendMenu(event, item.source) : interactions.legendColour(event, item.source))
+      .on("contextmenu", (event, item) => { if (item.kind === "domain") interactions.domainLegendMenu(event, item.source); });
     const updateLegendText = (text) => text
       .attr("x", (item) => item.textX)
       .style("font-family", legend.fontFamily)
       .attr("cursor", "pointer")
-      .on("click", (event, item) => interactions.legendText(event, item.source))
-      .on("contextmenu", (event, item) => interactions.legendMenu(event, item.source));
+      .on("click", (event, item) => item.kind === "domain" ? interactions.domainLegendMenu(event, item.source) : interactions.legendText(event, item.source))
+      .on("contextmenu", (event, item) => item.kind === "domain" ? interactions.domainLegendMenu(event, item.source) : interactions.legendMenu(event, item.source));
     items.select("text.legend-label").call(updateLegendText)
       .text((item) => item.label)
       .attr("y", (item) => item.textY)
-      .style("font-size", `${legend.fontSize}px`);
+      .style("font-size", (item) => `${item.fontSize || legend.fontSize}px`);
     items.select("text.legend-subtitle").call(updateLegendText)
       .text((item) => item.subtitle)
       .attr("y", (item) => item.subtitleY ?? item.textY)
@@ -14678,6 +15306,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         actions.legendColour(event, target.group);
       } else if (target.action === "legend-text") {
         actions.legendText(event, target.group);
+      } else if (target.action === "domain-legend") {
+        actions.domainLegendMenu(event, target.domain);
       } else if (target.action === "scale-bar") {
         actions.scaleBar();
       }
@@ -14843,6 +15473,9 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
             } else if (target?.action === "legend-text") {
               event.preventDefault();
               actions.legendMenu(event, target.group);
+            } else if (target?.action === "domain-legend") {
+              event.preventDefault();
+              actions.domainLegendMenu(event, target.domain);
             }
           });
         const dispose = () => {
@@ -15156,15 +15789,27 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         field('system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Oxygen, Cantarell, sans-serif', "geometry"),
     },
     legend: {
-      symbol: field("circle", "geometry", { choices: ["circle", "square", "arrow"] }),
+      symbol: field("arrow", "geometry", { choices: ["circle", "square", "arrow"] }),
       symbolScale: field(1, "geometry", { positive: true }),
-      symbolBorderWidth: field(0, "geometry"),
+      symbolBorderWidth: field(1, "geometry"),
       symbolBorderColour: field(null, "geometry"),
       columns: field(1, "geometry", { positive: true, integer: true }),
       columnWidth: field(160, "geometry", { positive: true }),
       entryHeight: field(18, "geometry", { positive: true }),
       fontSize: field(14, "geometry", { positive: true }),
       subtitleFontSize: field(10, "geometry", { positive: true }),
+      groupSettings: { show: field(true, "geometry") },
+      domains: {
+        show: field(true, "geometry"),
+        columns: field(1, "geometry", { positive: true, integer: true }),
+        columnWidth: field(160, "geometry", { positive: true }),
+        entryHeight: field(18, "geometry", { positive: true }),
+        fontSize: field(14, "geometry", { positive: true }),
+        symbol: field("rectangle", "geometry", { choices: ["circle", "square", "rectangle", "arrow"] }),
+        symbolScale: field(1, "geometry", { positive: true }),
+        symbolBorderWidth: field(1, "geometry"),
+        symbolBorderColour: field(null, "geometry"),
+      },
       onClickSymbol: field(null, "geometry", { kind: "callback" }),
       onClickText: field(null, "geometry", { kind: "callback" }),
       // Optional hook exposed as a deliberate action in the group context menu.
@@ -15243,7 +15888,9 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       },
       spacing: field(50, "geometry"),
     },
+    feature: { size: field(1, "geometry", { positive: true }) },
     gene: {
+      domains: { show: field(true, "geometry"), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("group", "geometry", { choices: ["group", "neutral"] }) },
       shape: {
         bodyHeight: field(12, "geometry"),
         tipHeight: field(5, "geometry"),
@@ -15899,6 +16546,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       clusterOrder,
       clusterSpacing: config.cluster.spacing,
       shape: config.gene.shape,
+      domainSettings: config.gene.domains,
+      featureSize: config.feature.size,
       label: config.gene.label,
       link: {
         threshold: config.link.threshold,
@@ -15921,7 +16570,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     };
   }
 
-  function sceneChromeOptions(data) {
+  function sceneChromeOptions(data, sourceData = data) {
     const config = renderConfig();
     const textStyle = { textColour: config.figureStyle.foreground, fontFamily: config.plot.fontFamily };
     return {
@@ -15930,6 +16579,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         subtitleColour: config.figureStyle.muted,
         placement: config.legend.position,
         groups: data.groups,
+        showDomains: config.gene.domains.show,
+        domainColours: domainColourMap(sourceData),
         groupForGene: scales.group,
         colourForGroup: scales.colour,
       },
@@ -16001,7 +16652,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       scaleY: scales.y,
       clusterPosition: (uid) => getClusterPosition(chartState, uid, scales.y(uid)),
       clusterOffset: scales.offset,
-      chrome: sceneChromeOptions(data),
+      chrome: sceneChromeOptions(data, sourceData),
     };
     if (!sourceScene) {
       currentScene = buildScene(data, options);
@@ -16027,7 +16678,8 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     return currentScene;
   }
 
-  function anchorGene(anchor, { flipMismatchedLoci = false } = {}) {
+  function anchorGene(anchor, { flipMismatchedLoci = false, position = "centre" } = {}) {
+    if (!["left", "centre", "right"].includes(position)) throw new Error("Anchor position must be left, centre or right.");
     const genes = scales.group
       .domain()
       .filter((uid) => scales.group(uid) === scales.group(anchor.uid))
@@ -16035,18 +16687,17 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
 
     const flippedLoci = new Set();
     let synchronizedLoci = false;
+    const coordinateForGene = (gene, fraction) => {
+      const display = displayGene(gene);
+      return scales.x(display.start + (display.end - display.start) * fraction) +
+        getLocusOffset(chartState, gene.locusUid) + scales.offset(gene.clusterUid);
+    };
     const changes = anchorGeneGroup(chartState, {
       anchor,
       genes,
       locusForGene: (gene) => lookup.locusData(gene.locusUid),
-      coordinateForGene: (gene) => {
-        const display = displayGene(gene);
-        return (
-          scales.x(display.start + (display.end - display.start) / 2) +
-          getLocusOffset(chartState, gene.locusUid) +
-          scales.offset(gene.clusterUid)
-        );
-      },
+      coordinateForGene: (gene) => coordinateForGene(gene, { left: 0, centre: 0.5, right: 1 }[position]),
+      matchCoordinateForGene: (gene) => coordinateForGene(gene, 0.5),
       flipMismatchedLoci,
       onLocusFlipped: (locus) => {
         synchronizeLocusLayoutState(locus, { refresh: false });
@@ -16282,7 +16933,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         layers: CANVAS_LAYERS.filter((layer) => layer !== "links" && layer !== "linkLabels"), clear: false });
       const locusFrame = screenFrame(recordBounds(scene, records.locus), size, camera);
       render({ ...options, canvas: locusCanvas, camera: { ...camera, x: camera.x - locusFrame.x, y: camera.y - locusFrame.y },
-        dimensions: locusFrame, include: records.locus, layers: ["tracks", "trimIndicators", "genes"] });
+        dimensions: locusFrame, include: records.locus, layers: ["tracks", "trimIndicators", "genes", "domains"] });
       cached = { scene, locusUid, canvas, camera: { ...camera }, config, tree, pixelRatio,
         width: size.width, height: size.height, baseCanvas, locusCanvas, locusFrame, records,
         dirtyFrame: screenFrame(recordBounds(scene, records.dynamic), size, camera) };
@@ -16314,8 +16965,10 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
         context.restore();
       }
       if (records.stationaryGenes.size) render({ ...options, preview: null,
-        include: { genes: records.stationaryGenes }, layers: ["genes", "geneLabels"] });
-      render({ ...options, include: { loci: records.locus.loci }, layers: ["trimIndicators", "clusterLabels"] });
+        include: { genes: records.stationaryGenes }, layers: ["genes", "domains", "geneLabels"] });
+      // Feature glyphs are drawn live, so labels stay legible instead of being
+      // mirrored as part of the cached locus bitmap during the flip.
+      render({ ...options, include: { loci: records.locus.loci }, layers: ["features", "trimIndicators", "clusterLabels"] });
       return dirtyFrame;
     };
 
@@ -16370,8 +17023,6 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       destroy() { clearFlip(); biology = null; latest = null; },
     };
   }
-
-  // Deliberately small, direct WebGPU renderer for the renderer-neutral scene.
 
   const shader = /* wgsl */ `
 struct Camera {
@@ -16719,11 +17370,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     return [colour[0], colour[1], colour[2], 0];
   }
 
-  function geneVertices(gene, scales, preview = null, clusterSlot = 0, strokeWidth = 1, strokeColour = "black") {
+  function geneVertices(gene, scales, preview = null, clusterSlot = 0, strokeWidth = 1, strokeColour = "black", domainSettings = null) {
     const fill = [];
     const edge = [];
     const visible = geneVisibleForPreview(preview, gene);
-    const colour = rgba(gene.source.colour || scales.colour(scales.group(gene.source.uid)));
+    const colour = rgba(domainGeneFill(gene.source, domainSettings, gene.source.colour || scales.colour(scales.group(gene.source.uid))));
     pushGene(
       fill,
       edge,
@@ -16830,6 +17481,14 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     for (const link of retained) {
       const record = linkRecordForGpu(scene, link, scales, config, locusSlots, offsetX, offsetY, values, indexByUid.size * 16);
       if (!record) continue;
+      if (scene.animationLinkIds && link.anchors) {
+        // Interpolated scene genes retain target bounds; their polygon and link
+        // anchors carry the actual in-flight geometry. Use those anchors here,
+        // with no locus transform, when rebuilding for non-translation frames.
+        const offset = indexByUid.size * 16;
+        values.set(link.anchors.slice(0, 3), offset); values[offset + 3] = 0;
+        values.set(link.anchors.slice(3, 6), offset + 4); values[offset + 7] = 0;
+      }
       indexByUid.set(link.source.uid, indexByUid.size);
     }
     return { values, indexByUid };
@@ -16841,14 +17500,11 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     const y = preview?.type === "cluster-drag" ? 0 : previewY;
     const track = geometry.track || locus.track;
     const vertices = [];
-    pushStrokeSegment(
-      vertices,
-      [locus.x + track.x1 + x, locus.y + track.y + y],
-      [locus.x + track.x2 + x, locus.y + track.y + y],
-      rgba(config.locus.trackBar.colour, [0.07, 0.07, 0.07, 1]),
-      clusterSlot,
-      config.locus.trackBar.stroke
-    );
+    const start = locus.x + track.x1 + x, end = locus.x + track.x2 + x;
+    for (const [first, second] of sbolTrackSegments(locus, config, start, end, preview)) {
+      pushStrokeSegment(vertices, [first, locus.y + track.y + y], [second, locus.y + track.y + y],
+        rgba(config.locus.trackBar.colour, [0.07, 0.07, 0.07, 1]), clusterSlot, config.locus.trackBar.stroke);
+    }
     return new Float32Array(vertices);
   }
 
@@ -16907,7 +17563,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         scales,
         null,
         locusSlots.get(gene.locus.source.uid),
-        config.gene.shape.strokeWidth, config.gene.shape.stroke
+        config.gene.shape.strokeWidth, config.gene.shape.stroke, config.gene.domains
       );
       ranges.genes.set(gene.source.uid, {
         genes: genes.append(vertices.genes),
@@ -17592,7 +18248,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           scales,
           nextPreview,
           geometry.locusSlots.get(gene.locus.source.uid),
-          config.gene.shape.strokeWidth, config.gene.shape.stroke
+          config.gene.shape.strokeWidth, config.gene.shape.stroke, config.gene.domains
         );
         write("genes", ranges.genes, vertices.genes);
         write("geneEdges", ranges.geneEdges, vertices.geneEdges);
@@ -17688,7 +18344,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
           const ranges = geometry.ranges.genes.get(gene.source.uid);
           const target = nextScene.genes.get(gene.source.uid);
           if (!ranges || !target) continue;
-          const vertices = geneVertices(target, scales, null, slot, config.gene.shape.strokeWidth, config.gene.shape.stroke);
+          const vertices = geneVertices(target, scales, null, slot, config.gene.shape.strokeWidth, config.gene.shape.stroke, config.gene.domains);
           commit("genes", ranges.genes, translateVertices(vertices.genes, x, y, 7));
           commit("geneEdges", ranges.geneEdges, translateVertices(vertices.geneEdges, x, y, 10));
         }
@@ -17830,7 +18486,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
             config.link.asLine ? 1 : 0,
             config.link.straight ? 1 : 0,
             config.link.strokeWidth,
-            animatedFrame ? 0 : linkRowInset(config),
+            animatedFrame || nextScene.animationLinkIds ? 0 : linkRowInset(config),
           ])
         );
         const encoder = device.createCommandEncoder();
@@ -17940,7 +18596,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
   }
 
-  const overlayLayers = ["tree", "trimIndicators", "geneLabels", "linkLabels", "clusterLabels", "annotationLabels", "chrome"];
+  const overlayLayers = ["tree", "features", "trimIndicators", "domains", "geneLabels", "linkLabels", "clusterLabels", "annotationLabels", "chrome"];
 
   function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
     paintOverlay = renderCanvas, paintFallback = renderCanvas, onStatus = () => {} } = {}) {
@@ -18210,6 +18866,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         toggleClusterSelection: interactions.toggleClusterSelection,
         geneMenu: (event, geneUid) => interactions.showGeneMenu(event, getGene(geneUid)),
         legendMenu: interactions.legendMenu,
+        domainLegendMenu: interactions.domainLegendMenu,
       },
     };
   }
@@ -18453,6 +19110,13 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       clearHistory() { history.length = future.length = 0; },
       commit(change) {
         if (!change) return;
+        const previous = history.at(-1);
+        if (change.mergeKey && previous?.mergeKey === change.mergeKey && change.kind === "patch" && previous.kind === "patch") {
+          previous.redo = change.redo;
+          if (change.redoGroups) previous.redoGroups = change.redoGroups;
+          future.length = 0;
+          return;
+        }
         history.push(change);
         if (history.length > 100) history.shift();
         future.length = 0;
@@ -18542,7 +19206,8 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       if (!container || !model.data) return;
       runtime.invalidateTextMetrics();
       sceneCommit = null;
-      redraw({ animate: false });
+      if (retainedOverlay?.isOpen) updateFromOverlayMenu(() => redraw({ animate: false }));
+      else redraw({ animate: false });
     }
     let uiAppearance = "auto";
     function refreshUiAppearance() {
@@ -18725,10 +19390,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       getRenderer: () => runtime.config.plot.renderer,
       getAdaptiveResolution: () => runtime.config.plot.adaptiveResolution,
     });
-    const anchorGene = (gene, { flipMismatchedLoci = false } = {}) => {
+    const anchorGene = (gene, { flipMismatchedLoci = false, position = "centre" } = {}) => {
       beginInteractionState();
       const sourceScene = runtime.getScene();
-      const result = runtime.anchorGene(gene, { flipMismatchedLoci });
+      const result = runtime.anchorGene(gene, { flipMismatchedLoci, position });
       const { changes, flippedLoci } = result;
       if (sourceScene && (changes.length || flippedLoci.size)) {
         sceneCommit = {
@@ -19088,7 +19753,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         .map(([uid, entry]) => [uid, entry.rowRepresentative ?? null]).sort(([a], [b]) => a.localeCompare(b)));
     }
 
-    function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null } = {}) {
+    function applyPatch(operations, { record = true, automaticGroups, notify = true, state = null, groups = null, mergeKey = null } = {}) {
       const sourceScene = runtime.getScene();
       const previousRows = collapsedRowsKey();
       const sceneRows = collapsedRowsKey(plotData?.tree);
@@ -19101,7 +19766,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         runtime.setChartState(chartState);
       }
       if (!result.restoringAutomatic && previousRows === collapsedRowsKey() && sceneRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
-      return commitEdit(() => ({ change: result.history ? { ...result.history,
+      return commitEdit(() => ({ change: result.history ? { ...result.history, ...(mergeKey ? { mergeKey } : {}),
         ...(result.history.undoState ? { redoState: stateSnapshots.serialize(chartState, model.data) } : {}),
       } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
     }
@@ -19312,6 +19977,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       legendText: (event, group) =>
         runtime.config.legend.onClickText ? runtime.config.legend.onClickText(event, group) : renameRecord(event, "groups", group),
       legendMenu: (event, group) => retainedOverlay.showGroupMenu(event, group),
+      domainLegendMenu: (event, domain) => retainedOverlay.showDomainMenu(event, domain),
     };
 
     const targetForEvent = (canvasNode, event) =>
@@ -19684,6 +20350,17 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
             updateGene: (gene, changes) => updateFromOverlayMenu(() => my.patch([
               { type: "genes.update", ids: [gene.uid], changes },
             ])),
+            domainColours: () => domainColourMap(model.data),
+            domainColour,
+            updateDomain: (gene, index, changes) => updateFromOverlayMenu(() => my.patch([
+              { type: "domains.update", geneId: gene.uid, index, changes },
+            ])),
+            domainTargets: (domain) => model.data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) =>
+              (gene.domains || []).flatMap((item, index) => domainIdentity(item) === domainIdentity(domain) ? [{ geneId: gene.uid, index }] : [])))),
+            updateDomains: (targets, changes) => {
+              const update = () => my.patch(targets.map(({ geneId, index }) => ({ type: "domains.update", geneId, index, changes })));
+              return changes.hidden ? update() : updateFromOverlayMenu(update);
+            },
             updateGroup: (group, changes) => {
               const update = () => my.patch([{ type: "groups.update", ids: [group.uid], changes }]);
               return changes.hidden === true ? update() : updateFromOverlayMenu(update);
@@ -19693,7 +20370,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
               targetId: target.uid,
               sourceIds,
             }]),
-            anchorGene: (gene) => anchorGene(gene, { flipMismatchedLoci: true }),
+            anchorGene: (gene, position) => anchorGene(gene, { flipMismatchedLoci: true, position }),
             get revealGene() { return runtime.config.gene.shape.onReveal; },
             get revealGroup() { return runtime.config.legend.onReveal; },
             getGroups: () => model.data.groups,
@@ -19742,7 +20419,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=c9c321d8642e').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=3445e3dbb77e').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -19825,6 +20502,9 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       plotSettingsToolbar.hidden = !data.clusters?.length;
       positionFigureControls();
       if (plotOverlay) plotOverlay.update(plotUiContext);
+      else if (!plotUiLoad && data.clusters?.some((cluster) => cluster.loci?.some((locus) => locus.features?.length))) {
+        loadPlotUi();
+      }
       else if (!plotUiLoad && plotUiTrigger?.surface !== plotUiContext.surface) {
         clearPlotUiTrigger();
         const surface = plotUiContext.surface;
@@ -19922,7 +20602,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=c9c321d8642e').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=3445e3dbb77e').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);
@@ -19931,6 +20611,12 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         .finally(() => { plotUiLoad = null; });
       return plotUiLoad;
     }
+
+    my.placeSequenceFeature = (button) => {
+      if (!button?.getBoundingClientRect) throw new TypeError("A placement control is required.");
+      loadPlotUi().then((overlay) => overlay?.startFeaturePlacement(button));
+      return my;
+    };
 
     function fitInitialView(surface, scene) {
       const node = surface.node();
@@ -20260,14 +20946,34 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
     // Do not name this `apply`: D3 invokes callable charts through
     // Function.prototype.apply when mounting them.
-    my.patch = (operations) => {
+    my.patch = (operations, { mergeKey = null } = {}) => {
       if (!container || !model.data || !model.index) {
         throw new Error("Cannot patch chart data before the chart has rendered.");
       }
       finishLocusFlip();
+      my.previewSequenceFeature(null);
       cancelTreePresentationPreview();
-      applyPatch(operations);
+      applyPatch(operations, { mergeKey });
       return my;
+    };
+    /** Preview an existing symbol without changing project data or history. */
+    my.previewSequenceFeature = (value) => {
+      if (!value) {
+        if (scenePreview?.type === "feature-position") { scenePreview = null; scheduleScenePaint(); }
+        return my;
+      }
+      const locus = model.index?.locusById.get(value.locusId);
+      const feature = locus?.features?.find((entry) => entry.uid === value.featureId), bio = locus?.bio || locus;
+      if (!feature || !Number.isFinite(value.start) || !Number.isFinite(value.end) || value.start < bio.start || value.end > bio.end || value.end < value.start) return my;
+      const role = value.role ?? feature.role, strand = value.strand ?? feature.strand;
+      if (!sbolRole(role) || ![-1, 0, 1].includes(strand) ||
+          (["promoter", "transcription_start_site"].includes(sbolRole(role)) && strand === 0) ||
+          (value.colour != null && !color(value.colour))) return my;
+      if (scenePreview && scenePreview.type !== "feature-position") return my;
+      scenePreview = { type: "feature-position", locusUid: value.locusId,
+        feature: { uid: value.featureId, start: value.start, end: value.end, role, strand,
+          name: value.name ?? feature.name, colour: value.colour === undefined ? feature.colour : value.colour } };
+      scheduleScenePaint(); return my;
     };
     my.rotateTreeNode = (uid) => { cancelTreePresentationPreview(); rendererInteractions.rotateTreeNode(uid); return my; };
     /** Transient tree styles; patch commits once, null cancels the preview. */

@@ -57,6 +57,9 @@ The clustermap chart expects data in the following format:
 
 Gene and locus coordinates use the same coordinate system. The chart projects
 them relative to the locus start and preserves biological coordinates in `bio`.
+Loci can also contain non-gene sequence features rendered with a subset of SBOL
+Visual glyphs; see [SBOL_FEATURES.md](SBOL_FEATURES.md).
+Gene arrows can also contain [mapped domain segments](GENE_DOMAINS.md).
 Ranges must have finite `start <= end`; supplied `bio` ranges follow the same
 rules. IDs are non-empty strings or finite numbers, unique within each record
 kind. Group memberships are exclusive. Links and memberships may reference
@@ -111,6 +114,15 @@ individually excluded rows remain excluded. The setting is saved with the figure
 and supports undo and redo. Hosts can use `chart.minimumGenes()` to read it and
 `chart.minimumGenes(2)` to change it. `chart.rowVisibilityCounts()` reports
 source, eligible and displayed row counts.
+
+Click a gene to align matching genes by their centres. For left- or right-edge
+alignment, right-click the reference gene and choose **Left**, **Centre** or
+**Right** under **Anchor on gene**. The menu action also flips mismatched loci to
+match the reference gene's direction. Alignment supports undo and redo.
+
+Click or right-click a domain in the legend to change its name or colour, or
+hide that domain type. These changes apply to matching occurrences; hidden
+domains can be shown again from the Domains tab in the figure editor.
 
 Enable **Show represented-row count bar** in cluster appearance, or set
 `annotations.rowCountBar: true` in chart configuration, to show an independent

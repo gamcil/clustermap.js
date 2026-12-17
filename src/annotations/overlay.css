@@ -10,6 +10,7 @@
 .cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }
 .cm-annotation-menu p { font-size:11px; color:var(--cm-muted,var(--_cm-muted,#607086)); }
 :is(.cm-annotation-menu,.cm-plot-edit-menu) { z-index:5; width:280px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; }
+.cm-plot-edit-menu:has(clinker-appearance-panel[data-multi-section]) { width:360px; }
 :is(.cm-annotation-menu,.cm-plot-edit-menu) header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
 :is(.cm-annotation-menu,.cm-plot-edit-menu) header strong { flex:1; min-width:0; overflow-wrap:anywhere; }
 :is(.cm-annotation-menu,.cm-plot-edit-menu) header button { min-width:24px; padding:0; }
@@ -39,6 +40,16 @@
 .cm-annotation-selection > label { margin-left:6px; }
 .cm-annotation-controls [data-mixed-label] { color:var(--cm-muted,var(--_cm-muted)); }
 .cm-plot-edit-menu header { padding-bottom:6px; border-bottom:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }
+.cm-plot-edit-menu:has(clinker-appearance-panel:not([data-multi-section])) header { padding-bottom:0; border-bottom:0; }
+.cm-plot-edit-menu { padding:8px; }
 .cm-plot-edit-menu clinker-appearance-panel { display:block; }
 
-.cm-plot-edit-description { margin:0 0 8px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }
+.cm-feature-editor { display: grid; gap: 8px; min-width: 260px; }
+.cm-feature-editor label { display: grid; grid-template-columns: 115px minmax(0,1fr); align-items: center; gap: 8px; }
+.cm-feature-editor label.cm-feature-type-row { grid-template-columns: 75px 32px minmax(0,1fr); }
+.cm-feature-symbol-preview { display:block; width:32px; height:26px; }
+.cm-feature-editor label[hidden] { display:none; }
+.cm-feature-editor-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.cm-feature-editor [role="alert"]:empty { display: none; }
+.cm-feature-move-handle { position:fixed; z-index:20; transform:translate(-50%,-50%); width:25px; height:25px; padding:0; border:1px solid var(--cm-border,var(--_cm-border,#718096)); border-radius:50%; background:var(--cm-surface,var(--_cm-surface,#fff)); color:var(--cm-foreground,var(--_cm-foreground,#273444)); box-shadow:0 1px 4px #0004; cursor:ew-resize; touch-action:none; }
+.cm-feature-move-handle[hidden] { display:none; }

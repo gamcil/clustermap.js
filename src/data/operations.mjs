@@ -4,7 +4,8 @@ import { isTreeOperation, isTreePresentationOperation, isTreeTopologyOperation, 
 import { isAnnotationOperation, normalizeAnnotationOperation, applyAnnotationOperation,
   inverseAnnotationOperation, validateAnnotationChanges } from "../annotations/operations.mjs";
 import { isPlainObject, isRecordId } from "../utils/values.mjs";
-import { editableLinkFields, validateRecordFields } from "./validation.mjs";
+import { editableLinkFields, validateRecordFields, validateMarkerFields } from "./validation.mjs";
+import { sbolRole } from "../features/sbol.mjs";
 
 // Public editing operations deliberately distinguish presentation updates from
 // structural group edits. Group membership is exclusive: assigning a gene to
@@ -35,7 +36,8 @@ export function operationEffects(operations) {
       reindex = "groups";
     }
   }
-  return { presentationOnly, refilterLinks: !presentationOnly, reindex, rebuildState, captureState };
+  const featuresOnly = Array.isArray(operations) && operations.every((operation) => ["features.set", "domains.recolour", "domains.update"].includes(operation?.type));
+  return { presentationOnly, refilterLinks: !presentationOnly && !featuresOnly, reindex, rebuildState, captureState };
 }
 
 function operationError(message) {
@@ -233,6 +235,24 @@ function assignGenes(groups, groupId, geneIds) {
 }
 
 function applyOperation(data, index, operation, preparedLinks = null) {
+  if (operation.type === "domains.update") {
+    const domain = index.geneById.get(operation.geneId).domains[operation.index];
+    for (const [key, value] of Object.entries(operation.changes)) {
+      if (value === null) delete domain[key]; else domain[key] = value;
+    }
+    return;
+  }
+  if (operation.type === "domains.recolour") {
+    for (const { geneId, index: position } of operation.targets) {
+      const domain = index.geneById.get(geneId).domains[position];
+      if (operation.colour == null) delete domain.colour; else domain.colour = operation.colour;
+    }
+    return;
+  }
+  if (operation.type === "features.set") {
+    index.locusById.get(operation.locusId).features = structuredClone(operation.features);
+    return;
+  }
   const updateRecords = fieldsForType[operation.type] && recordsForOperation(index, operation.type);
   if (updateRecords) {
     if (operation.type === "links.update") {
@@ -309,6 +329,16 @@ function applyOperation(data, index, operation, preparedLinks = null) {
 }
 
 function inverseOperation(data, index, operation) {
+  if (operation.type === "domains.update") {
+    const domain = index.geneById.get(operation.geneId).domains[operation.index];
+    return [{ type: "domains.update", geneId: operation.geneId, index: operation.index,
+      changes: Object.fromEntries(Object.keys(operation.changes).map((key) => [key, domain[key] ?? null])) }];
+  }
+  if (operation.type === "domains.recolour") return operation.targets.map(({ geneId, index: position }) => ({
+    type: "domains.recolour", targets: [{ geneId, index: position }], colour: index.geneById.get(geneId).domains[position].colour ?? null,
+  }));
+  if (operation.type === "features.set") return [{ type: "features.set", locusId: operation.locusId,
+    features: structuredClone(index.locusById.get(operation.locusId).features || []) }];
   if (operation.type.startsWith("groups.") && !["groups.reorder", "groups.update"].includes(operation.type)) {
     const affected = new Set(operation.ids || operation.removeIds || []);
     if (operation.type === "groups.create") affected.add(operation.group.uid);
@@ -372,6 +402,8 @@ export function applyChartOperations(data, index, operations, treeConfig = {}) {
     throw operationError("operations must be a non-empty array");
   }
   const originalIndex = index;
+  const featureDraft = operations.some((operation) => operation?.type === "features.set")
+    ? new Map([...index.locusById].map(([uid, locus]) => [uid, locus.features || []])) : null;
   const groupIds = new Set(index.groupById.keys());
   // Track only IDs changed in the batch, never copy the full link index.
   const presence = (records) => {
@@ -382,7 +414,52 @@ export function applyChartOperations(data, index, operations, treeConfig = {}) {
   const genePresence = presence(index.geneById), linkPresence = presence(index.linkById);
   const validationIndex = { ...index, geneById: genePresence, linkById: linkPresence };
   const annotationDraft = { annotationPanels: data.annotationPanels, clusters: data.clusters };
+  const domainDraft = new Map();
   const applied = operations.map((operation) => {
+    if (operation?.type === "domains.update") {
+      const { geneId, index: position, changes } = operation, gene = index.geneById.get(geneId);
+      if (!genePresence.has(geneId) || !gene || !Number.isSafeInteger(position) || position < 0 || !gene.domains?.[position]) throw operationError("domains.update requires a known domain");
+      if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !["start", "end", "name", "accession", "colour", "hidden"].includes(key))) throw operationError("domains.update contains an unsupported field");
+      const key = JSON.stringify([geneId, position]);
+      const next = { ...(domainDraft.get(key) || gene.domains[position]), ...changes };
+      if (next.hidden === null) delete next.hidden;
+      const bio = gene.bio || gene, length = bio.end - bio.start;
+      if (!Number.isSafeInteger(next.start) || !Number.isSafeInteger(next.end) || next.start < 0 || next.start >= next.end || next.end > length) throw operationError("domains.update requires 0 <= start < end <= gene length");
+      if (next.accession != null && typeof next.accession !== "string") throw operationError("domains.update accession must be text or null");
+      validateRecordFields(next, (message) => { throw operationError(`domains.update ${message}`); });
+      domainDraft.set(key, next);
+      return { type: operation.type, geneId, index: position, changes: { ...changes } };
+    }
+    if (operation?.type === "domains.recolour") {
+      if (!Array.isArray(operation.targets) || !operation.targets.length) throw operationError("domains.recolour requires targets");
+      if (operation.colour !== null && typeof operation.colour !== "string") throw operationError("domains.recolour requires a colour or null");
+      validateRecordFields({ colour: operation.colour }, (message) => { throw operationError(`domains.recolour ${message}`); });
+      const seen = new Set();
+      const targets = operation.targets.map(({ geneId, index: position }) => {
+        const gene = index.geneById.get(geneId), key = JSON.stringify([geneId, position]);
+        if (!genePresence.has(geneId) || !gene || !Number.isSafeInteger(position) || position < 0 || !gene.domains?.[position] || seen.has(key)) throw operationError("domains.recolour contains an invalid or duplicate target");
+        seen.add(key); return { geneId, index: position };
+      });
+      return { type: operation.type, targets, colour: operation.colour };
+    }
+    if (operation?.type === "features.set") {
+      const locus = index.locusById.get(operation.locusId);
+      if (!locus || !Array.isArray(operation.features)) throw operationError("features.set requires a known locus and features array");
+      const features = structuredClone(operation.features), seen = new Set();
+      for (const feature of features) {
+        if (!isPlainObject(feature) || !isRecordId(feature.uid) || seen.has(feature.uid)) throw operationError("features.set requires unique feature IDs");
+        seen.add(feature.uid);
+        validateRecordFields(feature, (message) => { throw operationError(`features.set ${message}`); });
+        validateMarkerFields(feature, (message) => { throw operationError(`features.set ${message}`); });
+        const role = sbolRole(feature.role), bio = locus.bio || locus;
+        if (!role || !Number.isFinite(feature.start) || !Number.isFinite(feature.end) || feature.start < bio.start || feature.end > bio.end || feature.end < feature.start ||
+          ![-1, 0, 1].includes(feature.strand) || ((role === "promoter" || role === "transcription_start_site") && feature.strand === 0)) {
+          throw operationError("features.set contains an invalid role, position or strand");
+        }
+      }
+      featureDraft.set(operation.locusId, features);
+      return { type: operation.type, locusId: operation.locusId, features };
+    }
     if (isTreeOperation(operation)) return normalizeTreeOperation(data.tree, operation);
     if (isAnnotationOperation(operation)) {
       const normalized = normalizeAnnotationOperation(annotationDraft, operation);
@@ -405,6 +482,11 @@ export function applyChartOperations(data, index, operations, treeConfig = {}) {
     }
     return normalized;
   });
+  const featureIds = new Set();
+  for (const features of featureDraft?.values() || []) for (const feature of features) {
+    if (featureIds.has(feature.uid)) throw operationError(`duplicate feature ID ${feature.uid}`);
+    featureIds.add(feature.uid);
+  }
   validateTreeOperationBatch(data.tree, applied, treeConfig, data.clusters);
   validateAnnotationChanges(data, annotationDraft.annotationPanels);
   // Preflight the entire link batch before any chart data is mutated.

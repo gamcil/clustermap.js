@@ -413,3 +413,38 @@ test("link identity rejects values outside the normalized percentage range", asy
   }]), /identity must be a number from 0 to 1/);
   assert.equal(chartData.links.getAt(0).identity, 0.9);
 });
+
+test("domain recolouring validates atomically and restores individual colours on undo", async () => {
+  const { createChartIndex } = await import("../../src/data/index.mjs");
+  const { normalizeChartData } = await import("../../src/data/normalize.mjs");
+  const { applyChartOperations } = await import("../../src/data/operations.mjs");
+  const source = structuredClone(data);
+  source.clusters[0].loci[0].genes[0].domains = [{ start: 0, end: 10 }, { start: 10, end: 20, colour: "#aabbcc" }];
+  const chartData = normalizeChartData(source), index = createChartIndex(chartData);
+  const domains = chartData.clusters[0].loci[0].genes[0].domains;
+  const targets = [{ geneId: "gene-1", index: 0 }, { geneId: "gene-1", index: 1 }];
+  assert.throws(() => applyChartOperations(chartData, index, [{ type: "domains.recolour", targets: [...targets, { geneId: "gene-1", index: 2 }], colour: "red" }]), /invalid/);
+  assert.equal(domains[0].colour, undefined); assert.equal(domains[1].colour, "#aabbcc");
+  assert.throws(() => applyChartOperations(chartData, index, [{ type: "domains.recolour", targets, colour: "no-such-colour" }]), /colour/);
+  const result = applyChartOperations(chartData, index, [{ type: "domains.recolour", targets, colour: "#123456" }]);
+  assert.deepEqual(domains.map((domain) => domain.colour), ["#123456", "#123456"]);
+  applyChartOperations(chartData, index, result.inverse);
+  assert.deepEqual(domains.map((domain) => domain.colour), [undefined, "#aabbcc"]);
+});
+
+test("domain metadata and offsets validate atomically and undo to their original values", async () => {
+  const { createChartIndex } = await import("../../src/data/index.mjs");
+  const { normalizeChartData } = await import("../../src/data/normalize.mjs");
+  const { applyChartOperations } = await import("../../src/data/operations.mjs");
+  const source = structuredClone(data); source.clusters[0].loci[0].genes[0].domains = [{ start: 10, end: 30, accession: "PF1" }];
+  const chartData = normalizeChartData(source), index = createChartIndex(chartData), domain = chartData.clusters[0].loci[0].genes[0].domains[0];
+  const op = (changes) => ({ type: "domains.update", geneId: "gene-1", index: 0, changes });
+  for (const changes of [{ start: 30 }, { end: 51 }, { start: -1 }, { end: 15.5 }, { colour: "invalid-colour" }, { accession: 4 }]) {
+    assert.throws(() => applyChartOperations(chartData, index, [op({ start: 5 }), op(changes)]), /domains.update/);
+    assert.deepEqual(domain, { start: 10, end: 30, accession: "PF1" });
+  }
+  const applied = applyChartOperations(chartData, index, [op({ start: 5, end: 40, name: "Example", colour: "#123456" })]);
+  assert.deepEqual(domain, { start: 5, end: 40, accession: "PF1", name: "Example", colour: "#123456" });
+  applyChartOperations(chartData, index, applied.inverse);
+  assert.deepEqual(domain, { start: 10, end: 30, accession: "PF1" });
+});

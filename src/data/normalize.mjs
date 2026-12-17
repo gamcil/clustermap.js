@@ -5,9 +5,10 @@ import { MixedLinkStore } from "./mixedLinkStore.mjs";
 import { validateTreePresentation } from "../tree/model.mjs";
 import { validateAnnotationPanels } from "../annotations/model.mjs";
 import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
-import { validateRecordFields } from "./validation.mjs";
+import { validateRecordFields, validateMarkerFields } from "./validation.mjs";
 import { resetTreeRoot } from "../tree/rooting.mjs";
 import { endpointGeneId } from "../links/layout.mjs";
+import { sbolRole } from "../features/sbol.mjs";
 
 const linkStore = (value) => value instanceof CompactLinkStore || value instanceof FactorisedMatches || value instanceof MixedLinkStore;
 
@@ -58,7 +59,10 @@ function validateRecordIds(data) {
   records("clusters", data.clusters);
   for (const cluster of data.clusters) {
     records("loci", cluster.loci);
-    for (const locus of cluster.loci) records("genes", locus.genes);
+    for (const locus of cluster.loci) {
+      records("genes", locus.genes);
+      if (locus.features !== undefined) records("features", locus.features);
+    }
   }
   if (!linkStore(data.links)) records("links", data.links);
   records("groups", data.groups ?? []);
@@ -76,9 +80,32 @@ function validateRecords(data) {
     range(locus, `locus '${locus.uid}'`);
     if (locus.offset !== undefined && !Number.isFinite(locus.offset)) fail(`locus '${locus.uid}' offset must be finite`);
     if (locus.bio !== undefined) range(locus.bio, `locus '${locus.uid}' bio`);
+    for (const feature of locus.features || []) {
+      range(feature, `feature '${feature.uid}'`);
+      validateMarkerFields(feature, (message) => fail(`feature '${feature.uid}' ${message}`));
+      const role = sbolRole(feature.role);
+      if (!role) fail(`feature '${feature.uid}' requires a supported SBOL role`);
+      if (![-1, 0, 1].includes(feature.strand)) fail(`feature '${feature.uid}' strand must be -1, 0 or 1`);
+      if ((role === "promoter" || role === "transcription_start_site") && feature.strand === 0) {
+        fail(`feature '${feature.uid}' requires a direction`);
+      }
+    }
     for (const gene of locus.genes) {
       range(gene, `gene '${gene.uid}'`, true);
       if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
+      if (gene.domains !== undefined) {
+        if (!Array.isArray(gene.domains)) fail(`gene '${gene.uid}' domains must be an array`);
+        const bio = gene.bio || gene, length = bio.end - bio.start;
+        if (gene.domains.length && ![-1, 1].includes(bio.strand)) fail(`gene '${gene.uid}' domains require a directional strand`);
+        for (const domain of gene.domains) {
+          if (!isPlainObject(domain) || !Number.isSafeInteger(domain.start) || !Number.isSafeInteger(domain.end) ||
+              domain.start < 0 || domain.start >= domain.end || domain.end > length ||
+              (domain.accession != null && typeof domain.accession !== "string")) {
+            fail(`gene '${gene.uid}' contains an invalid domain`);
+          }
+          validateRecordFields(domain, (message) => fail(`gene '${gene.uid}' domain ${message}`));
+        }
+      }
     }
   }
   for (const link of linkStore(data.links) ? [] : data.links) {
