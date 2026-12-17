@@ -2823,3 +2823,31 @@ test("domain group names update the legend and source labels are optional", asyn
   expect(after.settings).toBe(false); expect(after.labels).toContain("New name"); expect(after.labels).not.toContain("New name · Pfam");
   expect(after.svg).toContain(">New name</text>");
 });
+
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: PNG export produces a bounded committed figure`, async ({ page }) => {
+  const result = await page.evaluate(async (renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer, transitionDuration: 100 }, gene: { domains: { show: false } } }); await chart.whenReady();
+    const inspect = async (blob) => {
+      const bytes = new Uint8Array(await blob.arrayBuffer()), bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const context = canvas.getContext("2d"); context.drawImage(bitmap, 0, 0); bitmap.close();
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let coloured = 0; for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 240 || pixels[i + 1] < 240 || pixels[i + 2] < 240) coloured++;
+      return { type: blob.type, bytes: [...bytes.slice(0, 8)], size: blob.size, width: canvas.width, height: canvas.height, coloured };
+    };
+    const before = await inspect(await chart.exportPng({ maxWidth: 500, maxHeight: 350 }));
+    chart.patch([{ type: "groups.update", ids: [0], changes: { colour: "#ff0000" } }]);
+    const changedBlob = await chart.exportPng({ maxWidth: 500, maxHeight: 350 });
+    const changed = await inspect(changedBlob);
+    const enlarged = await inspect(await chart.exportPng({ scale: 2, maxWidth: 4000, maxHeight: 4000 }));
+    let rejected = false; try { await chart.exportPng({ scale: 0 }); } catch (error) { rejected = error instanceof TypeError; }
+    return { before, changed, enlarged, rejected };
+  }, renderer);
+  expect(result.before.type).toBe("image/png");
+  expect(result.before.bytes).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  expect(result.before.width).toBeLessThanOrEqual(500); expect(result.before.height).toBeLessThanOrEqual(350);
+  expect(result.before.coloured).toBeGreaterThan(100); expect(result.changed.size).not.toBe(result.before.size);
+  expect(result.enlarged.width).toBeGreaterThan(result.before.width); expect(result.rejected).toBeTruthy();
+});

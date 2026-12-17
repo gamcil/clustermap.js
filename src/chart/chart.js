@@ -73,7 +73,7 @@ import {
   createLocusOffsetsPreview,
   createLocusTrimPreview,
 } from "../scene/preview.mjs";
-import { exportChartSvg } from "../renderers/export.mjs";
+import { exportChartSvg, rasterizeChartPng } from "../renderers/export.mjs";
 import { createChartRuntime } from "./runtime.js";
 import { createCanvasBackend } from "../renderers/canvasBackend.mjs";
 import { createWebGpuBackend } from "../renderers/webgpuBackend.mjs";
@@ -2229,6 +2229,17 @@ export default function clusterMap() {
       ids: runtime.ids,
       padding,
     });
+  };
+  /** Export the complete committed figure as a PNG Blob. */
+  my.exportPng = async ({ padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600 } = {}) => {
+    if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
+    for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
+      if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
+    }
+    const documentRef = container?.node()?.ownerDocument;
+    if (!documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
+    const svg = my.exportSvg({ padding });
+    return rasterizeChartPng(svg, { scale, maxWidth, maxHeight, documentRef });
   };
   my.destroy = () => {
     cancelReadiness("Chart was destroyed.");

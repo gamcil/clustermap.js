@@ -15737,6 +15737,44 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     }
   }
 
+  /** Rasterize an already-serialized figure SVG to a bounded PNG Blob. */
+  async function rasterizeChartPng(svg, { scale = 1, maxWidth = 1600, maxHeight = 1600, documentRef = document } = {}) {
+    for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
+      if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
+    }
+    const win = documentRef.defaultView;
+    if (!win?.DOMParser || !win?.URL?.createObjectURL) throw new Error("PNG export requires a browser with image and canvas support.");
+    const root = new win.DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+    const width = Number(root.getAttribute("width")), height = Number(root.getAttribute("height"));
+    if (!(width > 0) || !(height > 0) || !Number.isFinite(width) || !Number.isFinite(height)) throw new Error("PNG export requires finite, positive figure dimensions.");
+    const factor = Math.min(scale, maxWidth / width, maxHeight / height);
+    const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
+    // Browsers impose varying canvas limits; fail explicitly instead of returning
+    // a blank or truncated image when a host requests an impractical size.
+    if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+    const canvas = documentRef.createElement("canvas"); canvas.width = pixelWidth; canvas.height = pixelHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not create a canvas for PNG export.");
+    const url = win.URL.createObjectURL(new win.Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+    try {
+      const image = new win.Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("Could not decode the figure SVG for PNG export."));
+        image.src = url;
+      });
+      context.drawImage(image, 0, 0, pixelWidth, pixelHeight);
+      const png = await new Promise((resolve, reject) => {
+        try { canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not encode the figure as PNG.")), "image/png"); }
+        catch (error) { reject(error); }
+      });
+      return png;
+    } finally {
+      win.URL.revokeObjectURL(url);
+      canvas.width = canvas.height = 0;
+    }
+  }
+
   const rendererModes = new Set(["svg", "canvas", "webgpu"]);
 
   function isRendererMode(renderer) {
@@ -21318,6 +21356,17 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         ids: runtime.ids,
         padding,
       });
+    };
+    /** Export the complete committed figure as a PNG Blob. */
+    my.exportPng = async ({ padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600 } = {}) => {
+      if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
+      for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
+        if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
+      }
+      const documentRef = container?.node()?.ownerDocument;
+      if (!documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
+      const svg = my.exportSvg({ padding });
+      return rasterizeChartPng(svg, { scale, maxWidth, maxHeight, documentRef });
     };
     my.destroy = () => {
       cancelReadiness("Chart was destroyed.");

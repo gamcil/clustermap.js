@@ -488,6 +488,7 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `screenBounds(targets)` | Return the union of requested visible scene bounds as an unclipped viewport-relative rectangle in CSS pixels, or `null` if unavailable. Does not move the camera or change selection. |
 | `figureBounds()` | Read unpadded `{minX, minY, maxX, maxY}` in world coordinates; returns `null` before mounting or after destruction. |
 | `exportSvg({padding})` | Export the complete figure as an SVG string from any renderer. Padding defaults to 20. |
+| `exportPng({padding, scale, maxWidth, maxHeight})` | Return a promise for a PNG Blob of the complete committed figure. Defaults: 20 units padding, scale 1, bounded to 1600 × 1600 pixels. |
 | `destroy()` | Release chart-owned handlers, animations, rendering resources and DOM. |
 
 For a tour, a host can use `chart.visibleData()?.clusters[0]?.loci[0]?.uid` to
@@ -738,6 +739,17 @@ Run `npm run bench:rendering` for the default three repetitions, or add
 `-- --fixture larger` for the larger synthetic fixture. The workflow measures
 INP with `web-vitals` and the 95th-percentile animation frame interval during
 continuous gestures. See [benchmark usage and limitations](bench/README.md).
+
+### PNG previews
+
+`await chart.exportPng()` returns an `image/png` Blob suitable for a browser download or a headless runner. It exports the complete committed figure, independent of the current camera, selection, open menus and renderer. The figure is rasterized from the same SVG used by `exportSvg()`, so SVG and PNG use the same layout and figure background. It does not need to wait for an on-screen animation to finish; wait for `whenReady()` after loading the chart before exporting.
+
+```js
+const blob = await chart.exportPng({ maxWidth: 1400, maxHeight: 1000 });
+// In a browser: URL.createObjectURL(blob); in a headless runner: read blob.arrayBuffer().
+```
+
+`scale` controls the requested pixel size relative to the figure's SVG dimensions. `maxWidth` and `maxHeight` preserve the aspect ratio and only reduce that size; increase them together with `scale` for a larger output. PNG export rejects invalid sizes and canvases above 16,384 pixels on either side or 64 million pixels in total. Like SVG export, it constructs the complete figure: very large link sets may take time and memory even when the PNG dimensions are bounded. Hosts that need a quick view of a small region can instead focus the chart and capture its viewport.
 
 ### Waiting for the initial figure
 

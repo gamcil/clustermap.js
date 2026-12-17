@@ -21,7 +21,7 @@ browser screenshot. See the chart API table and schema documents for signatures.
 | Add/edit/reorder annotation panels and values | `patch()` annotation operations in `ANNOTATION_SCHEMA.md` |
 | Change tree presentation, collapse, rotate or reroot | `patch()` tree operations in `TREE_SCHEMA.md`, `collapseTree()`, `rotateTreeNode()` |
 | Focus, camera, fit, selection, highlights | `focus()`, `camera()`, `fitFigure()`, `selection()`, `highlight()` |
-| Undo/redo; save/load; export | `undo()`, `redo()`, `exportProjectBlob()`, `loadProject()`, `exportSvg()` |
+| Undo/redo; save/load; export | `undo()`, `redo()`, `exportProjectBlob()`, `loadProject()`, `exportSvg()`, `exportPng()` |
 
 ## Constraints and remaining review
 

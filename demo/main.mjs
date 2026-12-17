@@ -111,6 +111,11 @@ source.then((loaded) => {
   });
   if (params.has("editor")) document.querySelector("#btn-editor").click();
   document.querySelector("#btn-save-svg").addEventListener("click", () => download(new Blob([chart.exportSvg()], { type: "image/svg+xml" }), "clinker.svg"));
+  document.querySelector("#btn-save-png").addEventListener("click", async () => {
+    const status = document.querySelector("#data-import-status");
+    try { download(await chart.exportPng(), "clinker.png"); }
+    catch (error) { status.textContent = `PNG export failed: ${error.message}`; status.dataset.error = "true"; }
+  });
   document.querySelector("#btn-export-data").addEventListener("click", () => download(new Blob([`${JSON.stringify(chart.exportProject().data, null, 2)}\n`], { type: "application/json" }), "clinker-data.json"));
   document.querySelector("#btn-export-project").addEventListener("click", () => download(new Blob([`${JSON.stringify(chart.exportProject(), null, 2)}\n`], { type: "application/json" }), "clinker-project.json"));
   loadFile(document.querySelector("#btn-import-data"), document.querySelector("#data-import-file"), validateData, (value) => chart.data(value), "data");
