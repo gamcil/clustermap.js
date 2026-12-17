@@ -84,3 +84,9 @@ details { margin-top: 8px; border-top: 1px solid var(--cm-border,var(--_cm-borde
 [data-legend-tabs][hidden] { display:none; }
 
 .settings-hint { display:block; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; line-height:1.35; }
+
+/* Keep each setting intact; stack paired controls when their container is narrow. */
+[data-appearance-section="legend"] .gene-settings-pair,
+[data-appearance-section="scale-bars"] .gene-settings-pair { grid-template-columns:repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
+[data-appearance-section="legend"] .gene-settings-pair label > span,
+[data-appearance-section="scale-bars"] .gene-settings-pair label > span { white-space:nowrap; }

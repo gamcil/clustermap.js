@@ -1784,7 +1784,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       await page.mouse.up();
       const dialog = page.getByRole("dialog", { name: `${label === "scale bar" ? "Scale bar" : label === "identity scale" ? "Identity scale" : label === "legend" ? "Legend" : "Tree"} settings` });
       await expect(dialog).toBeVisible();
-      expect((await dialog.boundingBox()).width).toBe(280);
+      expect((await dialog.boundingBox()).width).toBe(key === "tree" ? 280 : 360);
       await expect(dialog.locator("header")).toHaveCSS("border-bottom-width", "0px");
       await expect(dialog.getByText(/These settings apply to/)).toHaveCount(0);
       const layout = await dialog.locator("clinker-appearance-panel").evaluate((panel) => {

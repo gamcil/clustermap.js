@@ -18,7 +18,7 @@
       <label><span>Position</span><select data-config="legend.position" aria-label="Position"><option value="right">Right</option><option value="bottom">Bottom</option></select></label>
     </div>
     <div class="gene-settings-group" data-settings-group>
-      <strong>Entries</strong>
+      <strong>Symbols</strong>
       <label><span>Show groups</span><input type="checkbox" data-config="legend.groupSettings.show" aria-label="Show group legend"></label>
       <label><span>Show domains</span><input type="checkbox" data-config="legend.domains.show" aria-label="Show domain legend"></label>
       <label><span>Symbol</span><select data-config="legend.symbol" aria-label="Legend symbol"><option value="circle">Circle</option><option value="square">Square</option><option value="arrow">Gene arrow</option></select></label>
@@ -33,7 +33,7 @@
       </div>
     </div>
     <div class="gene-settings-group" data-settings-group>
-      <strong>Layout</strong>
+      <strong>Layout and text</strong>
       <label><span>Columns</span><input type="number" step="any" data-config="legend.columns" aria-label="Columns"></label>
       <label><span>Columns</span><input type="number" min="0" step="1" data-config="legend.domains.columns" aria-label="Domain legend columns"></label>
       <div class="gene-settings-pair">
@@ -42,9 +42,6 @@
         <label><span>Column width</span><input type="number" min="0" step="any" data-config="legend.domains.columnWidth" aria-label="Domain legend column width"></label>
         <label><span>Entry height</span><input type="number" min="0" step="any" data-config="legend.domains.entryHeight" aria-label="Domain legend entry height"></label>
       </div>
-    </div>
-    <div class="gene-settings-group" data-settings-group>
-      <strong>Text</strong>
       <div class="gene-settings-pair">
         <label><span>Font size</span><input type="number" step="any" data-config="legend.fontSize" aria-label="Font size"></label>
         <label><span>Subtitle size</span><input type="number" step="any" data-config="legend.subtitleFontSize" aria-label="Subtitle size"></label>
@@ -52,7 +49,7 @@
       </div>
     </div>
     <div class="gene-settings-group" data-settings-group>
-      <strong>Margins</strong>
+      <strong>Legend margins</strong>
       <div class="gene-settings-pair">
         <label><span>Left</span><input type="number" step="any" data-config="legend.marginLeft" aria-label="Left margin"></label>
         <label><span>Top</span><input type="number" step="any" data-config="legend.marginTop" aria-label="Top margin"></label>
@@ -229,9 +226,9 @@
     <div class="gene-settings-group" data-settings-group>
       <strong>Range</strong>
       <label><span>Minimum</span><select data-config="colourBar.domain.minMode" aria-label="Minimum source"><option value="fixed">Custom</option><option value="data">Data</option></select></label>
-      <label><span>Minimum identity (0–1)</span><input type="number" step="any" data-config="colourBar.domain.min" aria-label="Minimum identity"><small class="setting-help" role="tooltip">Set the low end of the colour scale; links are not filtered.</small></label>
+      <label><span>Value (0–1)</span><input type="number" step="any" data-config="colourBar.domain.min" aria-label="Minimum identity"><small class="setting-help" role="tooltip">Set the low end of the colour scale; links are not filtered.</small></label>
       <label><span>Maximum</span><select data-config="colourBar.domain.maxMode" aria-label="Maximum source"><option value="fixed">Custom</option><option value="data">Data</option></select></label>
-      <label><span>Maximum identity (0–1)</span><input type="number" step="any" data-config="colourBar.domain.max" aria-label="Maximum identity"><small class="setting-help" role="tooltip">Set the high end of the colour scale; links are not filtered.</small></label>
+      <label><span>Value (0–1)</span><input type="number" step="any" data-config="colourBar.domain.max" aria-label="Maximum identity"><small class="setting-help" role="tooltip">Set the high end of the colour scale; links are not filtered.</small></label>
       <small class="settings-hint" data-identity-hint>Controls the colour scale; links are filtered separately.</small>
     </div>
     <div class="gene-settings-group" data-settings-group>

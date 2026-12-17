@@ -115,7 +115,7 @@ export function createPlotOverlay({ container, chart }) {
   const leave = (event) => { if (!frame.contains(event.relatedTarget) && !menu.contains(event.relatedTarget)) scheduleHide(); };
   const openMenu = (target, button) => {
     if (!target) return;
-    active = target; opener = button; anchor = button.getBoundingClientRect();
+    active = target; menu.dataset.settingsTarget = target.key || ""; opener = button; anchor = button.getBoundingClientRect();
     context.onEditMenuOpen?.();
     menu.replaceChildren(); menu.setAttribute("aria-label", `${active.label} settings`);
     const header = doc.createElement("header"), title = doc.createElement("strong"), closeButton = doc.createElement("button");
@@ -134,7 +134,7 @@ export function createPlotOverlay({ container, chart }) {
   };
   const openFeature = (locus, featureId, position, event) => {
     if (featureId === null) featureId = createSequenceFeature(chart, locus.source.uid, position).featureId;
-    active = { key: "feature", label: "Sequence feature" }; placing = false;
+    active = { key: "feature", label: "Sequence feature" }; menu.dataset.settingsTarget = "feature"; placing = false;
     selectedFeature = { locusId: locus.source.uid, featureId };
     anchor = { left: event.clientX, right: event.clientX, top: event.clientY };
     menu.replaceChildren(); menu.setAttribute("aria-label", "Sequence feature settings");
