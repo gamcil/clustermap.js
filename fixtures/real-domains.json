@@ -1,0 +1,1672 @@
+{
+  "clusters": [
+    {
+      "uid": "cluster-1001",
+      "name": "RS_GCF_017104865.1_NZ_JAAGPM010000142.1.region001",
+      "source_file": "RS_GCF_017104865.1_NZ_JAAGPM010000142.1.region001.gbk",
+      "organism": ".",
+      "loci": [
+        {
+          "uid": "locus-1001-0",
+          "name": "NZ_JAAGPM010000142.1",
+          "start": 0,
+          "end": 19975,
+          "genes": [
+            {
+              "uid": "gene-1001-0-0",
+              "label": "ctg39_1",
+              "names": {
+                "locus_tag": "ctg39_1",
+                "transl_table": "11"
+              },
+              "start": 1,
+              "end": 88,
+              "strand": 1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 1,
+                "end": 88,
+                "strand": 1
+              }
+            },
+            {
+              "uid": "gene-1001-0-1",
+              "label": "ctg39_2",
+              "names": {
+                "gene_functions": "biosynthetic-additional\n(rule-based-clusters) Glycos_transf_2",
+                "gene_kind": "biosynthetic-additional",
+                "locus_tag": "ctg39_2",
+                "sec_met_domain": "Glycos_transf_2 (E-value: 1e-08, bitscore:\n24.3, seeds: 256, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 91,
+              "end": 1033,
+              "strand": 1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 91,
+                "end": 1033,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 102,
+                  "end": 618,
+                  "name": "Glyco_transf_21",
+                  "accession": "PF13506.9"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1001-0-2",
+              "label": "ctg39_3",
+              "names": {
+                "locus_tag": "ctg39_3",
+                "transl_table": "11"
+              },
+              "start": 1139,
+              "end": 2285,
+              "strand": -1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 1139,
+                "end": 2285,
+                "strand": -1
+              }
+            },
+            {
+              "uid": "gene-1001-0-3",
+              "label": "ctg39_4",
+              "names": {
+                "locus_tag": "ctg39_4",
+                "transl_table": "11"
+              },
+              "start": 2298,
+              "end": 2922,
+              "strand": 1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 2298,
+                "end": 2922,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 51,
+                  "end": 459,
+                  "name": "FhuF",
+                  "accession": "PF06276.15"
+                },
+                {
+                  "start": 507,
+                  "end": 573,
+                  "name": "FhuF_C",
+                  "accession": "PF11575.11"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1001-0-4",
+              "label": "ctg39_5",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1033: iron\ncompound ABC transporter, periplasmic",
+                "gene_kind": "transport",
+                "locus_tag": "ctg39_5",
+                "transl_table": "11"
+              },
+              "start": 2918,
+              "end": 3956,
+              "strand": 1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 2918,
+                "end": 3956,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 210,
+                  "end": 942,
+                  "name": "Peripla_BP_2",
+                  "accession": "PF01497.21"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1001-0-5",
+              "label": "ctg39_6",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1288: ABC\ntransporter related protein",
+                "gene_kind": "transport",
+                "locus_tag": "ctg39_6",
+                "transl_table": "11"
+              },
+              "start": 4262,
+              "end": 6008,
+              "strand": -1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 4262,
+                "end": 6008,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 1110,
+                  "end": 1533,
+                  "name": "ABC_tran",
+                  "accession": "PF00005.30"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1001-0-6",
+              "label": "ctg39_7",
+              "names": {
+                "NRPS_PKS": "Domain: PCP (3126-3194). E-value: 6.2e-20.\nScore: 63.2. Matches aSDomain:\nnrpspksdomains_ctg39_7_PCP.3",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1209: polyketide synthase associated protein papA3",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg39_7",
+                "sec_met_domain": "FAAL_cd05931 (E-value: 1e-51, bitscore:\n163.5, seeds: 56, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 6260,
+              "end": 15917,
+              "strand": 1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 6260,
+                "end": 15917,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 51,
+                  "end": 1251,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 1272,
+                  "end": 1491,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 1581,
+                  "end": 1773,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 1878,
+                  "end": 3162,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 3252,
+                  "end": 4461,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 4488,
+                  "end": 4707,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 4794,
+                  "end": 4974,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 5049,
+                  "end": 6354,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 6459,
+                  "end": 7770,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 7836,
+                  "end": 9075,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 9096,
+                  "end": 9309,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 9384,
+                  "end": 9576,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1001-0-7",
+              "label": "ctg39_8",
+              "names": {
+                "NRPS_PKS": "Domain: Condensation_LCL (1125-1323). E-value:\n1.4e-42. Score: 137.7. Matches aSDomain:\nnrpspksdomains_ctg39_8_Condensation_LCL.2",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1002: AMP-dependent synthetase and ligase",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg39_8",
+                "sec_met_domain": "PP-binding (E-value: 3.4e-14, bitscore:\n42.3, seeds: 164, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 15926,
+              "end": 19973,
+              "strand": 1,
+              "locusUid": "locus-1001-0",
+              "clusterUid": "cluster-1001",
+              "bio": {
+                "start": 15926,
+                "end": 19973,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 147,
+                  "end": 1485,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 2790,
+                  "end": 3030,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 3105,
+                  "end": 3282,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 3369,
+                  "end": 3870,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                }
+              ]
+            }
+          ],
+          "clusterUid": "cluster-1001",
+          "bio": {
+            "start": 0,
+            "end": 19975
+          }
+        }
+      ]
+    },
+    {
+      "uid": "cluster-1620",
+      "name": "RS_GCF_001993645.1_NZ_MUUI01000177.1.region001",
+      "source_file": "RS_GCF_001993645.1_NZ_MUUI01000177.1.region001.gbk",
+      "organism": ".",
+      "loci": [
+        {
+          "uid": "locus-1620-0",
+          "name": "NZ_MUUI01000177.1",
+          "start": 0,
+          "end": 20315,
+          "genes": [
+            {
+              "uid": "gene-1620-0-0",
+              "label": "ctg187_1",
+              "names": {
+                "locus_tag": "ctg187_1",
+                "transl_table": "11"
+              },
+              "start": 0,
+              "end": 228,
+              "strand": -1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 0,
+                "end": 228,
+                "strand": -1
+              }
+            },
+            {
+              "uid": "gene-1620-0-1",
+              "label": "ctg187_2",
+              "names": {
+                "NRPS_PKS": "Domain: PP-binding (1593-1654). E-value:\n1.9e-08. Score: 26.7. Matches aSDomain:\nnrpspksdomains_ctg187_2_PP-binding.1",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1127: condensation domain-containing protein",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg187_2",
+                "sec_met_domain": "PP-binding (E-value: 2.6e-15, bitscore:\n45.7, seeds: 164, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 217,
+              "end": 5227,
+              "strand": -1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 217,
+                "end": 5227,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 4776,
+                  "end": 4962,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 3369,
+                  "end": 4659,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 3105,
+                  "end": 3294,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 2790,
+                  "end": 3030,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 147,
+                  "end": 1485,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1620-0-2",
+              "label": "ctg187_3",
+              "names": {
+                "NRPS_PKS": "Domain: PCP (3071-3139). E-value: 6.3e-20.\nScore: 63.1. Matches aSDomain:\nnrpspksdomains_ctg187_3_PCP.3",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1209: polyketide synthase associated protein papA3",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg187_3",
+                "sec_met_domain": "FAAL_cd05931 (E-value: 1.1e-50, bitscore:\n159.8, seeds: 56, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 5236,
+              "end": 14728,
+              "strand": -1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 5236,
+                "end": 14728,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 9219,
+                  "end": 9411,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 8931,
+                  "end": 9144,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 7677,
+                  "end": 8910,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 6297,
+                  "end": 7608,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 4884,
+                  "end": 6192,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 4611,
+                  "end": 4791,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 4320,
+                  "end": 4524,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 3069,
+                  "end": 4278,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 1695,
+                  "end": 2982,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 1407,
+                  "end": 1599,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 1098,
+                  "end": 1317,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 3,
+                  "end": 1077,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1620-0-3",
+              "label": "ctg187_4",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1288: ABC\ntransporter related protein",
+                "gene_kind": "transport",
+                "locus_tag": "ctg187_4",
+                "transl_table": "11"
+              },
+              "start": 15279,
+              "end": 16926,
+              "strand": 1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 15279,
+                "end": 16926,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 1011,
+                  "end": 1434,
+                  "name": "ABC_tran",
+                  "accession": "PF00005.30"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1620-0-4",
+              "label": "ctg187_5",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1033: iron\ncompound ABC transporter, periplasmic",
+                "gene_kind": "transport",
+                "locus_tag": "ctg187_5",
+                "transl_table": "11"
+              },
+              "start": 17117,
+              "end": 18146,
+              "strand": -1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 17117,
+                "end": 18146,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 201,
+                  "end": 933,
+                  "name": "Peripla_BP_2",
+                  "accession": "PF01497.21"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1620-0-5",
+              "label": "ctg187_6",
+              "names": {
+                "locus_tag": "ctg187_6",
+                "transl_table": "11"
+              },
+              "start": 18142,
+              "end": 18943,
+              "strand": -1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 18142,
+                "end": 18943,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 684,
+                  "end": 750,
+                  "name": "FhuF_C",
+                  "accession": "PF11575.11"
+                },
+                {
+                  "start": 228,
+                  "end": 639,
+                  "name": "FhuF",
+                  "accession": "PF06276.15"
+                }
+              ]
+            },
+            {
+              "uid": "gene-1620-0-6",
+              "label": "ctg187_7",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1011: transport\nsystem permease protein",
+                "gene_kind": "transport",
+                "locus_tag": "ctg187_7",
+                "transl_table": "11"
+              },
+              "start": 18939,
+              "end": 20313,
+              "strand": -1,
+              "locusUid": "locus-1620-0",
+              "clusterUid": "cluster-1620",
+              "bio": {
+                "start": 18939,
+                "end": 20313,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 429,
+                  "end": 1335,
+                  "name": "FecCD",
+                  "accession": "PF01032.21"
+                },
+                {
+                  "start": 9,
+                  "end": 297,
+                  "name": "FecCD",
+                  "accession": "PF01032.21"
+                }
+              ]
+            }
+          ],
+          "clusterUid": "cluster-1620",
+          "bio": {
+            "start": 0,
+            "end": 20315
+          }
+        }
+      ]
+    },
+    {
+      "uid": "cluster-2370",
+      "name": "GB_GCA_006483485.1_PPPQ01000314.1.region001",
+      "source_file": "GB_GCA_006483485.1_PPPQ01000314.1.region001.gbk",
+      "organism": ".",
+      "loci": [
+        {
+          "uid": "locus-2370-0",
+          "name": "PPPQ01000314.1",
+          "start": 0,
+          "end": 18463,
+          "genes": [
+            {
+              "uid": "gene-2370-0-0",
+              "label": "ctg238_1",
+              "names": {
+                "NRPS_PKS": "Domain: PCP (1033-1101). E-value: 3e-27. Score:\n86.6. Matches aSDomain: nrpspksdomains_ctg238_1_PCP.1",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1209: polyketide synthase associated protein papA3",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg238_1",
+                "sec_met_domain": "PP-binding (E-value: 7.4e-16, bitscore:\n47.3, seeds: 164, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 0,
+              "end": 3741,
+              "strand": -1,
+              "locusUid": "locus-2370-0",
+              "clusterUid": "cluster-2370",
+              "bio": {
+                "start": 0,
+                "end": 3741,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 3369,
+                  "end": 3735,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 3105,
+                  "end": 3294,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 2790,
+                  "end": 3030,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 147,
+                  "end": 1485,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                }
+              ]
+            },
+            {
+              "uid": "gene-2370-0-1",
+              "label": "ctg238_2",
+              "names": {
+                "NRPS_PKS": "Domain: PCP (3153-3221). E-value: 2.3e-22.\nScore: 70.9. Matches aSDomain:\nnrpspksdomains_ctg238_2_PCP.3",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1209: polyketide synthase associated protein papA3",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg238_2",
+                "sec_met_domain": "FAAL_cd05931 (E-value: 6.6e-51, bitscore:\n160.4, seeds: 56, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 3750,
+              "end": 13488,
+              "strand": -1,
+              "locusUid": "locus-2370-0",
+              "clusterUid": "cluster-2370",
+              "bio": {
+                "start": 3750,
+                "end": 13488,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 9465,
+                  "end": 9657,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 9177,
+                  "end": 9390,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 7905,
+                  "end": 9156,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 6528,
+                  "end": 7839,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 5118,
+                  "end": 6423,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 4851,
+                  "end": 5034,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 4545,
+                  "end": 4767,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 3303,
+                  "end": 4521,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 1929,
+                  "end": 3219,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 1629,
+                  "end": 1818,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 1308,
+                  "end": 1536,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 45,
+                  "end": 1287,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                }
+              ]
+            },
+            {
+              "uid": "gene-2370-0-2",
+              "label": "ctg238_3",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1288: ABC\ntransporter related protein",
+                "gene_kind": "transport",
+                "locus_tag": "ctg238_3",
+                "transl_table": "11"
+              },
+              "start": 13800,
+              "end": 15540,
+              "strand": 1,
+              "locusUid": "locus-2370-0",
+              "clusterUid": "cluster-2370",
+              "bio": {
+                "start": 13800,
+                "end": 15540,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 1110,
+                  "end": 1533,
+                  "name": "ABC_tran",
+                  "accession": "PF00005.30"
+                }
+              ]
+            },
+            {
+              "uid": "gene-2370-0-3",
+              "label": "ctg238_4",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1033: iron\ncompound ABC transporter, periplasmic",
+                "gene_kind": "transport",
+                "locus_tag": "ctg238_4",
+                "transl_table": "11"
+              },
+              "start": 16052,
+              "end": 17093,
+              "strand": -1,
+              "locusUid": "locus-2370-0",
+              "clusterUid": "cluster-2370",
+              "bio": {
+                "start": 16052,
+                "end": 17093,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 201,
+                  "end": 942,
+                  "name": "Peripla_BP_2",
+                  "accession": "PF01497.21"
+                }
+              ]
+            },
+            {
+              "uid": "gene-2370-0-4",
+              "label": "ctg238_5",
+              "names": {
+                "locus_tag": "ctg238_5",
+                "transl_table": "11"
+              },
+              "start": 17092,
+              "end": 17902,
+              "strand": -1,
+              "locusUid": "locus-2370-0",
+              "clusterUid": "cluster-2370",
+              "bio": {
+                "start": 17092,
+                "end": 17902,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 693,
+                  "end": 759,
+                  "name": "FhuF_C",
+                  "accession": "PF11575.11"
+                },
+                {
+                  "start": 237,
+                  "end": 648,
+                  "name": "FhuF",
+                  "accession": "PF06276.15"
+                }
+              ]
+            },
+            {
+              "uid": "gene-2370-0-5",
+              "label": "ctg238_6",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1011: transport\nsystem permease protein",
+                "gene_kind": "transport",
+                "locus_tag": "ctg238_6",
+                "transl_table": "11"
+              },
+              "start": 17898,
+              "end": 18462,
+              "strand": -1,
+              "locusUid": "locus-2370-0",
+              "clusterUid": "cluster-2370",
+              "bio": {
+                "start": 17898,
+                "end": 18462,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 3,
+                  "end": 525,
+                  "name": "FecCD",
+                  "accession": "PF01032.21"
+                }
+              ]
+            }
+          ],
+          "clusterUid": "cluster-2370",
+          "bio": {
+            "start": 0,
+            "end": 18463
+          }
+        }
+      ]
+    },
+    {
+      "uid": "cluster-763",
+      "name": "RS_GCF_020254345.1_NZ_JADDJL010000088.1.region001",
+      "source_file": "RS_GCF_020254345.1_NZ_JADDJL010000088.1.region001.gbk",
+      "organism": ".",
+      "loci": [
+        {
+          "uid": "locus-763-0",
+          "name": "NZ_JADDJL010000088.1",
+          "start": 0,
+          "end": 23769,
+          "genes": [
+            {
+              "uid": "gene-763-0-0",
+              "label": "ctg271_1",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1288: ABC\ntransporter related protein",
+                "gene_kind": "transport",
+                "locus_tag": "ctg271_1",
+                "transl_table": "11"
+              },
+              "start": 0,
+              "end": 1350,
+              "strand": -1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 0,
+                "end": 1350,
+                "strand": -1
+              },
+              "domains": [
+                {
+                  "start": 1269,
+                  "end": 1350,
+                  "name": "ABC_tran",
+                  "accession": "PF00005.30"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-1",
+              "label": "ctg271_2",
+              "names": {
+                "NRPS_PKS": "Domain: PCP (3053-3121). E-value: 8.1e-21.\nScore: 66.0. Matches aSDomain:\nnrpspksdomains_ctg271_2_PCP.3",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1209: polyketide synthase associated protein papA3",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg271_2",
+                "sec_met_domain": "FAAL_cd05931 (E-value: 1.5e-53, bitscore:\n169.8, seeds: 56, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 1698,
+              "end": 11136,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 1698,
+                "end": 11136,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 0,
+                  "end": 1014,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 1035,
+                  "end": 1254,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 1341,
+                  "end": 1536,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 1641,
+                  "end": 2928,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 3015,
+                  "end": 4224,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 4278,
+                  "end": 4470,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 4557,
+                  "end": 4737,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 4818,
+                  "end": 6126,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 6231,
+                  "end": 7542,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 7605,
+                  "end": 8856,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 8877,
+                  "end": 9090,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 9165,
+                  "end": 9357,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-2",
+              "label": "ctg271_3",
+              "names": {
+                "NRPS_PKS": "Domain: PP-binding (1593-1653). E-value:\n1.4e-07. Score: 23.9. Matches aSDomain:\nnrpspksdomains_ctg271_3_PP-binding.1",
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1127: condensation domain-containing protein",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg271_3",
+                "sec_met_domain": "PP-binding (E-value: 1.1e-14, bitscore:\n44.2, seeds: 164, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 11145,
+              "end": 16155,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 11145,
+                "end": 16155,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 147,
+                  "end": 1485,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "name": "AMP-binding",
+                  "accession": "PF00501.31"
+                },
+                {
+                  "start": 2790,
+                  "end": 3030,
+                  "name": "AMP-binding_C",
+                  "accession": "PF13193.9"
+                },
+                {
+                  "start": 3105,
+                  "end": 3282,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                },
+                {
+                  "start": 3369,
+                  "end": 4656,
+                  "name": "Condensation",
+                  "accession": "PF00668.23"
+                },
+                {
+                  "start": 4776,
+                  "end": 4959,
+                  "name": "PP-binding",
+                  "accession": "PF00550.28"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-3",
+              "label": "ctg271_4",
+              "names": {
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1203: putative siderophore biosynthesis protein",
+                "gene_kind": "biosynthetic-additional",
+                "locus_tag": "ctg271_4",
+                "transl_table": "11"
+              },
+              "start": 16144,
+              "end": 17176,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 16144,
+                "end": 17176,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 537,
+                  "end": 960,
+                  "name": "Acetyltransf_8",
+                  "accession": "PF13523.9"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-4",
+              "label": "ctg271_5",
+              "names": {
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1080: lysine/ornithine N-monooxygenase",
+                "gene_kind": "biosynthetic",
+                "locus_tag": "ctg271_5",
+                "sec_met_domain": "Orn_monoox (E-value: 1.6e-147, bitscore:\n480.9, seeds: 18, tool: rule-based-clusters)",
+                "transl_table": "11"
+              },
+              "start": 17412,
+              "end": 18585,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 17412,
+                "end": 18585,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 0,
+                  "end": 858,
+                  "name": "Lys_Orn_oxgnase",
+                  "accession": "PF13434.9"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-5",
+              "label": "ctg271_6",
+              "names": {
+                "gene_functions": "transport (smcogs) SMCOG1051:\nTonB-dependent siderophore receptor",
+                "gene_kind": "transport",
+                "locus_tag": "ctg271_6",
+                "transl_table": "11"
+              },
+              "start": 18607,
+              "end": 20875,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 18607,
+                "end": 20875,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 312,
+                  "end": 609,
+                  "name": "Plug",
+                  "accession": "PF07715.18"
+                },
+                {
+                  "start": 867,
+                  "end": 2262,
+                  "name": "TonB_dep_Rec",
+                  "accession": "PF00593.27"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-6",
+              "label": "ctg271_7",
+              "names": {
+                "locus_tag": "ctg271_7",
+                "transl_table": "11"
+              },
+              "start": 20874,
+              "end": 21801,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 20874,
+                "end": 21801,
+                "strand": 1
+              }
+            },
+            {
+              "uid": "gene-763-0-7",
+              "label": "ctg271_8",
+              "names": {
+                "gene_functions": "biosynthetic-additional (smcogs)\nSMCOG1203: putative siderophore biosynthesis protein",
+                "gene_kind": "biosynthetic-additional",
+                "locus_tag": "ctg271_8",
+                "transl_table": "11"
+              },
+              "start": 21800,
+              "end": 22817,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 21800,
+                "end": 22817,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 510,
+                  "end": 948,
+                  "name": "Acetyltransf_8",
+                  "accession": "PF13523.9"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-8",
+              "label": "ctg271_9",
+              "names": {
+                "locus_tag": "ctg271_9",
+                "transl_table": "11"
+              },
+              "start": 23067,
+              "end": 23331,
+              "strand": 1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 23067,
+                "end": 23331,
+                "strand": 1
+              },
+              "domains": [
+                {
+                  "start": 18,
+                  "end": 159,
+                  "name": "MazE_antitoxin",
+                  "accession": "PF04014.21"
+                }
+              ]
+            },
+            {
+              "uid": "gene-763-0-9",
+              "label": "ctg271_10",
+              "names": {
+                "locus_tag": "ctg271_10",
+                "transl_table": "11"
+              },
+              "start": 23531,
+              "end": 23768,
+              "strand": -1,
+              "locusUid": "locus-763-0",
+              "clusterUid": "cluster-763",
+              "bio": {
+                "start": 23531,
+                "end": 23768,
+                "strand": -1
+              }
+            }
+          ],
+          "clusterUid": "cluster-763",
+          "bio": {
+            "start": 0,
+            "end": 23769
+          }
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "uid": "factorised:[\"gene-1001-0-5\",\"gene-1620-0-3\"]",
+      "query": {
+        "uid": "gene-1001-0-5"
+      },
+      "target": {
+        "uid": "gene-1620-0-3"
+      },
+      "identity": 0.9104991555213928,
+      "similarity": 0.9208261370658875
+    },
+    {
+      "uid": "factorised:[\"gene-1620-0-3\",\"gene-2370-0-2\"]",
+      "query": {
+        "uid": "gene-1620-0-3"
+      },
+      "target": {
+        "uid": "gene-2370-0-2"
+      },
+      "identity": 0.9104991555213928,
+      "similarity": 0.9208261370658875
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-0\",\"gene-1001-0-5\"]",
+      "query": {
+        "uid": "gene-763-0-0"
+      },
+      "target": {
+        "uid": "gene-1001-0-5"
+      },
+      "identity": 0.5977917909622192,
+      "similarity": 0.608832836151123
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-0\",\"gene-2370-0-2\"]",
+      "query": {
+        "uid": "gene-763-0-0"
+      },
+      "target": {
+        "uid": "gene-2370-0-2"
+      },
+      "identity": 0.5977917909622192,
+      "similarity": 0.608832836151123
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-2\",\"gene-1620-0-1\"]",
+      "query": {
+        "uid": "gene-763-0-2"
+      },
+      "target": {
+        "uid": "gene-1620-0-1"
+      },
+      "identity": 0.945246696472168,
+      "similarity": 0.966305673122406
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-7\",\"gene-1620-0-1\"]",
+      "query": {
+        "uid": "gene-1001-0-7"
+      },
+      "target": {
+        "uid": "gene-1620-0-1"
+      },
+      "identity": 0.7713598012924194,
+      "similarity": 0.7900120615959167
+    },
+    {
+      "uid": "factorised:[\"gene-1620-0-1\",\"gene-2370-0-0\"]",
+      "query": {
+        "uid": "gene-1620-0-1"
+      },
+      "target": {
+        "uid": "gene-2370-0-0"
+      },
+      "identity": 0.6672683358192444,
+      "similarity": 0.6937424540519714
+    },
+    {
+      "uid": "factorised:[\"gene-1620-0-4\",\"gene-2370-0-3\"]",
+      "query": {
+        "uid": "gene-1620-0-4"
+      },
+      "target": {
+        "uid": "gene-2370-0-3"
+      },
+      "identity": 0.8205128312110901,
+      "similarity": 0.8831908702850342
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-4\",\"gene-1620-0-4\"]",
+      "query": {
+        "uid": "gene-1001-0-4"
+      },
+      "target": {
+        "uid": "gene-1620-0-4"
+      },
+      "identity": 0.8786126971244812,
+      "similarity": 0.9190751314163208
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-0\",\"gene-1620-0-3\"]",
+      "query": {
+        "uid": "gene-763-0-0"
+      },
+      "target": {
+        "uid": "gene-1620-0-3"
+      },
+      "identity": 0.5536277890205383,
+      "similarity": 0.5630914568901062
+    },
+    {
+      "uid": "factorised:[\"gene-1620-0-5\",\"gene-2370-0-4\"]",
+      "query": {
+        "uid": "gene-1620-0-5"
+      },
+      "target": {
+        "uid": "gene-2370-0-4"
+      },
+      "identity": 0.7769516706466675,
+      "similarity": 0.832713782787323
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-3\",\"gene-1620-0-5\"]",
+      "query": {
+        "uid": "gene-1001-0-3"
+      },
+      "target": {
+        "uid": "gene-1620-0-5"
+      },
+      "identity": 0.4964539110660553,
+      "similarity": 0.5390070676803589
+    },
+    {
+      "uid": "factorised:[\"gene-1620-0-2\",\"gene-2370-0-1\"]",
+      "query": {
+        "uid": "gene-1620-0-2"
+      },
+      "target": {
+        "uid": "gene-2370-0-1"
+      },
+      "identity": 0.7985280752182007,
+      "similarity": 0.8439128994941711
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-6\",\"gene-2370-0-1\"]",
+      "query": {
+        "uid": "gene-1001-0-6"
+      },
+      "target": {
+        "uid": "gene-2370-0-1"
+      },
+      "identity": 0.8573624491691589,
+      "similarity": 0.9010144472122192
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-1\",\"gene-2370-0-1\"]",
+      "query": {
+        "uid": "gene-763-0-1"
+      },
+      "target": {
+        "uid": "gene-2370-0-1"
+      },
+      "identity": 0.8295384645462036,
+      "similarity": 0.8747692108154297
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-4\",\"gene-2370-0-3\"]",
+      "query": {
+        "uid": "gene-1001-0-4"
+      },
+      "target": {
+        "uid": "gene-2370-0-3"
+      },
+      "identity": 0.8005697727203369,
+      "similarity": 0.8689458966255188
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-3\",\"gene-2370-0-4\"]",
+      "query": {
+        "uid": "gene-1001-0-3"
+      },
+      "target": {
+        "uid": "gene-2370-0-4"
+      },
+      "identity": 0.5035971403121948,
+      "similarity": 0.568345308303833
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-2\",\"gene-1001-0-7\"]",
+      "query": {
+        "uid": "gene-763-0-2"
+      },
+      "target": {
+        "uid": "gene-1001-0-7"
+      },
+      "identity": 0.7760385274887085,
+      "similarity": 0.7886815071105957
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-2\",\"gene-2370-0-0\"]",
+      "query": {
+        "uid": "gene-763-0-2"
+      },
+      "target": {
+        "uid": "gene-2370-0-0"
+      },
+      "identity": 0.664659857749939,
+      "similarity": 0.691149890422821
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-6\",\"gene-1620-0-2\"]",
+      "query": {
+        "uid": "gene-1001-0-6"
+      },
+      "target": {
+        "uid": "gene-1620-0-2"
+      },
+      "identity": 0.8648314476013184,
+      "similarity": 0.8920507431030273
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-1\",\"gene-1620-0-2\"]",
+      "query": {
+        "uid": "gene-763-0-1"
+      },
+      "target": {
+        "uid": "gene-1620-0-2"
+      },
+      "identity": 0.9231501817703247,
+      "similarity": 0.9412512183189392
+    },
+    {
+      "uid": "factorised:[\"gene-763-0-1\",\"gene-1001-0-6\"]",
+      "query": {
+        "uid": "gene-763-0-1"
+      },
+      "target": {
+        "uid": "gene-1001-0-6"
+      },
+      "identity": 0.9038461446762085,
+      "similarity": 0.9280397295951843
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-7\",\"gene-2370-0-0\"]",
+      "query": {
+        "uid": "gene-1001-0-7"
+      },
+      "target": {
+        "uid": "gene-2370-0-0"
+      },
+      "identity": 0.8213491439819336,
+      "similarity": 0.8532246351242065
+    },
+    {
+      "uid": "factorised:[\"gene-1001-0-5\",\"gene-2370-0-2\"]",
+      "query": {
+        "uid": "gene-1001-0-5"
+      },
+      "target": {
+        "uid": "gene-2370-0-2"
+      },
+      "identity": 1.0,
+      "similarity": 1.0
+    }
+  ],
+  "groups": [
+    {
+      "uid": "group-17",
+      "label": "Group 17",
+      "genes": [
+        "gene-1001-0-3",
+        "gene-1620-0-5",
+        "gene-1620-0-6",
+        "gene-2370-0-4",
+        "gene-2370-0-5"
+      ],
+      "hidden": false,
+      "colour": "#4e79a7"
+    },
+    {
+      "uid": "group-18",
+      "label": "Group 18",
+      "genes": [
+        "gene-1001-0-4",
+        "gene-1620-0-4",
+        "gene-2370-0-3"
+      ],
+      "hidden": false,
+      "colour": "#e15759"
+    },
+    {
+      "uid": "group-19",
+      "label": "Group 19",
+      "genes": [
+        "gene-763-0-0",
+        "gene-1001-0-5",
+        "gene-1620-0-3",
+        "gene-2370-0-2"
+      ],
+      "hidden": false,
+      "colour": "#59a14f"
+    },
+    {
+      "uid": "group-20",
+      "label": "Group 20",
+      "genes": [
+        "gene-763-0-1",
+        "gene-763-0-2",
+        "gene-1001-0-6",
+        "gene-1001-0-7",
+        "gene-1620-0-1",
+        "gene-1620-0-2",
+        "gene-2370-0-0",
+        "gene-2370-0-1"
+      ],
+      "hidden": false,
+      "colour": "#f28e2b"
+    },
+    {
+      "uid": "group-21",
+      "label": "Group 21",
+      "genes": [
+        "gene-763-0-3",
+        "gene-763-0-4",
+        "gene-763-0-5",
+        "gene-763-0-7",
+        "gene-1620-0-0"
+      ],
+      "hidden": false,
+      "colour": "#b07aa1"
+    },
+    {
+      "uid": "group-22",
+      "label": "Group 22",
+      "genes": [
+        "gene-763-0-6"
+      ],
+      "hidden": false,
+      "colour": "#76b7b2"
+    },
+    {
+      "uid": "group-23",
+      "label": "Group 23",
+      "genes": [
+        "gene-763-0-8"
+      ],
+      "hidden": false,
+      "colour": "#edc949"
+    }
+  ],
+  "config": {
+    "updateGroups": false
+  }
+}
