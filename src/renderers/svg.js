@@ -566,7 +566,7 @@ function updateGenes(selection, scene, config, scales, highlightGeneIds) {
       .attr("fill", (mark) => mark.colour).attr("stroke", config.gene.domains.borderColour).attr("stroke-opacity", 1)
       .attr("stroke-width", config.gene.domains.borderWidth).attr("stroke-linejoin", "round");
     polygons.selectAll("title").data((mark) => [mark]).join("title")
-      .text((mark) => mark.source.name || mark.source.accession || "Domain");
+      .text((mark) => [mark.source.name || mark.source.accession || "Domain", mark.source.source].filter(Boolean).join(" · "));
   });
   selection
     .select("polygon.geneHighlight")

@@ -3,6 +3,8 @@
 // Allocate colours per domain identity across the complete input, avoiding
 // hash collisions between visible domains while keeping filtering stable.
 const palette = ["#4e79a7", "#f28e2b", "#b07aa1", "#59a14f", "#e15759", "#76b7b2", "#edc949", "#ff9da7", "#9c755f", "#86bcb6", "#d37295", "#8cd17d", "#b6992d", "#499894", "#d4a6c8", "#fabfd2", "#79706e", "#a0cbe8", "#ffbe7d", "#d7b5a6", "#b6c967", "#ce8b59", "#9d9fd4", "#e2b46b"];
+export const domainSource = (domain) => domain.source || "";
+export const domainVisible = (domain, settings = {}) => !domain.hidden && !(settings.hiddenSources || []).includes(domainSource(domain));
 export const domainIdentity = (domain) => String(domain.accession || domain.name || "domain");
 function hashIdentity(key) {
   let hash = 2166136261;
@@ -42,7 +44,7 @@ function clipEdge(points, edge, keepLeft, axis = 0) {
   return output;
 }
 export function domainGeneFill(gene, settings, fallback) {
-  return settings?.show !== false && settings?.geneFill === "neutral" && gene.domains?.some((domain) => !domain.hidden) ? "#eeeeee" : fallback;
+  return settings?.show !== false && settings?.geneFill === "neutral" && gene.domains?.some((domain) => domainVisible(domain, settings)) ? "#eeeeee" : fallback;
 }
 export function geneDomainPolygons(gene, { local = false, previous = null, target = null, progress = 1, colours = null, settings = {} } = {}) {
   const domains = gene?.source?.domains;
@@ -54,7 +56,7 @@ export function geneDomainPolygons(gene, { local = false, previous = null, targe
   const left = Math.min(...points.map(([x]) => x)), right = Math.max(...points.map(([x]) => x));
   const forward = gene.display.strand === 1;
   return domains.flatMap((domain, index) => {
-    if (domain.hidden) return [];
+    if (!domainVisible(domain, settings)) return [];
     const a = domain.start / length, b = domain.end / length;
     let x1 = left + (forward ? a : 1 - b) * (right - left), x2 = left + (forward ? b : 1 - a) * (right - left);
     if (previous && target && progress < 1) {

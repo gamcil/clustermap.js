@@ -2,8 +2,7 @@
 """Make the small real-domain demo from the supplied Clinker archive and GenBanks.
 
 Usage: python scripts/make-real-domains-fixture.py PROJECT.clinker GENBANK_DIR
-Only PFAM_domain records are displayed: antiSMASH's aSDomain predictions often
-cover the same sequence and would obscure the Pfam intervals in this example.
+Both PFAM_domain and aSDomain records are included as separate sources.
 The archive's gene matches, scores and grouping are preserved for these rows.
 """
 import array
@@ -82,7 +81,7 @@ def main(project_path, source_dir):
         cds, domains = {}, []
         for record in records:
             first = record.splitlines()[0] if record else ""
-            match = re.match(r"(CDS|PFAM_domain)\s+(\S+)", first)
+            match = re.match(r"(CDS|PFAM_domain|aSDomain)\s+(\S+)", first)
             if not match:
                 continue
             tag = qualifier(record, "locus_tag")
@@ -96,9 +95,9 @@ def main(project_path, source_dir):
             else:
                 name = qualifier(record, "aSDomain") or qualifier(record, "description")
                 accessions = re.findall(r'/db_xref="(PF[^\"]+)"', record)
-                domains.append((tag, bounds, name, accessions[0] if accessions else None))
+                domains.append((tag, bounds, name, accessions[0] if accessions else None, match[1]))
         genes = {gene.get("names", {}).get("locus_tag"): gene for gene in cluster["loci"][0]["genes"]}
-        for tag, (start, end, strand), name, accession in domains:
+        for tag, (start, end, strand), name, accession, domain_source in domains:
             gene = genes.get(tag)
             if not gene or cds.get(tag) != (gene["start"], gene["end"], gene["strand"]):
                 raise ValueError(f"Unmatched domain CDS: {source.name} {tag}")
@@ -106,7 +105,7 @@ def main(project_path, source_dir):
                 raise ValueError(f"Domain outside its CDS: {source.name} {tag}")
             a, b = ((start - gene["start"], end - gene["start"]) if strand == 1
                     else (gene["end"] - end, gene["end"] - start))
-            domain = {"start": a, "end": b}
+            domain = {"start": a, "end": b, "source": domain_source}
             if name: domain["name"] = name
             if accession: domain["accession"] = accession
             gene.setdefault("domains", []).append(domain)

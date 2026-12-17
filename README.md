@@ -457,6 +457,10 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `data(data)` / `data()` | Replace data / read a live, read-only view of normalized data. Replacement clears history. |
 | `tree(tree)` / `tree()` | Replace or remove (`null`) the tree without replacing biological data. Replacement validates tree-linked annotations, adopts the tree leaf order, and clears history; removal retains the current row order. The getter returns a copy. |
 | `visibleData()` | Read a live, read-only view of the filtered data currently included in the plot. |
+| `whenIdle()` | Wait for committed rendering, animations, GPU work and a browser paint opportunity after an edit. |
+| `anchorGene(geneId, {position, flipMismatchedLoci})` | Align matching genes at `left`, `centre` (default) or `right`; optionally flip mismatched loci (default `false`). Returns affected cluster/gene offsets and flipped locus IDs. The nearest matching gene per other cluster is selected before flipping; each selected locus is flipped at most once. Undoable. |
+| `setOffsets({clusters, loci})` | Set horizontal offsets as `[ID, value]` pairs in figure units; one undoable edit. |
+| `reorderClusters(ids)` | Set a complete cluster ID order as an undoable edit, subject to tree constraints. |
 | `whenReady()` | Wait for the initial interactive drawing and a browser paint opportunity after mounting or loading data. Rejects if replaced, destroyed, or rendering fails. |
 | `rendererStatus()` | Read requested and active renderer, initialization/fallback state and fallback reason; returns `null` before mounting. WebGPU changes emit a `renderer.change` event. |
 | `remove({clusters, loci})` | Remove cluster/locus IDs and their contents from the plot, preserving source data. Undoable; removing a cluster's last locus also removes that cluster. |
@@ -478,6 +482,7 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `clusterSelection(ids)` / `clusterSelection()` | Set / read clusters selected for batch reordering and removal. |
 | `flipLoci(ids)` | Flip supplied loci, or the current selection when omitted. |
 | `trimLoci(ids)` | Trim supplied/selected loci to their outermost displayed genes. |
+| `trimLocusToGenes(locusId, {left, right})` | Trim to the displayed left and right gene IDs in a locus as one undoable edit. |
 | `restoreLoci(ids)` | Restore full locus bounds while retaining flips and offsets. |
 | `focus({genes, links, loci, clusters})` | Frame supplied record IDs without changing selection. |
 | `screenBounds(targets)` | Return the union of requested visible scene bounds as an unclipped viewport-relative rectangle in CSS pixels, or `null` if unavailable. Does not move the camera or change selection. |

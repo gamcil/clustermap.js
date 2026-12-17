@@ -1,3 +1,4 @@
+import { domainVisible } from "../genes/domains.mjs";
 import { resolveTrimIndicatorStyle } from "./trimIndicators.mjs";
 import { sbolFeatureBounds, sbolFeatureGlyphs } from "../features/sbol.mjs";
 
@@ -15,7 +16,7 @@ export function locusContentBounds(locus, { shape, trimIndicatorStyle = {}, scal
         .map((indicator) => locus.y + y + indicator.y + fontSize + 1)
     ),
   };
-  if (domainSettings?.show !== false && domainSettings?.style === "overlay" && locus.genes?.some((gene) => gene.visible && gene.source.domains?.some((domain) => !domain.hidden))) {
+  if (domainSettings?.show !== false && domainSettings?.style === "overlay" && locus.genes?.some((gene) => gene.visible && gene.source.domains?.some((domain) => domainVisible(domain, domainSettings)))) {
     const centre = locus.y + y + shape.tipHeight + shape.bodyHeight / 2;
     const half = (shape.bodyHeight + 2 * shape.tipHeight) * (domainSettings.height ?? 1) / 2 + (domainSettings.borderWidth || 0) / 2;
     bounds.minY = Math.min(bounds.minY, centre - half); bounds.maxY = Math.max(bounds.maxY, centre + half);

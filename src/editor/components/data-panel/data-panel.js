@@ -98,7 +98,8 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
       if (["data.apply", "data.replace", "state.replace"].includes(change.type)) {
         if (this.#editing) return;
         this.#refreshData({ replace: change.type === "data.replace" });
-      } else if (change.type === "theme.change") this.#syncTheme();
+      } else if (change.type === "config.change" && this.#kind === "domains") this.#renderData();
+      else if (change.type === "theme.change") this.#syncTheme();
     });
   }
 
@@ -392,10 +393,23 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
     const groups = new Map();
     for (const cluster of data.clusters) for (const locus of cluster.loci) for (const gene of locus.genes) {
       for (const [index, domain] of (gene.domains || []).entries()) {
-        const key = JSON.stringify(domain.accession ? ["accession", domain.accession] : domain.name ? ["name", domain.name] : ["anonymous", gene.uid, index]);
+        const key = JSON.stringify([domain.source || "", ...(domain.accession ? ["accession", domain.accession] : domain.name ? ["name", domain.name] : ["anonymous", gene.uid, index])]);
         if (!groups.has(key)) groups.set(key, { key, domain, occurrences: [] });
         groups.get(key).occurrences.push({ cluster, locus, gene, domain, index });
       }
+    }
+    const sources = [...new Set([...groups.values()].map(({ domain }) => domain.source || ""))].sort();
+    if (sources.length) {
+      const controls = this.ownerDocument.createElement("div"); controls.className = "cm-domain-sources";
+      const title = this.ownerDocument.createElement("strong"); title.textContent = "Sources:"; controls.append(title);
+      for (const source of sources) {
+        const label = this.ownerDocument.createElement("label"), checkbox = this.ownerDocument.createElement("input");
+        checkbox.type = "checkbox"; checkbox.checked = !this.#chart.config().gene.domains.hiddenSources.includes(source);
+        checkbox.setAttribute("aria-label", `Show ${source || "Unknown source"} domains`);
+        checkbox.onchange = () => { const hidden = new Set(this.#chart.config().gene.domains.hiddenSources); if (checkbox.checked) hidden.delete(source); else hidden.add(source); this.#runEdit(() => this.#chart.config({ gene: { domains: { hiddenSources: [...hidden] } } })); };
+        label.append(checkbox, this.ownerDocument.createTextNode(source || "Unknown source")); controls.append(label);
+      }
+      panel.append(controls);
     }
     const expand = this.shadowRoot.querySelector("[data-domain-expand]");
     const body = this.ownerDocument.createElement("div"); body.className = "cm-feature-body"; panel.append(body);
@@ -422,7 +436,7 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
         toggle.setAttribute("aria-label", `${entry.open ? "Collapse" : "Expand"} ${domain.name || domain.accession || "domain"}`); toggle.setAttribute("aria-expanded", String(entry.open));
         toggle.onclick = () => { if (this.#domainCollapsed.has(group.key)) this.#domainCollapsed.delete(group.key); else this.#domainCollapsed.add(group.key); refresh(); };
         const title = this.ownerDocument.createElement("span"); title.className = "cm-feature-branch-label";
-        title.textContent = `${domain.name || domain.accession || "Domain"}${names.size > 1 ? " (names vary)" : ""} (${entry.count})`; first.append(toggle, title);
+        title.textContent = `${domain.name || domain.accession || "Domain"}${domain.source ? ` · ${domain.source}` : ""}${names.size > 1 ? " (names vary)" : ""} (${entry.count})`; first.append(toggle, title);
         const hidden = group.occurrences.every(({ domain }) => domain.hidden);
         const mixed = !hidden && group.occurrences.some(({ domain }) => domain.hidden);
         first.append(visibilityButton(hidden, domain.name || domain.accession || "domain", () => this.#runEdit(() => this.#chart.patch(group.occurrences.map(({ gene, index }) => ({ type: "domains.update", geneId: gene.uid, index, changes: { hidden: !hidden } })))), mixed));
@@ -468,8 +482,8 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
       const needle = this.#filter.trim().toLowerCase(), result = [], branches = [];
       const contains = (...values) => values.some((value) => String(value ?? "").toLowerCase().includes(needle));
       for (const group of groups.values()) {
-        const parent = needle && contains(group.domain.name, group.domain.accession);
-        const matches = group.occurrences.filter(({ cluster, locus, gene, domain }) => !needle || parent || contains(cluster.name, cluster.uid, locus.name, locus.uid, gene.name, gene.uid, domain.name, domain.accession));
+        const parent = needle && contains(group.domain.name, group.domain.accession, group.domain.source);
+        const matches = group.occurrences.filter(({ cluster, locus, gene, domain }) => !needle || parent || contains(cluster.name, cluster.uid, locus.name, locus.uid, gene.name, gene.uid, domain.name, domain.accession, domain.source));
         if (!matches.length) continue;
         const open = Boolean(needle) || !this.#domainCollapsed.has(group.key);
         branches.push(group); result.push({ group, open, count: matches.length });

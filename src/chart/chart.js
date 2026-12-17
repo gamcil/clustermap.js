@@ -249,6 +249,7 @@ export default function clusterMap() {
   }
   const changeListeners = new Set();
   let readiness = null;
+  let renderRevision = 0;
   function cancelReadiness(message) {
     if (readiness && !readiness.done) {
       readiness.done = true;
@@ -1154,6 +1155,7 @@ export default function clusterMap() {
   };
 
   function redraw(options) {
+    renderRevision++;
     try { redrawImpl(options); scheduleReadiness(); }
     catch (error) { failReadiness(error); throw error; }
   }
@@ -1287,7 +1289,7 @@ export default function clusterMap() {
             { type: "domains.update", geneId: gene.uid, index, changes },
           ])),
           domainTargets: (domain) => model.data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) =>
-            (gene.domains || []).flatMap((item, index) => domainIdentity(item) === domainIdentity(domain) ? [{ geneId: gene.uid, index }] : [])))),
+            (gene.domains || []).flatMap((item, index) => domainIdentity(item) === domainIdentity(domain) && (item.source || "") === (domain.source || "") ? [{ geneId: gene.uid, index }] : [])))),
           updateDomains: (targets, changes) => {
             const update = () => my.patch(targets.map(({ geneId, index }) => ({ type: "domains.update", geneId, index, changes })));
             return changes.hidden ? update() : updateFromOverlayMenu(update);
@@ -1647,6 +1649,27 @@ export default function clusterMap() {
   };
   /** Wait for the initial interactive drawing and a browser paint opportunity. */
   my.whenReady = () => readiness?.promise ?? Promise.reject(new Error("Chart is not mounted."));
+  /** Wait for the current committed rendering and animations to settle. */
+  my.whenIdle = async () => {
+    await my.whenReady();
+    const originalContainer = container?.node(), originalReadiness = readiness;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    while (true) {
+      if (!container || container.node() !== originalContainer || !originalContainer?.isConnected || readiness !== originalReadiness) throw new DOMException("Chart was replaced or destroyed.", "AbortError");
+      const revision = renderRevision;
+      await frame();
+      const svg = container?.node()?.querySelector("svg.clusterMap");
+      const transitioning = svg && [svg, ...svg.querySelectorAll("*")].some((node) => node.__transition && Object.keys(node.__transition).length);
+      if (transitioning || rasterAnimation || locusFlip || cancelClusterCommit || previewPaintFrame || revision !== renderRevision) continue;
+      const status = my.rendererStatus();
+      if (status?.state === "error") throw new Error(status.reason || "Renderer failed.");
+      if (status?.state !== "active" && status?.state !== "fallback") continue;
+      if (status.active === "webgpu") await webgpuBackend.whenWorkDone();
+      await frame();
+      if (!container || container.node() !== originalContainer || !originalContainer?.isConnected || readiness !== originalReadiness) throw new DOMException("Chart was replaced or destroyed.", "AbortError");
+      if (revision === renderRevision && !rasterAnimation && !locusFlip && !cancelClusterCommit && !previewPaintFrame) return;
+    }
+  };
   my.visibleData = () => dataReadView(plotData, plotIndex, true);
   my.minimumGenes = function (value) {
     if (!arguments.length) return chartState?.minimumGenes ?? 0;
@@ -1756,6 +1779,7 @@ export default function clusterMap() {
         ![camera.x, camera.y, camera.k].every(Number.isFinite) || camera.k <= 0) {
       throw new TypeError("Camera requires finite x/y and a positive scale.");
     }
+    renderRevision++;
     const next = { x: camera.x, y: camera.y, k: camera.k };
     const svg = container.select("svg.clusterMap");
     const canvas = container.select("canvas.clusterMapCanvas");
@@ -2032,7 +2056,10 @@ export default function clusterMap() {
     if (!container || !model.data || !model.index || !chartState) {
       throw new Error(`Cannot ${action} loci before the chart has rendered.`);
     }
-    const loci = [...new Set(ids || [])].map(locusForId).filter(Boolean);
+    if (!ids || typeof ids === "string" || typeof ids[Symbol.iterator] !== "function") throw new TypeError("Locus IDs must be iterable.");
+    const locusIds = [...new Set(ids)];
+    const loci = locusIds.map(locusForId);
+    if (loci.some((locus) => !locus)) throw new TypeError("Unknown locus IDs.");
     if (!loci.length) return my;
     finishLocusFlip();
     const sourceScene = runtime.getScene();
@@ -2047,10 +2074,65 @@ export default function clusterMap() {
     { render: { animate, flippedLoci: action === "flip" ? loci.map((locus) => locus.uid) : null } });
     return my;
   }
+  /** Set explicit horizontal offsets in figure units as one undoable edit. */
+  my.setOffsets = ({ clusters = [], loci = [] } = {}) => {
+    if (!container || !model.index || !chartState) throw new Error("Cannot position records before the chart has rendered.");
+    const validate = (entries, index, kind) => {
+      if (!Array.isArray(entries)) throw new TypeError(`${kind} offsets must be an array.`);
+      const seen = new Set();
+      for (const entry of entries) {
+        if (!Array.isArray(entry) || entry.length !== 2 || !index.has(entry[0]) || !Number.isFinite(entry[1]) || seen.has(entry[0])) throw new TypeError(`Invalid ${kind} offset.`);
+        seen.add(entry[0]);
+      }
+    };
+    validate(clusters, model.index.clusterById, "cluster"); validate(loci, model.index.locusById, "locus");
+    const snapshot = stateSnapshots.serialize(chartState, model.data);
+    for (const [key, entries] of [["clusterOffsets", clusters], ["locusOffsets", loci]]) {
+      const offsets = new Map(snapshot[key]); for (const [id, value] of entries) offsets.set(id, value);
+      snapshot[key] = [...offsets];
+    }
+    if (clusters.length || loci.length) setState(snapshot);
+    return my;
+  };
+  /** Reorder all clusters using their stable IDs. */
+  my.reorderClusters = (ids) => {
+    if (!container || !model.index || !chartState) throw new Error("Cannot reorder clusters before the chart has rendered.");
+    if (!Array.isArray(ids) || ids.length !== model.index.clusterById.size || new Set(ids).size !== ids.length || ids.some((id) => !model.index.clusterById.has(id))) throw new TypeError("Cluster order must contain every cluster ID exactly once.");
+    if (model.data.tree) {
+      const tree = clonePlainValue(model.data.tree); setTreeClusterOrder(tree, ids);
+      const actual = treeClusterOrder(tree);
+      if (actual.length !== ids.length || actual.some((id, index) => id !== ids[index])) throw new TypeError("Cluster order is incompatible with the tree topology.");
+    }
+    const snapshot = stateSnapshots.serialize(chartState, model.data); snapshot.clusterOrder = [...ids]; setState(snapshot); return my;
+  };
+  /** Align matching genes to a reference gene; report affected records. */
+  my.anchorGene = (geneId, { position = "centre", flipMismatchedLoci = false } = {}) => {
+    if (!container || !model.data || !model.index || !chartState) throw new Error("Cannot anchor before the chart has rendered.");
+    const gene = recordForId(model.index.geneById, geneId);
+    if (!gene) throw new TypeError("Unknown gene ID.");
+    if (!plotIndex?.geneById?.has(gene.uid)) throw new TypeError("Anchor gene is not in the visible plot.");
+    if (!["left", "centre", "right"].includes(position)) throw new TypeError("Anchor position must be left, centre or right.");
+    if (typeof flipMismatchedLoci !== "boolean") throw new TypeError("flipMismatchedLoci must be a boolean.");
+    const result = anchorGene(gene, { position, flipMismatchedLoci });
+    return { changes: result.changes.map(({ clusterUid, offset, gene: match }) => ({ clusterId: clusterUid, geneId: match.uid, offset })), flippedLoci: [...result.flippedLoci] };
+  };
   /** Flip supplied loci, or the current selection, as one operation. */
   my.flipLoci = (ids) => editLoci("flip", flipLocus, ids, true);
   /** Trim selected loci to their displayed outermost genes as one edit. */
   my.trimLoci = (ids) => editLoci("trim", trimLocusToGeneBounds, ids);
+  /** Trim a locus to explicit displayed gene boundaries. */
+  my.trimLocusToGenes = (locusId, { left, right } = {}) => {
+    if (!container || !model.index || !chartState) throw new Error("Cannot trim before the chart has rendered.");
+    const locus = model.index.locusById.get(locusId);
+    const leftGene = model.index.geneById.get(left), rightGene = model.index.geneById.get(right);
+    if (!locus || !leftGene || !rightGene || leftGene.locusUid !== locusId || rightGene.locusUid !== locusId) throw new TypeError("Trim boundaries must be genes in the specified locus.");
+    const leftState = chartState.genes.get(left), rightState = chartState.genes.get(right);
+    if (!leftState || !rightState || leftState.start > rightState.start || leftState.start > rightState.end) throw new TypeError("Trim genes must be in displayed left-to-right order.");
+    const current = chartState.loci.get(locusId), snapshot = stateSnapshots.serialize(chartState, model.data);
+    const entries = new Map(snapshot.loci);
+    entries.set(locusId, { start: leftState.start, end: rightState.end, flipped: Boolean(current.flipped), trimLeft: left, trimRight: right });
+    snapshot.loci = [...entries]; setState(snapshot); return my;
+  };
   /** Restore selected loci to their full bounds as one edit. */
   my.restoreLoci = (ids) => editLoci("restore", restoreLocusBounds, ids);
   function collapseTreeOperations(height) {

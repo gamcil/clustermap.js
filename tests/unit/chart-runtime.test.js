@@ -41,7 +41,7 @@ test("anchoring batches locus scale updates and reports only net flips", async (
   scale.range = function (...args) { if (args.length) refreshes++; return range.apply(this, args); };
   const anchor = data.clusters[0].loci[0].genes[0];
   const result = runtime.anchorGene(anchor, { flipMismatchedLoci: true });
-  assert.deepEqual([...result.flippedLoci], ["lc"], "a locus flipped twice ends in its original orientation");
+  assert.deepEqual([...result.flippedLoci], ["lb", "lc"], "a locus is flipped at most once");
   assert.equal(refreshes, 1, "the locus scale is refreshed once for the batch");
   const midpoint = (record) => {
     const display = getGeneState(state, record);

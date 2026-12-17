@@ -579,7 +579,7 @@ const configSchema = {
   },
   feature: { size: field(1, "geometry", { positive: true }) },
   gene: {
-    domains: { show: field(true, "geometry"), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("group", "geometry", { choices: ["group", "neutral"] }) },
+    domains: { show: field(true, "geometry"), hiddenSources: field([], "geometry", { kind: "domainSources" }), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("group", "geometry", { choices: ["group", "neutral"] }) },
     shape: {
       bodyHeight: field(12, "geometry"),
       tipHeight: field(5, "geometry"),

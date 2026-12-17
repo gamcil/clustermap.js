@@ -152,7 +152,7 @@ export const configSchema = {
   },
   feature: { size: field(1, "geometry", { positive: true }) },
   gene: {
-    domains: { show: field(true, "geometry"), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("group", "geometry", { choices: ["group", "neutral"] }) },
+    domains: { show: field(true, "geometry"), hiddenSources: field([], "geometry", { kind: "domainSources" }), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("group", "geometry", { choices: ["group", "neutral"] }) },
     shape: {
       bodyHeight: field(12, "geometry"),
       tipHeight: field(5, "geometry"),
@@ -223,6 +223,10 @@ function validateValue(value, schema, path) {
     if (schema.kind === "callback") {
       if (value !== null && typeof value !== "function") fail(path, "must be a function or null.");
     } else if (value !== null && (typeof value !== "string" || !color(value))) fail(path, "must be a valid colour or null.");
+    return;
+  }
+  if (schema.kind === "domainSources") {
+    if (!Array.isArray(value) || value.some((item) => typeof item !== "string") || new Set(value).size !== value.length) fail(path, "must be an array of unique source strings.");
     return;
   }
   if (typeof value !== typeof fallback) fail(path, `must be ${typeof fallback}.`);

@@ -419,12 +419,13 @@ export function applyChartOperations(data, index, operations, treeConfig = {}) {
     if (operation?.type === "domains.update") {
       const { geneId, index: position, changes } = operation, gene = index.geneById.get(geneId);
       if (!genePresence.has(geneId) || !gene || !Number.isSafeInteger(position) || position < 0 || !gene.domains?.[position]) throw operationError("domains.update requires a known domain");
-      if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !["start", "end", "name", "accession", "colour", "hidden"].includes(key))) throw operationError("domains.update contains an unsupported field");
+      if (!isPlainObject(changes) || !Object.keys(changes).length || Object.keys(changes).some((key) => !["start", "end", "name", "accession", "source", "colour", "hidden"].includes(key))) throw operationError("domains.update contains an unsupported field");
       const key = JSON.stringify([geneId, position]);
       const next = { ...(domainDraft.get(key) || gene.domains[position]), ...changes };
       if (next.hidden === null) delete next.hidden;
       const bio = gene.bio || gene, length = bio.end - bio.start;
       if (!Number.isSafeInteger(next.start) || !Number.isSafeInteger(next.end) || next.start < 0 || next.start >= next.end || next.end > length) throw operationError("domains.update requires 0 <= start < end <= gene length");
+      if (next.source != null && (typeof next.source !== "string" || !next.source.trim())) throw operationError("domains.update source must be nonempty text or null");
       if (next.accession != null && typeof next.accession !== "string") throw operationError("domains.update accession must be text or null");
       validateRecordFields(next, (message) => { throw operationError(`domains.update ${message}`); });
       domainDraft.set(key, next);

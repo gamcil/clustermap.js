@@ -100,7 +100,8 @@ function validateRecords(data) {
         for (const domain of gene.domains) {
           if (!isPlainObject(domain) || !Number.isSafeInteger(domain.start) || !Number.isSafeInteger(domain.end) ||
               domain.start < 0 || domain.start >= domain.end || domain.end > length ||
-              (domain.accession != null && typeof domain.accession !== "string")) {
+              (domain.accession != null && typeof domain.accession !== "string") ||
+              (domain.source != null && (typeof domain.source !== "string" || !domain.source.trim()))) {
             fail(`gene '${gene.uid}' contains an invalid domain`);
           }
           validateRecordFields(domain, (message) => fail(`gene '${gene.uid}' domain ${message}`));

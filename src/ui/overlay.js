@@ -86,7 +86,7 @@ export function createHtmlOverlay({
         const summary = section.append("summary");
         const swatch = summary.append("span").attr("class", "cm-domain-swatch").attr("aria-hidden", "true")
           .style("background-color", actions.domainColour(domain, domainColours));
-        const title = summary.append("span").attr("class", "cm-domain-title").text([domain.name, domain.accession].filter(Boolean).join(" · ") || "Domain");
+        const title = summary.append("span").attr("class", "cm-domain-title").text([domain.name, domain.accession, domain.source].filter(Boolean).join(" · ") || "Domain");
         const visibility = card.append("button").attr("type", "button").attr("class", "cm-domain-visibility");
         const icon = visibilityIcon(tooltip.node().ownerDocument, Boolean(domain.hidden));
         visibility.node().append(icon);
@@ -110,7 +110,7 @@ export function createHtmlOverlay({
             const next = type === "number" ? (raw === "" ? NaN : Number(raw)) : raw.trim() || null;
             try {
               actions.updateDomain(gene, index, { [key]: next }); status.text("");
-              title.text([domain.name, domain.accession].filter(Boolean).join(" · ") || "Domain");
+              title.text([domain.name, domain.accession, domain.source].filter(Boolean).join(" · ") || "Domain");
               swatch.style("background-color", actions.domainColour(domain, actions.domainColours()));
               updateVisibility();
               if (key === "start" || key === "end") list.selectAll(".cm-gene-domain-card").sort(orderDomains);
@@ -119,6 +119,7 @@ export function createHtmlOverlay({
         };
         addField("name", "Name", "text", domain.name);
         addField("accession", "Accession", "text", domain.accession);
+        addField("source", "Source", "text", domain.source);
         addField("start", "Start", "number", domain.start);
         addField("end", "End", "number", domain.end);
         visibility.on("click", (event) => {

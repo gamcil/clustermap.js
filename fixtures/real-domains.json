@@ -52,8 +52,15 @@
               },
               "domains": [
                 {
+                  "start": 12,
+                  "end": 927,
+                  "source": "aSDomain",
+                  "name": "TIGR03469"
+                },
+                {
                   "start": 102,
                   "end": 618,
+                  "source": "PFAM_domain",
                   "name": "Glyco_transf_21",
                   "accession": "PF13506.9"
                 }
@@ -96,14 +103,22 @@
               },
               "domains": [
                 {
+                  "start": 33,
+                  "end": 573,
+                  "source": "aSDomain",
+                  "name": "TIGR03951"
+                },
+                {
                   "start": 51,
                   "end": 459,
+                  "source": "PFAM_domain",
                   "name": "FhuF",
                   "accession": "PF06276.15"
                 },
                 {
                   "start": 507,
                   "end": 573,
+                  "source": "PFAM_domain",
                   "name": "FhuF_C",
                   "accession": "PF11575.11"
                 }
@@ -132,6 +147,7 @@
                 {
                   "start": 210,
                   "end": 942,
+                  "source": "PFAM_domain",
                   "name": "Peripla_BP_2",
                   "accession": "PF01497.21"
                 }
@@ -158,8 +174,15 @@
               },
               "domains": [
                 {
+                  "start": 57,
+                  "end": 1698,
+                  "source": "aSDomain",
+                  "name": "TIGR01194"
+                },
+                {
                   "start": 1110,
                   "end": 1533,
+                  "source": "PFAM_domain",
                   "name": "ABC_tran",
                   "accession": "PF00005.30"
                 }
@@ -188,74 +211,170 @@
               },
               "domains": [
                 {
+                  "start": 42,
+                  "end": 1251,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
                   "start": 51,
                   "end": 1251,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 114,
+                  "end": 1323,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 1272,
                   "end": 1491,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 1575,
+                  "end": 1785,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 1581,
                   "end": 1773,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 1878,
+                  "end": 2772,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 1878,
                   "end": 3162,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
                   "start": 3252,
                   "end": 4461,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 3252,
+                  "end": 4461,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 3315,
+                  "end": 4527,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 4488,
                   "end": 4707,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 4785,
+                  "end": 4986,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 4794,
                   "end": 4974,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 5049,
                   "end": 6354,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 5052,
+                  "end": 5934,
+                  "source": "aSDomain",
+                  "name": "Epimerization"
+                },
+                {
+                  "start": 5952,
+                  "end": 6399,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
+                },
+                {
+                  "start": 5952,
+                  "end": 6399,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
+                },
+                {
+                  "start": 6459,
+                  "end": 7335,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
                   "start": 6459,
                   "end": 7770,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
                   "start": 7836,
                   "end": 9075,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 7836,
+                  "end": 9075,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 7911,
+                  "end": 9147,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 9096,
                   "end": 9309,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 9378,
+                  "end": 9582,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 9384,
                   "end": 9576,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 }
@@ -285,33 +404,68 @@
               "domains": [
                 {
                   "start": 147,
+                  "end": 1050,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 147,
                   "end": 1485,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
                   "start": 1554,
                   "end": 2769,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 1617,
+                  "end": 2838,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 2790,
                   "end": 3030,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 3099,
+                  "end": 3300,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 3105,
                   "end": 3282,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 3369,
                   "end": 3870,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
+                },
+                {
+                  "start": 3375,
+                  "end": 3969,
+                  "source": "aSDomain",
+                  "name": "Condensation"
                 }
               ]
             }
@@ -377,40 +531,82 @@
               },
               "domains": [
                 {
+                  "start": 4779,
+                  "end": 4962,
+                  "source": "aSDomain",
+                  "name": "PP-binding"
+                },
+                {
                   "start": 4776,
                   "end": 4962,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 3369,
                   "end": 4659,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 3375,
+                  "end": 4284,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 3099,
+                  "end": 3303,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 3105,
                   "end": 3294,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 2790,
                   "end": 3030,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 1617,
+                  "end": 2838,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 1554,
                   "end": 2769,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
                   "start": 147,
                   "end": 1485,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
+                },
+                {
+                  "start": 147,
+                  "end": 1050,
+                  "source": "aSDomain",
+                  "name": "Condensation"
                 }
               ]
             },
@@ -437,74 +633,170 @@
               },
               "domains": [
                 {
+                  "start": 9213,
+                  "end": 9417,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 9219,
                   "end": 9411,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 8931,
                   "end": 9144,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 7749,
+                  "end": 8982,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 7677,
                   "end": 8910,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 7677,
+                  "end": 8910,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
                   "start": 6297,
                   "end": 7608,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
+                },
+                {
+                  "start": 6297,
+                  "end": 7173,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 5787,
+                  "end": 6237,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
+                },
+                {
+                  "start": 5787,
+                  "end": 6237,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
                 },
                 {
                   "start": 4884,
                   "end": 6192,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 4887,
+                  "end": 5772,
+                  "source": "aSDomain",
+                  "name": "Epimerization"
+                },
+                {
+                  "start": 4602,
+                  "end": 4800,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 4611,
                   "end": 4791,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 4320,
                   "end": 4524,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 3132,
+                  "end": 4341,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 3069,
                   "end": 4278,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 3069,
+                  "end": 4278,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
                   "start": 1695,
                   "end": 2982,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 1695,
+                  "end": 2589,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 1401,
+                  "end": 1611,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 1407,
                   "end": 1599,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 1098,
                   "end": 1317,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
                   "start": 3,
+                  "end": 1149,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
+                  "start": 3,
                   "end": 1077,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 3,
+                  "end": 1077,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 }
@@ -531,8 +823,15 @@
               },
               "domains": [
                 {
+                  "start": 12,
+                  "end": 1602,
+                  "source": "aSDomain",
+                  "name": "TIGR01194"
+                },
+                {
                   "start": 1011,
                   "end": 1434,
+                  "source": "PFAM_domain",
                   "name": "ABC_tran",
                   "accession": "PF00005.30"
                 }
@@ -561,6 +860,7 @@
                 {
                   "start": 201,
                   "end": 933,
+                  "source": "PFAM_domain",
                   "name": "Peripla_BP_2",
                   "accession": "PF01497.21"
                 }
@@ -587,12 +887,20 @@
                 {
                   "start": 684,
                   "end": 750,
+                  "source": "PFAM_domain",
                   "name": "FhuF_C",
                   "accession": "PF11575.11"
                 },
                 {
+                  "start": 210,
+                  "end": 750,
+                  "source": "aSDomain",
+                  "name": "TIGR03951"
+                },
+                {
                   "start": 228,
                   "end": 639,
+                  "source": "PFAM_domain",
                   "name": "FhuF",
                   "accession": "PF06276.15"
                 }
@@ -621,12 +929,14 @@
                 {
                   "start": 429,
                   "end": 1335,
+                  "source": "PFAM_domain",
                   "name": "FecCD",
                   "accession": "PF01032.21"
                 },
                 {
                   "start": 9,
                   "end": 297,
+                  "source": "PFAM_domain",
                   "name": "FecCD",
                   "accession": "PF01032.21"
                 }
@@ -678,32 +988,61 @@
                 {
                   "start": 3369,
                   "end": 3735,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 3099,
+                  "end": 3303,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 3105,
                   "end": 3294,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 2790,
                   "end": 3030,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 1617,
+                  "end": 2838,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 1554,
                   "end": 2769,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 1551,
+                  "end": 2769,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
                   "start": 147,
                   "end": 1485,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
+                },
+                {
+                  "start": 147,
+                  "end": 1050,
+                  "source": "aSDomain",
+                  "name": "Condensation"
                 }
               ]
             },
@@ -730,74 +1069,170 @@
               },
               "domains": [
                 {
+                  "start": 9459,
+                  "end": 9663,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 9465,
                   "end": 9657,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 9177,
                   "end": 9390,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 7980,
+                  "end": 9228,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 7905,
                   "end": 9156,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 7902,
+                  "end": 9156,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
                   "start": 6528,
                   "end": 7839,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
+                },
+                {
+                  "start": 6528,
+                  "end": 7404,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 6021,
+                  "end": 6468,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
+                },
+                {
+                  "start": 6021,
+                  "end": 6468,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
                 },
                 {
                   "start": 5118,
                   "end": 6423,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 5112,
+                  "end": 6003,
+                  "source": "aSDomain",
+                  "name": "Epimerization"
+                },
+                {
+                  "start": 4845,
+                  "end": 5046,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 4851,
                   "end": 5034,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 4545,
                   "end": 4767,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 3366,
+                  "end": 4584,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 3303,
                   "end": 4521,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 3303,
+                  "end": 4521,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
                   "start": 1929,
                   "end": 3219,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 1929,
+                  "end": 2823,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 1620,
+                  "end": 1830,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 1629,
                   "end": 1818,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 1308,
                   "end": 1536,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 111,
+                  "end": 1359,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 45,
                   "end": 1287,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 45,
+                  "end": 1287,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 }
@@ -824,8 +1259,15 @@
               },
               "domains": [
                 {
+                  "start": 57,
+                  "end": 1698,
+                  "source": "aSDomain",
+                  "name": "TIGR01194"
+                },
+                {
                   "start": 1110,
                   "end": 1533,
+                  "source": "PFAM_domain",
                   "name": "ABC_tran",
                   "accession": "PF00005.30"
                 }
@@ -854,6 +1296,7 @@
                 {
                   "start": 201,
                   "end": 942,
+                  "source": "PFAM_domain",
                   "name": "Peripla_BP_2",
                   "accession": "PF01497.21"
                 }
@@ -880,12 +1323,20 @@
                 {
                   "start": 693,
                   "end": 759,
+                  "source": "PFAM_domain",
                   "name": "FhuF_C",
                   "accession": "PF11575.11"
                 },
                 {
+                  "start": 219,
+                  "end": 759,
+                  "source": "aSDomain",
+                  "name": "TIGR03951"
+                },
+                {
                   "start": 237,
                   "end": 648,
+                  "source": "PFAM_domain",
                   "name": "FhuF",
                   "accession": "PF06276.15"
                 }
@@ -914,6 +1365,7 @@
                 {
                   "start": 3,
                   "end": 525,
+                  "source": "PFAM_domain",
                   "name": "FecCD",
                   "accession": "PF01032.21"
                 }
@@ -963,6 +1415,7 @@
                 {
                   "start": 1269,
                   "end": 1350,
+                  "source": "PFAM_domain",
                   "name": "ABC_tran",
                   "accession": "PF00005.30"
                 }
@@ -993,72 +1446,162 @@
                 {
                   "start": 0,
                   "end": 1014,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 0,
+                  "end": 1014,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
                   "start": 1035,
                   "end": 1254,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 1338,
+                  "end": 1548,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 1341,
                   "end": 1536,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 1641,
+                  "end": 2535,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 1641,
                   "end": 2928,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
                   "start": 3015,
                   "end": 4224,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 3015,
+                  "end": 4224,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 3078,
+                  "end": 4287,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 4278,
                   "end": 4470,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 4548,
+                  "end": 4752,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 4557,
                   "end": 4737,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 4818,
                   "end": 6126,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 4821,
+                  "end": 5706,
+                  "source": "aSDomain",
+                  "name": "Epimerization"
+                },
+                {
+                  "start": 5721,
+                  "end": 6171,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
+                },
+                {
+                  "start": 5721,
+                  "end": 6171,
+                  "source": "aSDomain",
+                  "name": "TIGR01720"
+                },
+                {
+                  "start": 6231,
+                  "end": 7107,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
                   "start": 6231,
                   "end": 7542,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
                   "start": 7605,
                   "end": 8856,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 7605,
+                  "end": 8856,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 7683,
+                  "end": 8928,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 8877,
                   "end": 9090,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 9159,
+                  "end": 9363,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 9165,
                   "end": 9357,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 }
@@ -1088,39 +1631,81 @@
               "domains": [
                 {
                   "start": 147,
+                  "end": 1050,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
+                  "start": 147,
                   "end": 1485,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
                   "start": 1554,
                   "end": 2769,
+                  "source": "aSDomain",
+                  "name": "AMP-binding"
+                },
+                {
+                  "start": 1554,
+                  "end": 2769,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding",
                   "accession": "PF00501.31"
                 },
                 {
+                  "start": 1617,
+                  "end": 2838,
+                  "source": "aSDomain",
+                  "name": "TIGR01733"
+                },
+                {
                   "start": 2790,
                   "end": 3030,
+                  "source": "PFAM_domain",
                   "name": "AMP-binding_C",
                   "accession": "PF13193.9"
                 },
                 {
+                  "start": 3099,
+                  "end": 3300,
+                  "source": "aSDomain",
+                  "name": "PCP"
+                },
+                {
                   "start": 3105,
                   "end": 3282,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
                 },
                 {
                   "start": 3369,
                   "end": 4656,
+                  "source": "PFAM_domain",
                   "name": "Condensation",
                   "accession": "PF00668.23"
                 },
                 {
+                  "start": 3375,
+                  "end": 4284,
+                  "source": "aSDomain",
+                  "name": "Condensation"
+                },
+                {
                   "start": 4776,
                   "end": 4959,
+                  "source": "PFAM_domain",
                   "name": "PP-binding",
                   "accession": "PF00550.28"
+                },
+                {
+                  "start": 4779,
+                  "end": 4959,
+                  "source": "aSDomain",
+                  "name": "PP-binding"
                 }
               ]
             },
@@ -1147,6 +1732,7 @@
                 {
                   "start": 537,
                   "end": 960,
+                  "source": "PFAM_domain",
                   "name": "Acetyltransf_8",
                   "accession": "PF13523.9"
                 }
@@ -1176,6 +1762,7 @@
                 {
                   "start": 0,
                   "end": 858,
+                  "source": "PFAM_domain",
                   "name": "Lys_Orn_oxgnase",
                   "accession": "PF13434.9"
                 }
@@ -1204,12 +1791,20 @@
                 {
                   "start": 312,
                   "end": 609,
+                  "source": "PFAM_domain",
                   "name": "Plug",
                   "accession": "PF07715.18"
                 },
                 {
+                  "start": 315,
+                  "end": 2262,
+                  "source": "aSDomain",
+                  "name": "TIGR01783"
+                },
+                {
                   "start": 867,
                   "end": 2262,
+                  "source": "PFAM_domain",
                   "name": "TonB_dep_Rec",
                   "accession": "PF00593.27"
                 }
@@ -1256,6 +1851,7 @@
                 {
                   "start": 510,
                   "end": 948,
+                  "source": "PFAM_domain",
                   "name": "Acetyltransf_8",
                   "accession": "PF13523.9"
                 }
@@ -1282,6 +1878,7 @@
                 {
                   "start": 18,
                   "end": 159,
+                  "source": "PFAM_domain",
                   "name": "MazE_antitoxin",
                   "accession": "PF04014.21"
                 }

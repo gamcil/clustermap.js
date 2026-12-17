@@ -1080,8 +1080,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(await symbols()).toEqual(Array(3).fill({ tag: "polygon", points: 14 }));
     const legend = page.locator('clinker-appearance-panel').locator('fieldset[data-appearance-section="legend"]');
     const scale = legend.getByLabel("Legend symbol scale", { exact: true });
-    await expect(scale).toBeHidden();
-    await legend.locator("summary").click();
+    await expect(scale).toBeVisible();
     await legend.getByLabel("Legend symbol border width", { exact: true }).fill("2");
     await legend.getByLabel("Legend symbol border colour", { exact: true }).fill("#112233");
     await scale.fill("1.5");
@@ -2541,11 +2540,11 @@ test("real-domain demo shows imported Pfam domains and similarity links", async 
   await page.goto(new URL("/demo/?fixture=real-domains&test=1&renderer=svg", server.url).href);
   await expect.poll(() => page.evaluate(() => window.__demoChart?.data()?.clusters?.length)).toBe(4);
   const data = await page.evaluate(async () => { await window.__demoChart.whenReady(); return window.__demoChart.data(); });
-  expect(data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) => gene.domains || [])))).toHaveLength(93);
-  await expect(page.locator("polygon.geneDomain")).toHaveCount(93);
+  expect(data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) => gene.domains || [])))).toHaveLength(177);
+  await expect(page.locator("polygon.geneDomain")).toHaveCount(177);
   await expect(page.locator("path.geneLink").first()).toBeVisible();
   await expect(page.locator(".legend-heading").filter({ hasText: "Domains" })).toBeVisible();
-  await expect(page.locator(".legend-label").filter({ hasText: "Condensation" })).toBeVisible();
+  await expect(page.locator(".legend-label").filter({ hasText: "Condensation" })).toHaveCount(2);
   const legendAlignment = await page.evaluate(() => {
     const legend = document.querySelector("g.legend");
     const headings = [...legend.querySelectorAll(".legend-heading")].map((node) => node.getBoundingClientRect());
@@ -2568,7 +2567,8 @@ test("real-domain demo shows imported Pfam domains and similarity links", async 
   await page.locator("#btn-editor").click();
   const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
   const table = panel.getByRole("region", { name: "Domains" });
-  await expect(table.getByText("Condensation (20)")).toBeVisible();
+  await panel.locator("[data-filter] input").fill("PF00668.23");
+  await expect(table.getByText("Condensation · PFAM_domain (20)")).toBeVisible();
   await expect(table.getByText("PF00668.23").first()).toBeVisible();
 });
 
@@ -2617,4 +2617,110 @@ test("identity scale endpoints can independently use data or custom values", asy
   await expect(minimum).toBeVisible(); await expect(maximum).toBeHidden();
   await minimum.fill("0.2"); await minimum.press("Tab");
   expect(await page.evaluate(() => chart.config().colourBar.domain)).toMatchObject({ minMode: "fixed", maxMode: "data", min: 0.2 });
+});
+
+test("public anchoring validates and records edge alignment", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    await chart.whenReady();
+    const initial = chart.state();
+    let invalid = false;
+    try { chart.anchorGene("unknown"); } catch { invalid = true; }
+    const unchanged = JSON.stringify(initial) === JSON.stringify(chart.state());
+    const report = chart.anchorGene("a0", { position: "right", flipMismatchedLoci: true });
+    await chart.whenIdle();
+    const anchored = chart.state(); chart.undo(); const undone = chart.state(); chart.redo();
+    return { invalid, unchanged, report, anchored, undone, redone: chart.state() };
+  });
+  expect(result.invalid && result.unchanged).toBeTruthy();
+  expect(result.report.changes.map((change) => change.clusterId)).toEqual(["b", "c"]);
+  expect(result.undone.clusterOffsets).toEqual([]);
+  expect(result.redone.clusterOffsets).toEqual(result.anchored.clusterOffsets);
+});
+
+test("domain source filters preserve individual visibility and SVG metadata", async ({ page }) => {
+  await page.evaluate(async () => {
+    const data = await (await fetch("/fixtures/domains-example.json")).json();
+    const domains = data.clusters[0].loci[0].genes[0].domains;
+    domains[0].source = "Pfam"; domains[1].source = "antiSMASH"; domains[1].hidden = true;
+    chart.config({ plot: { renderer: "svg" }, gene: { domains: { geneFill: "neutral" } } }); chart.data(data);
+    await import("/dist/editor-data-panel.mjs"); const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel");
+  await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  const source = panel.getByRole("checkbox", { name: "Show Pfam domains" }); await expect(source).toBeChecked();
+  expect(await page.evaluate(() => chart.exportSvg())).toContain("Pfam");
+  await source.uncheck();
+  expect(await page.evaluate(() => chart.config().gene.domains.hiddenSources)).toEqual(["Pfam"]);
+  await page.evaluate(async () => { const project = chart.exportProject(); chart.loadProject(project); await chart.whenReady(); });
+  await expect(source).not.toBeChecked();
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].source)).toBe("Pfam");
+  expect(await page.evaluate(() => chart.exportSvg())).not.toContain("Example domain A · Pfam");
+  await source.check();
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[1].hidden)).toBe(true);
+  expect(await page.evaluate(() => chart.exportSvg())).toContain("Pfam");
+});
+
+test("programmatic positioning validates batches and supports undo", async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const initial = chart.state(); let rejected = false;
+    try { chart.flipLoci(["locus-a", "missing"]); } catch { rejected = true; }
+    const unchanged = JSON.stringify(initial) === JSON.stringify(chart.state());
+    chart.setOffsets({ clusters: [["a", 50]], loci: [["locus-b", 25]] });
+    const edited = chart.state(); chart.undo(); const undone = chart.state();
+    return { rejected, unchanged, edited, undone };
+  });
+  expect(result.rejected && result.unchanged).toBeTruthy();
+  expect(result.edited.clusterOffsets).toContainEqual(["a", 50]);
+  expect(result.edited.locusOffsets).toContainEqual(["locus-b", 25]);
+  expect(result.undone.clusterOffsets).toEqual([]);
+});
+
+test("precise trim accepts displayed gene bounds and rejects invalid pairs", async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const before = chart.state(); let rejected = false;
+    try { chart.trimLocusToGenes("locus-a", { left: "a2", right: "a0" }); } catch { rejected = true; }
+    const unchanged = JSON.stringify(before) === JSON.stringify(chart.state());
+    chart.trimLocusToGenes("locus-a", { left: "a1", right: "a2" });
+    const trimmed = chart.state(); chart.undo();
+    return { rejected, unchanged, trimmed, restored: chart.state() };
+  });
+  expect(result.rejected && result.unchanged).toBeTruthy();
+  expect(result.trimmed.loci.find(([id]) => id === "locus-a")[1]).toMatchObject({ trimLeft: "a1", trimRight: "a2" });
+  expect(result.restored.loci).toEqual([]);
+});
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: idle follows committed flips and project round trips`, async ({ page }) => {
+  const result = await page.evaluate(async (renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer, transitionDuration: 80 } }); await chart.whenReady();
+    chart.flipLoci(["locus-a"]); await chart.whenIdle();
+    const project = chart.exportProject(), flipped = chart.state();
+    chart.loadProject(project); await chart.whenReady(); await chart.whenIdle();
+    return { flipped, loaded: chart.state(), status: chart.rendererStatus(), svg: chart.exportSvg() };
+  }, renderer);
+  expect(result.loaded.loci).toEqual(result.flipped.loci);
+  expect(["active", "fallback"]).toContain(result.status.state);
+  expect(result.svg).toContain("<svg");
+});
+
+test("cluster order respects tree constraints without partially editing", async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const before = chart.state(); let rejected = false;
+    try { chart.reorderClusters(["a", "c", "b"]); } catch { rejected = true; }
+    const unchanged = JSON.stringify(before) === JSON.stringify(chart.state());
+    chart.reorderClusters(["b", "a", "c"]); const reordered = chart.state(); chart.undo();
+    return { rejected, unchanged, reordered, restored: chart.state() };
+  });
+  expect(result.rejected && result.unchanged).toBeTruthy();
+  expect(result.reordered.clusterOrder).toEqual(["b", "a", "c"]);
+  expect(result.restored.clusterOrder).toEqual(["a", "b", "c"]);
+});
+
+test("idle rejects if the chart is destroyed during a pending edit", async ({ page }) => {
+  const outcome = await page.evaluate(async () => {
+    await chart.whenReady(); chart.config({ plot: { transitionDuration: 200 } });
+    chart.flipLoci(["locus-a"]); const pending = chart.whenIdle(); chart.destroy();
+    try { await pending; return "resolved"; } catch (error) { return error.name; }
+  });
+  expect(outcome).toBe("AbortError");
 });

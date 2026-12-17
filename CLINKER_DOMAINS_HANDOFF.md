@@ -26,9 +26,7 @@ integration or of a released Clinker version.
   genomic features. It matches a unique locus-tagged CDS on the same strand,
   checks CDS segments, maps forward and reverse strands, and splits a domain
   across CDS segments when required. Review this against representative files.
-- Keep ambiguous or unmappable records as `unmappedDomains` with their original
-  locations and qualifiers; do not draw guessed positions. Make sure these
-  annotations survive the project's serialization and are discoverable to users.
+- Discard ambiguous or unmappable records; do not draw guessed positions.
 - Do not infer domain boundaries from an accession alone. Existing projects that
   lack source boundaries need GenBank re-import or reprocessing to obtain them.
 
@@ -36,13 +34,12 @@ integration or of a released Clinker version.
 
 1. Review and complete the existing changes in `crates/clinker-core` (GenBank
    parsing, model, plot data and validation), `crates/clinker-wasm`, and their
-   tests. Confirm the project model and save/load path preserve all mapped and
-   unmapped fields without losing domain edits.
+   tests. Confirm the project model and save/load path preserve all mapped fields without losing domain edits.
 2. Update the pinned `clustermap.js` revision in the Clinker web dependency and
    lockfile to a reachable revision containing the commits above. Rebuild the
    web assets and WASM with the project's normal tooling.
 3. Exercise actual antiSMASH GenBank import in the app, checking forward and
-   reverse genes, split CDSs, mapped offsets, ambiguous/unmapped features,
+   reverse genes, split CDSs, mapped offsets, ambiguous/unmapped features being discarded,
    plotting, legend, edits, visibility, and save/reopen. Add appropriate
    integration coverage across the Rust/WASM/browser boundary.
 4. Decide how to present overlapping Pfam and antiSMASH domain predictions.

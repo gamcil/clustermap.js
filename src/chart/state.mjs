@@ -402,39 +402,29 @@ export function anchorGeneGroup(chartState, {
 }) {
   const anchorsByCluster = new Map();
   const anchorState = getGeneState(chartState, anchor);
-
   for (const gene of genes) {
-    if (
-      flipMismatchedLoci &&
-      getGeneState(chartState, gene).strand !== anchorState.strand
-    ) {
-      const locus = locusForGene(gene);
-      flipLocus(chartState, locus);
-      onLocusFlipped(locus);
-    }
     const clusterGenes = anchorsByCluster.get(gene.clusterUid) || [];
-    clusterGenes.push(gene);
-    anchorsByCluster.set(gene.clusterUid, clusterGenes);
+    clusterGenes.push(gene); anchorsByCluster.set(gene.clusterUid, clusterGenes);
   }
-
-  const target = coordinateForGene(anchor);
-  const matchTarget = matchCoordinateForGene(anchor);
-  const changes = [];
+  const target = coordinateForGene(anchor), matchTarget = matchCoordinateForGene(anchor);
+  const matches = [];
   for (const [clusterUid, clusterGenes] of anchorsByCluster) {
     if (clusterGenes.some((gene) => gene.uid === anchor.uid)) continue;
     const closest = clusterGenes.reduce((best, gene) =>
-      Math.abs(matchCoordinateForGene(gene) - matchTarget) <
-      Math.abs(matchCoordinateForGene(best) - matchTarget)
-        ? gene
-        : best
-    );
-    const offset = target - coordinateForGene(closest);
-    setClusterOffset(
-      chartState,
-      clusterUid,
-      getClusterOffset(chartState, clusterUid) + offset
-    );
-    changes.push({ clusterUid, offset, gene: closest });
+      Math.abs(matchCoordinateForGene(gene) - matchTarget) < Math.abs(matchCoordinateForGene(best) - matchTarget) ? gene : best);
+    matches.push({ clusterUid, gene: closest });
+  }
+  const flipped = new Set();
+  for (const { gene } of matches) {
+    if (flipMismatchedLoci && !flipped.has(gene.locusUid) && getGeneState(chartState, gene).strand !== anchorState.strand) {
+      const locus = locusForGene(gene); flipLocus(chartState, locus); onLocusFlipped(locus); flipped.add(gene.locusUid);
+    }
+  }
+  const changes = [];
+  for (const { clusterUid, gene } of matches) {
+    const offset = target - coordinateForGene(gene);
+    setClusterOffset(chartState, clusterUid, getClusterOffset(chartState, clusterUid) + offset);
+    changes.push({ clusterUid, offset, gene });
   }
   return changes;
 }

@@ -9,7 +9,8 @@ test("real domain demo retains valid intervals, shared domains and original link
   assert.equal(data.clusters.length, 4); assert.equal(data.links.length, 24);
   const domains = data.clusters.flatMap((cluster) => cluster.loci.flatMap((locus) => locus.genes.flatMap((gene) =>
     (gene.domains || []).map((domain) => ({ domain, gene, cluster })))));
-  assert.equal(domains.length, 93);
+  assert.equal(domains.length, 177);
+  assert.deepEqual(new Set(domains.map(({ domain }) => domain.source)), new Set(["PFAM_domain", "aSDomain"]));
   assert.ok(domains.some(({ gene }) => gene.strand === 1));
   assert.ok(domains.some(({ gene }) => gene.strand === -1));
   const shared = domains.filter(({ domain }) => domain.accession === "PF00668.23");

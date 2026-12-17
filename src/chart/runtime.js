@@ -252,6 +252,7 @@ function sceneChromeOptions(data, sourceData = data) {
       placement: config.legend.position,
       groups: data.groups,
       showDomains: config.gene.domains.show,
+      domainSettings: config.gene.domains,
       domainColours: domainColourMap(sourceData),
       groupForGene: scales.group,
       colourForGroup: scales.colour,
