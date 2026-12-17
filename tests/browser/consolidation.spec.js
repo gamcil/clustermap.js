@@ -2851,3 +2851,49 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: PNG expor
   expect(result.before.coloured).toBeGreaterThan(100); expect(result.changed.size).not.toBe(result.before.size);
   expect(result.enlarged.width).toBeGreaterThan(result.before.width); expect(result.rejected).toBeTruthy();
 });
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: viewport PNG captures the current rendered camera`, async ({ page }) => {
+  const result = await page.evaluate(async (renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer, transitionDuration: 0 }, gene: { domains: { show: false } } }); await chart.whenReady();
+    // A viewport capture must not build the complete SVG export.
+    chart.exportSvg = () => { throw new Error("unexpected full figure export"); };
+    const inspect = async (blob) => {
+      const bytes = new Uint8Array(await blob.arrayBuffer()), bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d"); ctx.drawImage(bitmap, 0, 0); bitmap.close();
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let coloured = 0, hash = 0; for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] < 240 || pixels[i + 1] < 240 || pixels[i + 2] < 240) coloured++;
+        hash = (Math.imul(hash, 31) + pixels[i] + 3 * pixels[i + 1] + 7 * pixels[i + 2]) | 0;
+      }
+      return { type: blob.type, bytes: [...bytes.slice(0, 8)], width: canvas.width, height: canvas.height, coloured, hash };
+    };
+    chart.camera({ x: 220, y: 100, k: 1 }); const first = await inspect(await chart.exportViewportPng({ maxWidth: 500, maxHeight: 400 }));
+    chart.focus({ genes: ["c1"] }); const moved = await inspect(await chart.exportViewportPng({ maxWidth: 500, maxHeight: 400 }));
+    let rejected = false; try { await chart.exportViewportPng({ maxWidth: 0 }); } catch (error) { rejected = error instanceof TypeError; }
+    return { first, moved, rejected, status: chart.rendererStatus() };
+  }, renderer);
+  expect(result.first.type).toBe("image/png"); expect(result.first.bytes).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+  expect(result.first.width).toBe(500); expect(result.first.height).toBeLessThanOrEqual(400);
+  expect(result.first.coloured).toBeGreaterThan(50); expect(result.moved.hash).not.toBe(result.first.hash);
+  expect(result.rejected).toBeTruthy();
+});
+
+test("native WebGPU viewport PNG contains the rendered surface", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    chart.config({ plot: { renderer: "webgpu", transitionDuration: 0 } }); await chart.whenIdle();
+    const status = chart.rendererStatus();
+    if (status.state !== "active") return { status };
+    chart.camera({ x: 220, y: 100, k: 1 });
+    const blob = await chart.exportViewportPng({ maxWidth: 500 });
+    const bitmap = await createImageBitmap(blob), canvas = document.createElement("canvas");
+    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    const context = canvas.getContext("2d"); context.drawImage(bitmap, 0, 0); bitmap.close();
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let coloured = 0; for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 220 || pixels[i + 1] < 220 || pixels[i + 2] < 220) coloured++;
+    return { status, coloured };
+  });
+  test.skip(result.status.state !== "active", "Native WebGPU is unavailable in this browser");
+  expect(result.coloured).toBeGreaterThan(50);
+});

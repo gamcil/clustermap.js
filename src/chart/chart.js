@@ -73,7 +73,7 @@ import {
   createLocusOffsetsPreview,
   createLocusTrimPreview,
 } from "../scene/preview.mjs";
-import { exportChartSvg, rasterizeChartPng } from "../renderers/export.mjs";
+import { exportChartSvg, rasterizeChartPng, captureChartViewportPng } from "../renderers/export.mjs";
 import { createChartRuntime } from "./runtime.js";
 import { createCanvasBackend } from "../renderers/canvasBackend.mjs";
 import { createWebGpuBackend } from "../renderers/webgpuBackend.mjs";
@@ -1020,7 +1020,6 @@ export default function clusterMap() {
 
   function focusCamera(ids = {}) {
     const bounds = recordBounds(ids);
-    const useRaster = isRasterRenderer(runtime.config.plot.renderer);
     const node = chartSurface();
     if (!bounds || !node) return false;
     const viewport = node.getBoundingClientRect();
@@ -1031,10 +1030,7 @@ export default function clusterMap() {
       constrainScale: constrainZoom,
     });
     if (!camera) return false;
-    const transform = zoomIdentity.translate(camera.x, camera.y).scale(camera.k);
-    if (useRaster && canvasZoom) select(node).call(canvasZoom.transform, transform);
-    else if (zoom) select(node).call(zoom.transform, transform);
-    else setCamera(chartState, camera);
+    my.camera(camera);
     return true;
   }
 
@@ -1788,6 +1784,14 @@ export default function clusterMap() {
     setCamera(chartState, next);
     syncCameraZoom({ surface: svg, zoom, camera: next });
     syncCameraZoom({ surface: canvas, zoom: canvasZoom, camera: next });
+    if (!isRasterRenderer(runtime.config.plot.renderer) && !svg.empty()) {
+      const viewport = svg.select("g.clusterMapViewport");
+      applyCamera(viewport);
+      updateFigureSurface();
+      updateSvgAnnotationViewport(viewport.select("g.clusterMapG"), runtime.getScene(), scenePreview,
+        worldViewport(getCamera(chartState), svg.node().getBoundingClientRect()));
+      positionFigureControls(); updateOrganizationControls(); annotationOverlay?.refresh(); plotOverlay?.refresh();
+    }
     hasInitialView = true;
     return my;
   };
@@ -2240,6 +2244,19 @@ export default function clusterMap() {
     if (!documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
     const svg = my.exportSvg({ padding });
     return rasterizeChartPng(svg, { scale, maxWidth, maxHeight, documentRef });
+  };
+  /** Capture the current camera viewport from the active rendering surface. */
+  my.exportViewportPng = async ({ scale = 1, maxWidth = 1600, maxHeight = 1600 } = {}) => {
+    for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
+      if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
+    }
+    await my.whenIdle();
+    const surface = chartSurface();
+    if (!surface) throw new Error("Cannot capture a viewport before the chart has rendered.");
+    const webgpu = runtime.config.plot.renderer === "webgpu";
+    return captureChartViewportPng({ surface, overlay: webgpu ? overlayCanvas : null,
+      collapseLine: isRasterRenderer(runtime.config.plot.renderer) ? container.node().querySelector("canvas.clusterMapCollapseLine") : null,
+      background: runtime.renderConfig.figureStyle.background, scale, maxWidth, maxHeight });
   };
   my.destroy = () => {
     cancelReadiness("Chart was destroyed.");

@@ -108,3 +108,42 @@ export async function rasterizeChartPng(svg, { scale = 1, maxWidth = 1600, maxHe
     canvas.width = canvas.height = 0;
   }
 }
+
+/** Capture the rendered chart viewport without constructing a full figure. */
+export async function captureChartViewportPng({ surface, overlay = null, collapseLine = null, background = "#ffffff", scale = 1, maxWidth = 1600, maxHeight = 1600 }) {
+  for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
+    if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
+  }
+  const documentRef = surface?.ownerDocument;
+  if (!documentRef || !surface.isConnected) throw new Error("Cannot capture a viewport before the chart has rendered.");
+  const { width, height } = surface.getBoundingClientRect();
+  if (!(width > 0) || !(height > 0)) throw new Error("Cannot capture a zero-size chart viewport.");
+  if (surface.localName === "svg") {
+    const clone = surface.cloneNode(true);
+    clone.setAttribute("width", String(width)); clone.setAttribute("height", String(height));
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.style.removeProperty("display");
+    clone.querySelectorAll("g.hover").forEach((node) => node.remove());
+    const rect = documentRef.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("width", String(width)); rect.setAttribute("height", String(height)); rect.setAttribute("fill", background);
+    clone.insertBefore(rect, clone.firstChild);
+    const svg = new documentRef.defaultView.XMLSerializer().serializeToString(clone);
+    return rasterizeChartPng(svg, { scale, maxWidth, maxHeight, documentRef });
+  }
+  const factor = Math.min(scale, maxWidth / width, maxHeight / height);
+  const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
+  if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+  const canvas = documentRef.createElement("canvas"); canvas.width = pixelWidth; canvas.height = pixelHeight;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not create a canvas for PNG capture.");
+  try {
+    context.fillStyle = background; context.fillRect(0, 0, pixelWidth, pixelHeight);
+    for (const layer of [surface, overlay, collapseLine]) {
+      if (layer?.width && layer?.height && documentRef.defaultView.getComputedStyle(layer).display !== "none") context.drawImage(layer, 0, 0, pixelWidth, pixelHeight);
+    }
+    return await new Promise((resolve, reject) => {
+      try { canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not encode the viewport as PNG.")), "image/png"); }
+      catch (error) { reject(error); }
+    });
+  } finally { canvas.width = canvas.height = 0; }
+}
