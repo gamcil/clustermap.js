@@ -61,7 +61,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     this.#sections = [...root.querySelectorAll("fieldset")].map((box) => ({ box, key: box.dataset.appearanceSection, details: box.querySelector("details"),
       fields: [...box.querySelectorAll("[data-config]")].map((control) => ({ control, row: control.closest("label"), advanced: Boolean(control.closest("details")),
         search: `${box.querySelector("legend").textContent} ${control.getAttribute("aria-label")} ${control.dataset.config}`.toLowerCase() })) }));
-    const segmentedPaths = new Set(["legend.position", "link.asLine", "link.straight", "link.anchor", "cluster.labelAlignment", "gene.domains.style", "gene.domains.geneFill", "plot.scaleGenes"]);
+    const segmentedPaths = new Set(["legend.position", "link.asLine", "link.straight", "link.anchor", "cluster.labelAlignment", "gene.domains.style", "gene.domains.geneFill", "plot.scaleGenes", "colourBar.domain.minMode", "colourBar.domain.maxMode"]);
     for (const select of root.querySelectorAll("select[data-config]")) {
       if (!segmentedPaths.has(select.dataset.config)) continue;
       const switcher = this.ownerDocument.createElement("clinker-view-switcher");
@@ -271,7 +271,8 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
         const inactiveLegend = path.startsWith("legend.") && !commonLegend && this.#hasDomains && !this.#filter && (domainLegend !== (this.#legendTab === "domains"));
         const inactiveGeneSetting = !this.#filter && ((path.startsWith("gene.label.") && path !== "gene.label.show" && !this.#config.gene.label.show) ||
           (path.startsWith("gene.domains.") && path !== "gene.domains.show" && (!this.#hasDomains || !this.#config.gene.domains.show)));
-        const inactiveSetting = !this.#filter && ((path === "link.padding" && this.#config.link.anchor !== "edge") ||
+        const inactiveSetting = !this.#filter && (((path === "colourBar.domain.min" || path === "colourBar.domain.max") && this.#config.colourBar.domain[`${path.endsWith("min") ? "min" : "max"}Mode`] === "data") ||
+          (path === "link.padding" && this.#config.link.anchor !== "edge") ||
           (path.startsWith("locus.trimIndicators.") && path !== "locus.trimIndicators.show" && !this.#config.locus.trimIndicators.show) ||
           (path.startsWith("plot.minimap.") && path !== "plot.minimap.show" && !this.#config.plot.minimap.show));
         row.hidden = Boolean(inactiveSetting || inactiveGeneSetting || inactiveLegend || (domainLegend && !this.#hasDomains) || (this.#scopePrefix && !control.dataset.config.startsWith(this.#scopePrefix)) || (this.#scopePaths && !this.#scopePaths.some((path) => control.dataset.config === path || (path.endsWith(".") && control.dataset.config.startsWith(path)))) || (this.#filter && !search.includes(this.#filter)));

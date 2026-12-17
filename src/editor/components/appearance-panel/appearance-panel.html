@@ -12,32 +12,52 @@
   </fieldset>
   <fieldset data-appearance-section="legend">
     <legend>Legend</legend>
-    <label><span>Show legend</span><input type="checkbox" data-config="legend.show" aria-label="Show legend"></label>
-    <label><span>Show groups</span><input type="checkbox" data-config="legend.groupSettings.show" aria-label="Show group legend"></label>
-    <label><span>Group symbol</span><select data-config="legend.symbol" aria-label="Legend symbol"><option value="circle">Circle</option><option value="square">Square</option><option value="arrow">Gene arrow</option></select></label>
-    <label><span>Position</span><select data-config="legend.position" aria-label="Position"><option value="right">right</option><option value="bottom">bottom</option></select></label>
-    <label><span>Group columns</span><input type="number" step="any" data-config="legend.columns" aria-label="Columns"></label>
-    <label><span>Show domains</span><input type="checkbox" data-config="legend.domains.show" aria-label="Show domain legend"></label>
-    <label><span>Domain symbol</span><select data-config="legend.domains.symbol" aria-label="Domain legend symbol"><option value="circle">Circle</option><option value="square">Square</option><option value="rectangle">Rectangle</option><option value="arrow">Gene arrow</option></select></label>
-    <label><span>Domain columns</span><input type="number" min="0" step="1" data-config="legend.domains.columns" aria-label="Domain legend columns"></label>
-    <details data-appearance-section="legend">
-      <summary>Advanced</summary>
-      <label><span>Group symbol scale</span><input type="number" min="0" step="any" data-config="legend.symbolScale" aria-label="Legend symbol scale"></label>
-      <label><span>Group symbol border width</span><input type="number" min="0" step="any" data-config="legend.symbolBorderWidth" aria-label="Legend symbol border width"></label>
-      <label><span>Group symbol border colour</span><input type="color" data-config="legend.symbolBorderColour" aria-label="Legend symbol border colour"></label>
-      <label><span>Group column width</span><input type="number" step="any" data-config="legend.columnWidth" aria-label="Column width"></label>
-      <label><span>Group entry height</span><input type="number" step="any" data-config="legend.entryHeight" aria-label="Entry height"></label>
-      <label><span>Group font size</span><input type="number" step="any" data-config="legend.fontSize" aria-label="Font size"></label>
-      <label><span>Group subtitle size</span><input type="number" step="any" data-config="legend.subtitleFontSize" aria-label="Subtitle size"></label>
-      <label><span>Domain symbol scale</span><input type="number" min="0" step="any" data-config="legend.domains.symbolScale" aria-label="Domain legend symbol scale"></label>
-      <label><span>Domain symbol border width</span><input type="number" min="0" step="any" data-config="legend.domains.symbolBorderWidth" aria-label="Domain legend symbol border width"></label>
-      <label><span>Domain symbol border colour</span><input type="color" data-config="legend.domains.symbolBorderColour" aria-label="Domain legend symbol border colour"></label>
-      <label><span>Domain column width</span><input type="number" min="0" step="any" data-config="legend.domains.columnWidth" aria-label="Domain legend column width"></label>
-      <label><span>Domain entry height</span><input type="number" min="0" step="any" data-config="legend.domains.entryHeight" aria-label="Domain legend entry height"></label>
-      <label><span>Domain font size</span><input type="number" min="0" step="any" data-config="legend.domains.fontSize" aria-label="Domain legend font size"></label>
-      <label><span>Left margin</span><input type="number" step="any" data-config="legend.marginLeft" aria-label="Left margin"></label>
-      <label><span>Top margin</span><input type="number" step="any" data-config="legend.marginTop" aria-label="Top margin"></label>
-    </details>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Legend</strong>
+      <label><span>Show legend</span><input type="checkbox" data-config="legend.show" aria-label="Show legend"></label>
+      <label><span>Position</span><select data-config="legend.position" aria-label="Position"><option value="right">Right</option><option value="bottom">Bottom</option></select></label>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Entries</strong>
+      <label><span>Show groups</span><input type="checkbox" data-config="legend.groupSettings.show" aria-label="Show group legend"></label>
+      <label><span>Show domains</span><input type="checkbox" data-config="legend.domains.show" aria-label="Show domain legend"></label>
+      <label><span>Symbol</span><select data-config="legend.symbol" aria-label="Legend symbol"><option value="circle">Circle</option><option value="square">Square</option><option value="arrow">Gene arrow</option></select></label>
+      <label><span>Symbol</span><select data-config="legend.domains.symbol" aria-label="Domain legend symbol"><option value="circle">Circle</option><option value="square">Square</option><option value="rectangle">Rectangle</option><option value="arrow">Gene arrow</option></select></label>
+      <label><span>Symbol scale</span><input type="number" min="0" step="any" data-config="legend.symbolScale" aria-label="Legend symbol scale"></label>
+      <label><span>Symbol scale</span><input type="number" min="0" step="any" data-config="legend.domains.symbolScale" aria-label="Domain legend symbol scale"></label>
+      <div class="gene-settings-pair">
+        <label><span>Border width</span><input type="number" min="0" step="any" data-config="legend.symbolBorderWidth" aria-label="Legend symbol border width"></label>
+        <label><span>Colour</span><input type="color" data-config="legend.symbolBorderColour" aria-label="Legend symbol border colour"></label>
+        <label><span>Border width</span><input type="number" min="0" step="any" data-config="legend.domains.symbolBorderWidth" aria-label="Domain legend symbol border width"></label>
+        <label><span>Colour</span><input type="color" data-config="legend.domains.symbolBorderColour" aria-label="Domain legend symbol border colour"></label>
+      </div>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Layout</strong>
+      <label><span>Columns</span><input type="number" step="any" data-config="legend.columns" aria-label="Columns"></label>
+      <label><span>Columns</span><input type="number" min="0" step="1" data-config="legend.domains.columns" aria-label="Domain legend columns"></label>
+      <div class="gene-settings-pair">
+        <label><span>Column width</span><input type="number" step="any" data-config="legend.columnWidth" aria-label="Column width"></label>
+        <label><span>Entry height</span><input type="number" step="any" data-config="legend.entryHeight" aria-label="Entry height"></label>
+        <label><span>Column width</span><input type="number" min="0" step="any" data-config="legend.domains.columnWidth" aria-label="Domain legend column width"></label>
+        <label><span>Entry height</span><input type="number" min="0" step="any" data-config="legend.domains.entryHeight" aria-label="Domain legend entry height"></label>
+      </div>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Text</strong>
+      <div class="gene-settings-pair">
+        <label><span>Font size</span><input type="number" step="any" data-config="legend.fontSize" aria-label="Font size"></label>
+        <label><span>Subtitle size</span><input type="number" step="any" data-config="legend.subtitleFontSize" aria-label="Subtitle size"></label>
+        <label><span>Font size</span><input type="number" min="0" step="any" data-config="legend.domains.fontSize" aria-label="Domain legend font size"></label>
+      </div>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Margins</strong>
+      <div class="gene-settings-pair">
+        <label><span>Left</span><input type="number" step="any" data-config="legend.marginLeft" aria-label="Left margin"></label>
+        <label><span>Top</span><input type="number" step="any" data-config="legend.marginTop" aria-label="Top margin"></label>
+      </div>
+    </div>
   </fieldset>
   <fieldset data-appearance-section="links">
     <legend>Links</legend>
@@ -183,27 +203,46 @@
   </fieldset>
   <fieldset data-appearance-section="scale-bars">
     <legend>Scale bars</legend>
-    <label><span>Show scale bar</span><input type="checkbox" data-config="scaleBar.show" aria-label="Show scale bar"></label>
-    <label><span>Base pairs</span><input type="number" step="any" data-config="scaleBar.basePair" aria-label="Base pairs"></label>
-    <label><span>Show identity bar</span><input type="checkbox" data-config="colourBar.show" aria-label="Show identity bar"></label>
-    <label><span>Minimum colour</span><input type="color" data-config="colourBar.minColour" aria-label="Minimum colour"></label>
-    <label><span>Maximum colour</span><input type="color" data-config="colourBar.maxColour" aria-label="Maximum colour"></label>
-    <label><span>Minimum source</span><select data-config="colourBar.domain.minMode" aria-label="Minimum source"><option value="fixed">Custom value</option><option value="data">Lowest identity in data</option></select></label>
-    <label><span>Minimum identity</span><input type="number" step="any" data-config="colourBar.domain.min" aria-label="Minimum identity" aria-describedby="colour-min-help"><small id="colour-min-help" class="setting-help" role="tooltip">Set the low end of the colour scale; links are not filtered.</small></label>
-    <label><span>Maximum source</span><select data-config="colourBar.domain.maxMode" aria-label="Maximum source"><option value="fixed">Custom value</option><option value="data">Highest identity in data</option></select></label>
-    <label><span>Maximum identity</span><input type="number" step="any" data-config="colourBar.domain.max" aria-label="Maximum identity" aria-describedby="colour-max-help"><small id="colour-max-help" class="setting-help" role="tooltip">Set the high end of the colour scale; links are not filtered.</small></label>
-    <details data-appearance-section="scale-bars">
-      <summary>Advanced</summary>
-      <label><span>Height</span><input type="number" step="any" data-config="scaleBar.height" aria-label="Height"></label>
-      <label><span>Font size</span><input type="number" step="any" data-config="scaleBar.fontSize" aria-label="Font size"></label>
-      <label><span>Stroke</span><input type="number" step="any" data-config="scaleBar.stroke" aria-label="Stroke"></label>
-      <label><span>Colour</span><input type="color" data-config="scaleBar.colour" aria-label="Colour"></label>
-      <label><span>Scale margin</span><input type="number" step="any" data-config="scaleBar.marginTop" aria-label="Scale margin"></label>
-      <label><span>Identity width</span><input type="number" step="any" data-config="colourBar.width" aria-label="Identity width"></label>
-      <label><span>Identity height</span><input type="number" step="any" data-config="colourBar.height" aria-label="Identity height"></label>
-      <label><span>Identity font size</span><input type="number" step="any" data-config="colourBar.fontSize" aria-label="Identity font size"></label>
-      <label><span>Identity margin</span><input type="number" step="any" data-config="colourBar.marginTop" aria-label="Identity margin"></label>
-    </details>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Scale bar</strong>
+      <label><span>Show scale bar</span><input type="checkbox" data-config="scaleBar.show" aria-label="Show scale bar"></label>
+      <label><span>Length (bp)</span><input type="number" step="any" data-config="scaleBar.basePair" aria-label="Base pairs"></label>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Appearance</strong>
+      <div class="gene-settings-pair">
+        <label><span>Height</span><input type="number" step="any" data-config="scaleBar.height" aria-label="Height"></label>
+        <label><span>Font size</span><input type="number" step="any" data-config="scaleBar.fontSize" aria-label="Font size"></label>
+        <label><span>Stroke width</span><input type="number" step="any" data-config="scaleBar.stroke" aria-label="Stroke"></label>
+        <label><span>Colour</span><input type="color" data-config="scaleBar.colour" aria-label="Colour"></label>
+      </div>
+      <label><span>Top margin</span><input type="number" step="any" data-config="scaleBar.marginTop" aria-label="Scale margin"></label>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Identity scale</strong>
+      <label><span>Show identity bar</span><input type="checkbox" data-config="colourBar.show" aria-label="Show identity bar"></label>
+      <div class="gene-settings-pair">
+        <label><span>Minimum colour</span><input type="color" data-config="colourBar.minColour" aria-label="Minimum colour"></label>
+        <label><span>Maximum colour</span><input type="color" data-config="colourBar.maxColour" aria-label="Maximum colour"></label>
+      </div>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Range</strong>
+      <label><span>Minimum</span><select data-config="colourBar.domain.minMode" aria-label="Minimum source"><option value="fixed">Custom</option><option value="data">Data</option></select></label>
+      <label><span>Minimum identity (0–1)</span><input type="number" step="any" data-config="colourBar.domain.min" aria-label="Minimum identity"><small class="setting-help" role="tooltip">Set the low end of the colour scale; links are not filtered.</small></label>
+      <label><span>Maximum</span><select data-config="colourBar.domain.maxMode" aria-label="Maximum source"><option value="fixed">Custom</option><option value="data">Data</option></select></label>
+      <label><span>Maximum identity (0–1)</span><input type="number" step="any" data-config="colourBar.domain.max" aria-label="Maximum identity"><small class="setting-help" role="tooltip">Set the high end of the colour scale; links are not filtered.</small></label>
+      <small class="settings-hint" data-identity-hint>Controls the colour scale; links are filtered separately.</small>
+    </div>
+    <div class="gene-settings-group" data-settings-group>
+      <strong>Appearance</strong>
+      <div class="gene-settings-pair">
+        <label><span>Width</span><input type="number" step="any" data-config="colourBar.width" aria-label="Identity width"></label>
+        <label><span>Height</span><input type="number" step="any" data-config="colourBar.height" aria-label="Identity height"></label>
+        <label><span>Font size</span><input type="number" step="any" data-config="colourBar.fontSize" aria-label="Identity font size"></label>
+        <label><span>Top margin</span><input type="number" step="any" data-config="colourBar.marginTop" aria-label="Identity margin"></label>
+      </div>
+    </div>
   </fieldset>
   <fieldset data-appearance-section="plot-navigation">
     <legend>Plot &amp; navigation</legend>

@@ -2598,3 +2598,23 @@ test("domain appearance controls update the real-domain plot", async ({ page }) 
   await panel.locator('[data-config="gene.domains.borderWidth"]').press("Tab");
   await expect(mark).toHaveAttribute("stroke-width", "2");
 });
+
+test("identity scale endpoints can independently use data or custom values", async ({ page }) => {
+  await page.evaluate(async () => {
+    await import("/dist/editor-appearance-panel.mjs");
+    const panel = document.createElement("clinker-appearance-panel");
+    panel.chart = chart; panel.section = "scale-bars"; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-appearance-panel");
+  const minimum = panel.getByRole("spinbutton", { name: "Minimum identity" });
+  const maximum = panel.getByRole("spinbutton", { name: "Maximum identity" });
+  const minMode = panel.locator('[data-config-path="colourBar.domain.minMode"]');
+  const maxMode = panel.locator('[data-config-path="colourBar.domain.maxMode"]');
+  await minMode.getByRole("button", { name: "Data" }).click();
+  await expect(minimum).toBeHidden(); await expect(maximum).toBeVisible();
+  await maxMode.getByRole("button", { name: "Data" }).click();
+  await minMode.getByRole("button", { name: "Custom" }).click();
+  await expect(minimum).toBeVisible(); await expect(maximum).toBeHidden();
+  await minimum.fill("0.2"); await minimum.press("Tab");
+  expect(await page.evaluate(() => chart.config().colourBar.domain)).toMatchObject({ minMode: "fixed", maxMode: "data", min: 0.2 });
+});
