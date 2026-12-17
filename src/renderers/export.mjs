@@ -1,5 +1,6 @@
 import { select } from "d3-selection";
 import { renderSvg } from "./svg.js";
+import { renderCanvas } from "./canvas.js";
 import { figureConfig } from "../ui/theme.mjs";
 import { appendLabelFilter } from "./svgSurface.mjs";
 
@@ -146,4 +147,42 @@ export async function captureChartViewportPng({ surface, overlay = null, collaps
       catch (error) { reject(error); }
     });
   } finally { canvas.width = canvas.height = 0; }
+}
+
+
+/** Render the complete committed scene in bounded Canvas tiles. */
+export async function renderTiledChartPng({ documentRef, scene, tree, config, scales, bounds, padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600, tileSize = 1024 }) {
+  for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
+    if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
+  }
+  if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
+  if (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 4096) throw new TypeError("PNG tileSize must be an integer between 64 and 4096.");
+  if (!scene || !bounds || !documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
+  const minX = bounds.minX - padding, minY = bounds.minY - padding;
+  const width = bounds.maxX - bounds.minX + 2 * padding, height = bounds.maxY - bounds.minY + 2 * padding;
+  if (!(width > 0) || !(height > 0) || ![minX, minY, width, height].every(Number.isFinite)) throw new Error("PNG export requires finite, positive figure dimensions.");
+  const factor = Math.min(scale, maxWidth / width, maxHeight / height);
+  const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
+  if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+  const result = documentRef.createElement("canvas"), tile = documentRef.createElement("canvas");
+  result.width = pixelWidth; result.height = pixelHeight;
+  const context = result.getContext("2d");
+  if (!context) throw new Error("Could not create a canvas for PNG export.");
+  try {
+    context.fillStyle = config.figureStyle.background; context.fillRect(0, 0, pixelWidth, pixelHeight);
+    // Extra pixels around each tile prevent clipped antialiasing at joins.
+    const bleed = 2;
+    for (let y = 0; y < pixelHeight; y += tileSize) for (let x = 0; x < pixelWidth; x += tileSize) {
+      const w = Math.min(tileSize, pixelWidth - x), h = Math.min(tileSize, pixelHeight - y);
+      renderCanvas({ canvas: tile, scene, tree, config, scales, pixelRatio: 1,
+        dimensions: { width: w + 2 * bleed, height: h + 2 * bleed },
+        camera: { x: -minX * factor - x + bleed, y: -minY * factor - y + bleed, k: factor },
+        suppressLocusHover: true });
+      context.drawImage(tile, bleed, bleed, w, h, x, y, w, h);
+    }
+    return await new Promise((resolve, reject) => {
+      try { result.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not encode the figure as PNG.")), "image/png"); }
+      catch (error) { reject(error); }
+    });
+  } finally { result.width = result.height = tile.width = tile.height = 0; }
 }

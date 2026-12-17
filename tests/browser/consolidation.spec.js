@@ -2829,6 +2829,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: PNG expor
   const result = await page.evaluate(async (renderer) => {
     if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
     chart.config({ plot: { renderer, transitionDuration: 100 }, gene: { domains: { show: false } } }); await chart.whenReady();
+    chart.exportSvg = () => { throw new Error("unexpected SVG export"); };
     const inspect = async (blob) => {
       const bytes = new Uint8Array(await blob.arrayBuffer()), bitmap = await createImageBitmap(blob);
       const canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
@@ -2896,4 +2897,35 @@ test("native WebGPU viewport PNG contains the rendered surface", async ({ page }
   });
   test.skip(result.status.state !== "active", "Native WebGPU is unavailable in this browser");
   expect(result.coloured).toBeGreaterThan(50);
+});
+
+test("full PNG tiles stitch without seams or camera changes", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    await chart.whenReady();
+    const data = structuredClone(input);
+    data.clusters[0].loci[0].genes[0].domains = [{ name: "Example", accession: "PF00001", start: 100, end: 500 }];
+    chart.config({ legend: { show: true, position: "bottom" }, gene: { domains: { show: true } } }); chart.data(data);
+    chart.exportSvg = () => { throw new Error("unexpected SVG export"); };
+    chart.camera({ x: -4000, y: -3000, k: 1 }); const before = JSON.stringify(chart.state());
+    const read = async (blob) => {
+      const bitmap = await createImageBitmap(blob), canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d"); ctx.drawImage(bitmap, 0, 0); bitmap.close(); return { width: canvas.width, height: canvas.height, data: ctx.getImageData(0, 0, canvas.width, canvas.height).data };
+    };
+    const tiled = await read(await chart.exportPng({ tileSize: 64, maxWidth: 800, maxHeight: 800 }));
+    const single = await read(await chart.exportPng({ tileSize: 1024, maxWidth: 800, maxHeight: 800 }));
+    let different = 0, coloured = 0, outside = 0, maxDiff = 0, significant = 0, significantSeam = 0; const samples = []; for (let i = 0; i < tiled.data.length; i += 4) {
+      if (tiled.data[i] !== single.data[i] || tiled.data[i + 1] !== single.data[i + 1] || tiled.data[i + 2] !== single.data[i + 2]) {
+        different++; const x = (i / 4) % tiled.width, y = Math.floor(i / 4 / tiled.width); const distance = Math.min(x % 64, 64 - x % 64, y % 64, 64 - y % 64); if (distance > 3) outside++;
+        const diff = Math.max(...[0, 1, 2].map((k) => Math.abs(tiled.data[i + k] - single.data[i + k]))); maxDiff = Math.max(maxDiff, diff); if (diff > 2) { significant++; if (distance <= 2) significantSeam++; if (samples.length < 15) samples.push([x, y, diff, distance]); }
+      }
+      if (tiled.data[i] < 240 || tiled.data[i + 1] < 240 || tiled.data[i + 2] < 240) coloured++;
+    }
+    let rejected = false; try { await chart.exportPng({ tileSize: 0 }); } catch (error) { rejected = error instanceof TypeError; }
+    return { width: tiled.width, height: tiled.height, singleWidth: single.width, singleHeight: single.height, different, coloured, outside, maxDiff, significant, significantSeam, samples, rejected, unchanged: before === JSON.stringify(chart.state()) };
+  });
+  expect(result.width).toBe(result.singleWidth); expect(result.height).toBe(result.singleHeight);
+  expect(result.coloured).toBeGreaterThan(100);
+  expect(result.significantSeam, JSON.stringify(result)).toBe(0);
+  expect(result.significant, JSON.stringify(result)).toBeLessThan(result.width * result.height * 0.0002);
+  expect(result.rejected && result.unchanged).toBeTruthy();
 });

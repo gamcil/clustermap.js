@@ -73,7 +73,7 @@ import {
   createLocusOffsetsPreview,
   createLocusTrimPreview,
 } from "../scene/preview.mjs";
-import { exportChartSvg, rasterizeChartPng, captureChartViewportPng } from "../renderers/export.mjs";
+import { exportChartSvg, renderTiledChartPng, captureChartViewportPng } from "../renderers/export.mjs";
 import { createChartRuntime } from "./runtime.js";
 import { createCanvasBackend } from "../renderers/canvasBackend.mjs";
 import { createWebGpuBackend } from "../renderers/webgpuBackend.mjs";
@@ -2234,16 +2234,20 @@ export default function clusterMap() {
       padding,
     });
   };
-  /** Export the complete committed figure as a PNG Blob. */
-  my.exportPng = async ({ padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600 } = {}) => {
+  /** Export the complete committed figure as a tiled PNG Blob. */
+  my.exportPng = async ({ padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600, tileSize = 1024 } = {}) => {
     if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
     for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
       if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
     }
-    const documentRef = container?.node()?.ownerDocument;
-    if (!documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
-    const svg = my.exportSvg({ padding });
-    return rasterizeChartPng(svg, { scale, maxWidth, maxHeight, documentRef });
+    if (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 4096) throw new TypeError("PNG tileSize must be an integer between 64 and 4096.");
+    const node = container?.node();
+    if (!node || !runtime.getScene()) throw new Error("Cannot export a PNG before the chart has rendered.");
+    finishLocusFlip();
+    const scene = runtime.getScene(), config = runtime.renderConfig, tree = plotData?.tree;
+    const bounds = figureSurface.bounds(node, scene, config, tree);
+    return renderTiledChartPng({ documentRef: node.ownerDocument, scene, tree, config, scales: runtime.scales, bounds,
+      padding, scale, maxWidth, maxHeight, tileSize });
   };
   /** Capture the current camera viewport from the active rendering surface. */
   my.exportViewportPng = async ({ scale = 1, maxWidth = 1600, maxHeight = 1600 } = {}) => {

@@ -489,7 +489,7 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `figureBounds()` | Read unpadded `{minX, minY, maxX, maxY}` in world coordinates; returns `null` before mounting or after destruction. |
 | `exportSvg({padding})` | Export the complete figure as an SVG string from any renderer. Padding defaults to 20. |
 | `exportViewportPng({scale, maxWidth, maxHeight})` | Capture the current camera viewport as a PNG Blob after rendering settles. |
-| `exportPng({padding, scale, maxWidth, maxHeight})` | Return a promise for a PNG Blob of the complete committed figure. Defaults: 20 units padding, scale 1, bounded to 1600 × 1600 pixels. |
+| `exportPng({padding, scale, maxWidth, maxHeight, tileSize})` | Render the complete committed figure in Canvas tiles and return a PNG Blob. Defaults: 20 units padding, scale 1, bounded to 1600 × 1600 pixels, with 1024-pixel tiles. |
 | `destroy()` | Release chart-owned handlers, animations, rendering resources and DOM. |
 
 For a tour, a host can use `chart.visibleData()?.clusters[0]?.loci[0]?.uid` to
@@ -743,14 +743,14 @@ continuous gestures. See [benchmark usage and limitations](bench/README.md).
 
 ### PNG previews
 
-`await chart.exportPng()` returns an `image/png` Blob suitable for a browser download or a headless runner. It exports the complete committed figure, independent of the current camera, selection, open menus and renderer. The figure is rasterized from the same SVG used by `exportSvg()`, so SVG and PNG use the same layout and figure background. It does not need to wait for an on-screen animation to finish; wait for `whenReady()` after loading the chart before exporting.
+`await chart.exportPng()` returns an `image/png` Blob suitable for a browser download or a headless runner. It exports the complete committed figure, independent of the current camera, selection, open menus and renderer. It uses the committed scene and figure background, rendering directly through the Canvas renderer in tiles regardless of the active display renderer. It does not construct an SVG or change the current camera. It does not need to wait for an on-screen animation to finish; wait for `whenReady()` after loading the chart before exporting.
 
 ```js
 const blob = await chart.exportPng({ maxWidth: 1400, maxHeight: 1000 });
 // In a browser: URL.createObjectURL(blob); in a headless runner: read blob.arrayBuffer().
 ```
 
-`scale` controls the requested pixel size relative to the figure's SVG dimensions. `maxWidth` and `maxHeight` preserve the aspect ratio and only reduce that size; increase them together with `scale` for a larger output. PNG export rejects invalid sizes and canvases above 16,384 pixels on either side or 64 million pixels in total. Like SVG export, it constructs the complete figure: very large link sets may take time and memory even when the PNG dimensions are bounded. For iterative previews, `await chart.exportViewportPng()` captures the current camera view at the chart surface size, bounded to 1600 × 1600 pixels by default. It waits for rendering and animations to settle. Canvas and WebGPU copy their current surface pixels (including the WebGPU overlay); SVG serializes the existing viewport rather than constructing a full-figure export. The capture uses the figure background throughout and excludes HTML controls, the minimap and editor panels. It respects camera position and zoom, so `chart.focus({ genes: [...] })` can frame a region first. `scale`, `maxWidth` and `maxHeight` have the same meaning and canvas limits as for `exportPng()`.
+`scale` controls the requested pixel size relative to the figure's SVG dimensions. `maxWidth` and `maxHeight` preserve the aspect ratio and only reduce that size; increase them together with `scale` for a larger output. PNG export rejects invalid sizes and canvases above 16,384 pixels on either side or 64 million pixels in total. The final PNG canvas must hold the complete output; very large images and dense link sets can still take time and memory. `tileSize` controls the intermediate tile dimension in pixels (64–4096, default 1024). Canvas text and bounds can differ slightly from SVG output. For iterative previews, `await chart.exportViewportPng()` captures the current camera view at the chart surface size, bounded to 1600 × 1600 pixels by default. It waits for rendering and animations to settle. Canvas and WebGPU copy their current surface pixels (including the WebGPU overlay); SVG serializes the existing viewport rather than constructing a full-figure export. The capture uses the figure background throughout and excludes HTML controls, the minimap and editor panels. It respects camera position and zoom, so `chart.focus({ genes: [...] })` can frame a region first. `scale`, `maxWidth` and `maxHeight` have the same meaning and canvas limits as for `exportPng()`.
 
 ### Waiting for the initial figure
 
