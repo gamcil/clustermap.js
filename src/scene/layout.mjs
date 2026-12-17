@@ -302,7 +302,7 @@ function buildChrome(bounds, genes, chrome, measureText = null) {
       const { column, row } = domainCell(index);
       return ({
       uid: `domain:${domain.key}`, kind: "domain", source: domain,
-      label: `${domain.name && domain.accession && domain.name !== domain.accession ? `${domain.name} (${domain.accession})` : domain.name || domain.accession || "Domain"}${domain.source ? ` · ${domain.source}` : ""}`,
+      label: `${domain.name && domain.accession && domain.name !== domain.accession ? `${domain.name} (${domain.accession})` : domain.name || domain.accession || "Domain"}${settings.showSource !== false && domain.source ? ` · ${domain.source}` : ""}`,
       colour: domain.colour, column, x: column * (settings.columnWidth || columnWidth),
       y: offset + row * domainStep, textX: domainHalfWidth + pad + 6,
       textY: domainBaseRadius + 1, fontSize: settings.fontSize || fontSize, symbol: domainSymbol,

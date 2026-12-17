@@ -57,3 +57,6 @@
 
 .cm-domain-sources { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; margin:6px 0; }
 .cm-domain-sources label { display:inline-flex; align-items:center; gap:5px; }
+
+.cm-domain-name { flex:0 1 auto; min-width:0; max-width:55%; }
+.cm-domain-name-suffix { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

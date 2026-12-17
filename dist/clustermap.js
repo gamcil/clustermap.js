@@ -9044,7 +9044,7 @@
         const { column, row } = domainCell(index);
         return ({
         uid: `domain:${domain.key}`, kind: "domain", source: domain,
-        label: `${domain.name && domain.accession && domain.name !== domain.accession ? `${domain.name} (${domain.accession})` : domain.name || domain.accession || "Domain"}${domain.source ? ` · ${domain.source}` : ""}`,
+        label: `${domain.name && domain.accession && domain.name !== domain.accession ? `${domain.name} (${domain.accession})` : domain.name || domain.accession || "Domain"}${settings.showSource !== false && domain.source ? ` · ${domain.source}` : ""}`,
         colour: domain.colour, column, x: column * (settings.columnWidth || columnWidth),
         y: offset + row * domainStep, textX: domainHalfWidth + pad + 6,
         textY: domainBaseRadius + 1, fontSize: settings.fontSize || fontSize, symbol: domainSymbol,
@@ -15815,6 +15815,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
       groupSettings: { show: field(true, "geometry") },
       domains: {
         show: field(true, "geometry"),
+        showSource: field(true, "geometry"),
         columns: field(1, "geometry", { positive: true, integer: true }),
         columnWidth: field(160, "geometry", { positive: true }),
         entryHeight: field(18, "geometry", { positive: true }),
@@ -20440,7 +20441,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         };
         if (annotationOverlay) annotationOverlay.update(annotationUiContext);
         else if (!annotationUiLoad) {
-          annotationUiLoad = import('./annotationOverlay.mjs?v=7d6870065af8').then(({ createAnnotationOverlay }) => {
+          annotationUiLoad = import('./annotationOverlay.mjs?v=be029b29aa34').then(({ createAnnotationOverlay }) => {
             if (!annotationUiContext) return;
             annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
               ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -20623,7 +20624,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
 
     function loadPlotUi() {
       if (plotOverlay) return Promise.resolve(plotOverlay);
-      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=7d6870065af8').then(({ createPlotOverlay }) => {
+      if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=be029b29aa34').then(({ createPlotOverlay }) => {
         if (!plotUiContext || !container) return null;
         plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
         plotOverlay.update(plotUiContext);

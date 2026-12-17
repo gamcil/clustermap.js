@@ -435,8 +435,26 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
         toggle.textContent = entry.open ? "▾" : "▸"; toggle.disabled = Boolean(this.#filter.trim());
         toggle.setAttribute("aria-label", `${entry.open ? "Collapse" : "Expand"} ${domain.name || domain.accession || "domain"}`); toggle.setAttribute("aria-expanded", String(entry.open));
         toggle.onclick = () => { if (this.#domainCollapsed.has(group.key)) this.#domainCollapsed.delete(group.key); else this.#domainCollapsed.add(group.key); refresh(); };
-        const title = this.ownerDocument.createElement("span"); title.className = "cm-feature-branch-label";
-        title.textContent = `${domain.name || domain.accession || "Domain"}${domain.source ? ` · ${domain.source}` : ""}${names.size > 1 ? " (names vary)" : ""} (${entry.count})`; first.append(toggle, title);
+        const name = this.ownerDocument.createElement("clinker-editable-field"); name.className = "cm-domain-name";
+        name.setAttribute("label", `Domain name for ${domain.name || domain.accession || "domain"}${domain.source ? ` (${domain.source})` : ""}`);
+        name.setAttribute("placeholder", "Domain name"); name.setAttribute("required", "");
+        name.value = domain.name || domain.accession || "";
+        let committingName = false;
+        name.addEventListener("value-commit", (event) => {
+          if (committingName) return;
+          const value = event.detail.value.trim();
+          if (!value) { name.setCustomValidity("Enter a domain name."); event.preventDefault(); return; }
+          const operations = group.occurrences.map(({ gene, index, domain: item }) => ({
+            type: "domains.update", geneId: gene.uid, index,
+            changes: { name: value, ...(!item.accession && !item.colour ? { colour: colourFor(item) } : {}) },
+          }));
+          committingName = true;
+          try { if (!this.#edit(() => this.#chart.patch(operations))) { name.setCustomValidity("Could not update domain name."); event.preventDefault(); } }
+          finally { committingName = false; }
+        });
+        const suffix = this.ownerDocument.createElement("span"); suffix.className = "cm-domain-name-suffix";
+        suffix.textContent = `${domain.source ? ` · ${domain.source}` : ""}${names.size > 1 ? " (names vary)" : ""} (${entry.count})`;
+        first.append(toggle, name, suffix);
         const hidden = group.occurrences.every(({ domain }) => domain.hidden);
         const mixed = !hidden && group.occurrences.some(({ domain }) => domain.hidden);
         first.append(visibilityButton(hidden, domain.name || domain.accession || "domain", () => this.#runEdit(() => this.#chart.patch(group.occurrences.map(({ gene, index }) => ({ type: "domains.update", geneId: gene.uid, index, changes: { hidden: !hidden } })))), mixed));

@@ -2135,7 +2135,7 @@ test("domains appear in a searchable, collapsible data table", async ({ page }) 
   const panel = page.locator("clinker-data-panel");
   await panel.locator('[data-kind-picker] button[value="domains"]').click();
   const table = panel.getByRole("region", { name: "Domains" });
-  await expect(table.getByText("Shared domain (2)")).toHaveCount(1);
+  await expect(table.locator(".cm-domain-branch").filter({ hasText: "Shared domain" })).toHaveCount(1);
   await expect(table.getByText("Start (0-based nt)")).toBeVisible();
   await expect(table.getByText("End (exclusive nt)")).toBeVisible();
   await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in a0" })).toBeAttached();
@@ -2156,9 +2156,9 @@ test("domains appear in a searchable, collapsible data table", async ({ page }) 
   await page.evaluate(() => chart.redo());
   await expect.poll(() => page.evaluate(() => chart.data().clusters[1].loci[0].genes[0].domains[0].colour)).toBe("#123456");
   await panel.getByRole("button", { name: "Collapse visible" }).click();
-  await expect(table.getByText("Shared domain (2)")).toBeVisible(); await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in a0" })).toHaveCount(0);
+  await expect(table.locator(".cm-domain-branch").filter({ hasText: "Shared domain" })).toBeVisible(); await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in a0" })).toHaveCount(0);
   await panel.getByRole("searchbox", { name: "Filter records" }).fill("PF00001");
-  await expect(table.getByText("Shared domain (2)")).toBeVisible(); await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in b0" })).toBeAttached();
+  await expect(table.locator(".cm-domain-branch").filter({ hasText: "Shared domain" })).toBeVisible(); await expect(table.getByRole("button", { name: "Edit Start offset for Shared domain in b0" })).toBeAttached();
 });
 
 test("position marker settings update live", async ({ page }) => {
@@ -2568,7 +2568,7 @@ test("real-domain demo shows imported Pfam domains and similarity links", async 
   const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
   const table = panel.getByRole("region", { name: "Domains" });
   await panel.locator("[data-filter] input").fill("PF00668.23");
-  await expect(table.getByText("Condensation · PFAM_domain (20)")).toBeVisible();
+  await expect(table.locator(".cm-domain-branch").filter({ hasText: "Condensation" })).toBeVisible();
   await expect(table.getByText("PF00668.23").first()).toBeVisible();
 });
 
@@ -2793,4 +2793,33 @@ test("plot settings remain above a higher-stacked host panel", async ({ page }) 
   const onTop = await menu.evaluate((node) => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.left + 10, box.top + 10)); });
   expect(onTop).toBeTruthy();
   await menu.getByRole("button", { name: "Close plot settings" }).click(); await expect(menu).toBeHidden();
+});
+
+test("domain group names update the legend and source labels are optional", async ({ page }) => {
+  await page.evaluate(async () => {
+    const data = structuredClone(input);
+    data.clusters[0].loci[0].genes[0].domains = [{ name: "Old name", source: "Pfam", start: 100, end: 500 }];
+    data.clusters[1].loci[0].genes[0].domains = [{ name: "Old name", source: "Pfam", start: 100, end: 500 }];
+    data.clusters[2].loci[0].genes[0].domains = [{ name: "Old name", source: "Other", start: 100, end: 500 }];
+    chart.config({ plot: { renderer: "svg" }, legend: { show: true, position: "bottom" }, gene: { domains: { show: true } } }); chart.data(data);
+    await import("/dist/editor-data-panel.mjs"); await import("/dist/editor-appearance-panel.mjs");
+    const panel = document.createElement("clinker-data-panel"); panel.chart = chart; document.body.append(panel);
+  });
+  const panel = page.locator("clinker-data-panel"); await panel.locator('[data-kind-picker] button[value="domains"]').click();
+  const field = panel.locator("clinker-editable-field").filter({ has: page.getByRole("button", { name: "Edit Domain name for Old name (Pfam)" }) });
+  const originalColour = await page.evaluate(() => [...document.querySelectorAll(".legend-label")].find((node) => node.textContent.includes("Old name · Pfam")).parentNode.querySelector(".legend-symbol").getAttribute("fill"));
+  await field.hover(); await field.getByRole("button", { name: "Edit Domain name for Old name (Pfam)" }).click();
+  const input = panel.getByRole("textbox", { name: "Domain name for Old name (Pfam)" }); await input.fill("New name"); await input.press("Enter");
+  const state = await page.evaluate(() => ({ domains: chart.data().clusters.map((cluster) => cluster.loci[0].genes[0].domains[0]), labels: [...document.querySelectorAll(".legend-label")].map((node) => node.textContent), colour: [...document.querySelectorAll(".legend-label")].find((node) => node.textContent.includes("New name · Pfam")).parentNode.querySelector(".legend-symbol").getAttribute("fill") }));
+  expect(state.domains.map((domain) => domain.name)).toEqual(["New name", "New name", "Old name"]);
+  expect(state.colour).toBe(originalColour); expect(state.labels).toContain("New name · Pfam");
+  await page.evaluate(() => chart.undo());
+  expect(await page.evaluate(() => chart.data().clusters[0].loci[0].genes[0].domains[0].name)).toBe("Old name");
+  await page.evaluate(() => chart.redo());
+  await page.evaluate(() => { const panel = document.createElement("clinker-appearance-panel"); panel.chart = chart; panel.section = "legend"; document.body.append(panel); });
+  const settings = page.locator("clinker-appearance-panel"); await settings.locator("[data-legend-tabs]").getByRole("button", { name: "Domains" }).click();
+  await settings.getByRole("checkbox", { name: "Show domain source in legend" }).uncheck();
+  const after = await page.evaluate(() => { const project = chart.exportProject(); const svg = chart.exportSvg(); chart.loadProject(project); return { svg, settings: chart.config().legend.domains.showSource, labels: [...document.querySelectorAll(".legend-label")].map((node) => node.textContent) }; });
+  expect(after.settings).toBe(false); expect(after.labels).toContain("New name"); expect(after.labels).not.toContain("New name · Pfam");
+  expect(after.svg).toContain(">New name</text>");
 });

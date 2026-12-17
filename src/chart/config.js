@@ -63,6 +63,7 @@ export const configSchema = {
     groupSettings: { show: field(true, "geometry") },
     domains: {
       show: field(true, "geometry"),
+      showSource: field(true, "geometry"),
       columns: field(1, "geometry", { positive: true, integer: true }),
       columnWidth: field(160, "geometry", { positive: true }),
       entryHeight: field(18, "geometry", { positive: true }),
