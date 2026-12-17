@@ -14,7 +14,7 @@ test("gene domains render, flip, pack and survive project restoration", async (t
       const { ClusterMap } = await import("/dist/clustermap.mjs");
       const data = await (await fetch("/fixtures/domains-example.json")).json();
       const locus = data.clusters[0].loci[0];
-      const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 } });
+      const chart = ClusterMap().config({ plot: { renderer, transitionDuration: 0 }, gene: { domains: { show: true } } });
       d3.select("#plot").datum(data).call(chart); await chart.whenReady();
       const bitmap = () => [...document.querySelectorAll("#plot canvas.clusterMapCanvas, #plot canvas.clusterMapWebGpuOverlay")].map((canvas) => canvas.toDataURL());
       const paths = () => [...new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml").querySelectorAll("polygon.geneDomain")]

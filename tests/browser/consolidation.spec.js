@@ -26,7 +26,7 @@ test.beforeEach(async ({ page }) => {
     input.config = { updateGroups: false };
     input.groups = [0, 1, 2].map((index) => ({ uid: index, label: `Group ${index}`,
       genes: clusters.map(({ uid }) => `${uid}${index}`) }));
-    window.chart = ClusterMap().config({ plot: { transitionDuration: 0, adaptiveResolution: false, fontFamily: "Arial" },
+    window.chart = ClusterMap().config({ gene: { domains: { show: true } }, plot: { transitionDuration: 0, adaptiveResolution: false, fontFamily: "Arial" },
       tree: { width: 160, leafGuide: { show: true } }, legend: { show: false },
       cluster: { hideLocusLabels: true, labelAlignment: "left" } });
     d3.select("#plot").datum(input).call(chart);
@@ -2723,4 +2723,38 @@ test("idle rejects if the chart is destroyed during a pending edit", async ({ pa
     try { await pending; return "resolved"; } catch (error) { return error.name; }
   });
   expect(outcome).toBe("AbortError");
+});
+
+test("domain fill modes respond consistently to domain and source visibility", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { ClusterMap } = await import("/dist/clustermap.mjs");
+    const defaults = ClusterMap().config().gene.domains;
+    const data = structuredClone(input);
+    data.clusters[0].loci[0].genes[0].domains = [{ name: "Domain", source: "Pfam", start: 100, end: 500 }];
+    chart.config({ plot: { renderer: "svg" }, gene: { domains: { show: true, geneFill: "neutral", hiddenSources: [] } } });
+    chart.data(data);
+    const fills = () => {
+      const xml = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      return [...xml.querySelectorAll("polygon.genePolygon")].map((node) => node.getAttribute("fill"));
+    };
+    const neutral = fills();
+    chart.config({ gene: { domains: { hiddenSources: ["Pfam"] } } }); const hiddenSource = fills();
+    const saved = chart.exportProject();
+    chart.config({ gene: { domains: { geneFill: "mixed", hiddenSources: [] } } }); const mixed = fills();
+    chart.config({ gene: { domains: { hiddenSources: ["Pfam"] } } }); const mixedHidden = fills();
+    chart.config({ gene: { domains: { show: false, geneFill: "neutral" } } }); const off = fills();
+    chart.loadProject(saved); const restored = fills();
+    return { defaults: { show: defaults.show, geneFill: defaults.geneFill }, neutral, hiddenSource, mixed, mixedHidden, off, restored };
+  });
+  expect(result.defaults).toEqual({ show: false, geneFill: "neutral" });
+  expect(result.neutral.every((fill) => fill === "#eeeeee")).toBeTruthy();
+  expect(result.hiddenSource).toEqual(result.neutral);
+  expect(result.mixed.filter((fill) => fill === "#eeeeee")).toHaveLength(1);
+  expect(result.mixedHidden).toEqual(result.off);
+  expect(result.restored).toEqual(result.neutral);
+  await page.evaluate(async () => { await import("/dist/editor-appearance-panel.mjs"); const panel = document.createElement("clinker-appearance-panel"); panel.chart = chart; panel.section = "genes"; document.body.append(panel); });
+  const choices = page.locator('clinker-appearance-panel clinker-view-switcher[data-config-path="gene.domains.geneFill"]');
+  for (const label of ["Group", "Neutral", "Mixed"]) await expect(choices.getByRole("button", { name: label, exact: true })).toBeVisible();
+  await choices.getByRole("button", { name: "Mixed", exact: true }).click();
+  expect(await page.evaluate(() => chart.config().gene.domains.geneFill)).toBe("mixed");
 });

@@ -1,6 +1,6 @@
 import { i as installDataEditorStyle, a as installStyle, h as createSequenceFeature, j as featureEditor, s as sbolFeatureGlyphs, k as defineAnnotationDataForm, l as createAnnotationPanel, f as defineAnnotationEditor } from './editor/editor-263bfcf3.mjs';
 import { j as createActionRunner, h as colourHex, p as createControls, o as classifyControl } from './editor/trimIndicators-44f1c5f6.mjs';
-import { d as defineAppearancePanel } from './editor/appearance-panel-84f29c55.mjs';
+import { d as defineAppearancePanel } from './editor/appearance-panel-2cfe1aa0.mjs';
 
 /** Test world bounds after applying a preview translation. */
 

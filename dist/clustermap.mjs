@@ -44,7 +44,10 @@ function clipEdge(points, edge, keepLeft, axis = 0) {
   return output;
 }
 function domainGeneFill(gene, settings, fallback) {
-  return settings?.show !== false && settings?.geneFill === "neutral" && gene.domains?.some((domain) => domainVisible(domain, settings)) ? "#eeeeee" : fallback;
+  if (settings?.show === false) return fallback;
+  if (settings?.geneFill === "neutral") return "#eeeeee";
+  if (settings?.geneFill === "mixed" && gene.domains?.some((domain) => domainVisible(domain, settings))) return "#eeeeee";
+  return fallback;
 }
 function geneDomainPolygons(gene, { local = false, previous = null, target = null, progress = 1, colours = null, settings = {} } = {}) {
   const domains = gene?.source?.domains;
@@ -15879,7 +15882,7 @@ const configSchema = {
   },
   feature: { size: field(1, "geometry", { positive: true }) },
   gene: {
-    domains: { show: field(true, "geometry"), hiddenSources: field([], "geometry", { kind: "domainSources" }), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("group", "geometry", { choices: ["group", "neutral"] }) },
+    domains: { show: field(false, "geometry"), hiddenSources: field([], "geometry", { kind: "domainSources" }), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("neutral", "geometry", { choices: ["group", "neutral", "mixed"] }) },
     shape: {
       bodyHeight: field(12, "geometry"),
       tipHeight: field(5, "geometry"),
@@ -20415,7 +20418,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=82c216b0f764').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=cecc43b3c28a').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -20598,7 +20601,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=82c216b0f764').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=cecc43b3c28a').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);

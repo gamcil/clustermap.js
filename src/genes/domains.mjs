@@ -44,7 +44,10 @@ function clipEdge(points, edge, keepLeft, axis = 0) {
   return output;
 }
 export function domainGeneFill(gene, settings, fallback) {
-  return settings?.show !== false && settings?.geneFill === "neutral" && gene.domains?.some((domain) => domainVisible(domain, settings)) ? "#eeeeee" : fallback;
+  if (settings?.show === false) return fallback;
+  if (settings?.geneFill === "neutral") return "#eeeeee";
+  if (settings?.geneFill === "mixed" && gene.domains?.some((domain) => domainVisible(domain, settings))) return "#eeeeee";
+  return fallback;
 }
 export function geneDomainPolygons(gene, { local = false, previous = null, target = null, progress = 1, colours = null, settings = {} } = {}) {
   const domains = gene?.source?.domains;

@@ -22,7 +22,7 @@ Genes with domain segments must have a forward or reverse strand.
 receive the same default colour; a CSS `colour` overrides it. Inset segments
 are clipped to the gene arrow; the optional overlaid style can extend beyond
 it. Later segments draw over earlier overlapping segments.
-Set `gene.domains.show` to `false` to hide all segments. Set `gene.domains.hiddenSources` to source strings to hide them independently of individual visibility; use an empty string for domains without a source. Segments are retained
+Domains are hidden by default; set `gene.domains.show` to `true` to display them. With domains shown, the default `geneFill: "neutral"` uses a neutral fill for every gene, independently of domain coverage or source visibility. Choose `"group"` for homology colours throughout, or `"mixed"` to use neutral fill only for genes with visible domains. Turning domains off restores homology colours. Set `gene.domains.hiddenSources` to source strings to hide them independently of individual visibility; use an empty string for domains without a source. Segments are retained
 in chart data and exported projects, and shown in exported SVG. SVG segments
 include a title containing the name or accession.
 

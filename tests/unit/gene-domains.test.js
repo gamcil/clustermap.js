@@ -42,7 +42,14 @@ test("overlaid domain height and neutral gene fill respect visibility", () => {
   assert.equal(domainGeneFill(item.source, { geneFill: "neutral" }, "purple"), "#eeeeee");
   assert.equal(domainGeneFill(item.source, { show: false, geneFill: "neutral" }, "purple"), "purple");
   item.source.domains[0].hidden = true;
-  assert.equal(domainGeneFill(item.source, { geneFill: "neutral" }, "purple"), "purple");
+  assert.equal(domainGeneFill(item.source, { geneFill: "neutral" }, "purple"), "#eeeeee");
+  assert.equal(domainGeneFill({ domains: [] }, { geneFill: "neutral" }, "purple"), "#eeeeee");
+  assert.equal(domainGeneFill(item.source, { geneFill: "mixed" }, "purple"), "purple");
+  item.source.domains[0].hidden = false; item.source.domains[0].source = "Pfam";
+  assert.equal(domainGeneFill(item.source, { geneFill: "mixed" }, "purple"), "#eeeeee");
+  assert.equal(domainGeneFill(item.source, { geneFill: "mixed", hiddenSources: ["Pfam"] }, "purple"), "purple");
+  assert.equal(domainGeneFill(item.source, { geneFill: "neutral", hiddenSources: ["Pfam"] }, "purple"), "#eeeeee");
+  assert.equal(domainGeneFill(item.source, { geneFill: "group" }, "purple"), "purple");
 });
 
 test("domain records reject out-of-range and non-integer gene offsets", () => {

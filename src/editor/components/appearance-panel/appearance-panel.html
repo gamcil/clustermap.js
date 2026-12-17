@@ -185,7 +185,7 @@
       <strong>Domains</strong>
       <label><span>Show domains</span><input type="checkbox" data-config="gene.domains.show" aria-label="Show gene domains"></label>
       <label><span>Style</span><select data-config="gene.domains.style" aria-label="Domain style"><option value="overlay">Overlaid</option><option value="inset">Inset</option></select></label>
-      <label><span>Gene fill</span><select data-config="gene.domains.geneFill" aria-label="Gene fill with domains"><option value="group">Group colour</option><option value="neutral">Neutral</option></select></label>
+      <label><span>Gene fill</span><select data-config="gene.domains.geneFill" aria-label="Gene fill with domains" aria-describedby="domain-fill-help"><option value="group">Group</option><option value="neutral">Neutral</option><option value="mixed">Mixed</option></select><small id="domain-fill-help" class="setting-help" role="tooltip">Neutral applies to every gene. Mixed uses neutral only for genes with visible domains.</small></label>
       <label><span>Height</span><input type="number" min="0.1" max="4" step="0.1" data-config="gene.domains.height" aria-label="Domain height relative to gene arrow"></label>
       <div class="gene-settings-pair">
         <label><span>Border width</span><input type="number" min="0" max="5" step="0.1" data-config="gene.domains.borderWidth" aria-label="Domain border width"></label>
