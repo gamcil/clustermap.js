@@ -1,3 +1,4 @@
+import { showTopLayer, hideTopLayer } from "../ui/topLayer.mjs";
 import { worldPoint } from "../scene/camera.mjs";
 import { textAsset, installStyle } from "../ui/assets.mjs";
 import { installDataEditorStyle } from "../editor/shared/styles.mjs";
@@ -69,7 +70,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
     hideTooltip();
     if (!menuState && !hovered && frame.hidden && addFrame.hidden) return;
     const previous = menuState, opener = previous?.opener;
-    menuState = null; hovered = null; menu.hidden = true; frame.hidden = true; addFrame.hidden = true;
+    menuState = null; hovered = null; hideTopLayer(menu); menu.hidden = true; frame.hidden = true; addFrame.hidden = true;
     menu.replaceChildren();
     for (const button of [edit, hiddenButton, add]) button.setAttribute("aria-expanded", "false");
     if (returnFocus && opener === edit && previous?.kind === "panel") { hovered = previous.uid; showFrame(hovered); }
@@ -97,7 +98,7 @@ export function createAnnotationOverlay({ container, getData, patch, annotationA
     const closeButton = element("button", "", row); closeButton.type = "button";
     closeButton.textContent = "×"; closeButton.setAttribute("aria-label", "Close annotation settings");
     closeButton.onclick = () => close(true);
-    menu.hidden = false;
+    menu.hidden = false; showTopLayer(menu);
     return menuState;
   };
   const screenArea = (area, surface) => {

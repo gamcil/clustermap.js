@@ -1,3 +1,4 @@
+import { showTopLayer, hideTopLayer } from "../ui/topLayer.mjs";
 import { installDataEditorStyle } from "../editor/shared/styles.mjs";
 import { defineAppearancePanel } from "../editor/components/appearance-panel/appearance-panel.js";
 import { classifyControl } from "../ui/controls.mjs";
@@ -81,7 +82,7 @@ export function createPlotOverlay({ container, chart }) {
     const hadMenu = Boolean(active);
     chart.previewSequenceFeature(null);
     featureDrag = null; selectedFeature = null; handle.hidden = true;
-    active = null; placing = false; menu.hidden = true; menu.replaceChildren(); frame.hidden = true; current = null;
+    active = null; placing = false; hideTopLayer(menu); menu.hidden = true; menu.replaceChildren(); frame.hidden = true; current = null;
     if (focus && hadMenu) (opener?.isConnected ? opener : surface)?.focus?.({ preventScroll: true });
     opener = null; anchor = null;
   };
@@ -128,7 +129,7 @@ export function createPlotOverlay({ container, chart }) {
     appearance.section = active.section || null; appearance.scopeSections = active.sections || null;
     appearance.scopePaths = active.paths || null; appearance.scopePrefix = active.prefix || null;
     appearance.chart = chart; menu.append(appearance);
-    menu.hidden = false;
+    menu.hidden = false; showTopLayer(menu);
     positionMenu();
     frame.hidden = true;
   };
@@ -139,7 +140,7 @@ export function createPlotOverlay({ container, chart }) {
     anchor = { left: event.clientX, right: event.clientX, top: event.clientY };
     menu.replaceChildren(); menu.setAttribute("aria-label", "Sequence feature settings");
     menu.append(featureEditor({ chart, document: doc, locusId: locus.source.uid, featureId, position, onDone: () => close() }));
-    menu.hidden = false; frame.hidden = true;
+    menu.hidden = false; showTopLayer(menu); frame.hidden = true;
     const selectedLocus = context.getScene().loci.get(locus.source.uid);
     locateHandle(selectedLocus, selectedLocus?.source.features?.find((feature) => feature.uid === featureId));
     const config = chart.config(), camera = context.getCamera(), surfaceRect = surface.getBoundingClientRect();
@@ -247,7 +248,7 @@ export function createPlotOverlay({ container, chart }) {
       anchor = button.getBoundingClientRect(); menu.replaceChildren(); menu.setAttribute("aria-label", "Place sequence feature");
       const instruction = doc.createElement("p"); instruction.textContent = "Click a locus to place the feature, or press Escape to cancel.";
       const cancel = doc.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel"; cancel.onclick = () => close(true);
-      menu.append(instruction, cancel); menu.hidden = false; placing = true; positionMenu(); return true;
+      menu.append(instruction, cancel); menu.hidden = false; showTopLayer(menu); placing = true; positionMenu(); return true;
     },
     refresh() { cache = null; if (!active) hide(); },
     dispose() { clearTimeout(timer); detach(); menuObserver?.disconnect(); win.removeEventListener("click", outside); win.removeEventListener("keydown", escape); menu.remove(); frame.remove(); handle.remove(); },

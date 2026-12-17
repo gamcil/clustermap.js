@@ -4,6 +4,7 @@ import { color } from "d3-color";
 import { create, select } from "d3-selection";
 import { createTreeControls } from "../tree/controls.mjs";
 import { prepareUi } from "./controls.mjs";
+import { showTopLayer, hideTopLayer } from "./topLayer.mjs";
 import { visibilityIcon } from "./visibilityIcon.mjs";
 
 export function createHtmlOverlay({
@@ -21,6 +22,7 @@ export function createHtmlOverlay({
 
   const hide = (returnFocus = false) => {
     if (windowRef) select(windowRef).on(clickEvent, null).on(keyEvent, null);
+    hideTopLayer(tooltip.node());
     tooltip.style("opacity", 0).style("pointer-events", "none").attr("aria-hidden", "true").property("inert", true);
     const wasTreeMenu = treeMenu;
     treeMenu = false;
@@ -53,6 +55,7 @@ export function createHtmlOverlay({
     prepareUi(contents.node());
     tooltip.html("").append(() => contents.node());
     tooltip.attr("aria-hidden", null).property("inert", false).style("position", "fixed");
+    showTopLayer(tooltip.node());
     position(event);
     // Register as soon as the menu opens. Waiting until the pointer enters
     // the tooltip leaves context menus unable to dismiss on an outside click.
@@ -84,9 +87,11 @@ export function createHtmlOverlay({
         const section = card.append("details").attr("class", "cm-gene-domain");
         section.on("toggle", () => { if (!tooltip.property("inert")) position(originEvent); });
         const summary = section.append("summary");
+        const title = summary.append("span").attr("class", "cm-domain-title");
+        const setTitle = () => { const value = [domain.name, domain.accession, domain.source].filter(Boolean).join(" · ") || "Domain"; title.text(value).attr("title", value); };
+        setTitle();
         const swatch = summary.append("span").attr("class", "cm-domain-swatch").attr("aria-hidden", "true")
           .style("background-color", actions.domainColour(domain, domainColours));
-        const title = summary.append("span").attr("class", "cm-domain-title").text([domain.name, domain.accession, domain.source].filter(Boolean).join(" · ") || "Domain");
         const visibility = card.append("button").attr("type", "button").attr("class", "cm-domain-visibility");
         const icon = visibilityIcon(tooltip.node().ownerDocument, Boolean(domain.hidden));
         visibility.node().append(icon);
@@ -110,7 +115,7 @@ export function createHtmlOverlay({
             const next = type === "number" ? (raw === "" ? NaN : Number(raw)) : raw.trim() || null;
             try {
               actions.updateDomain(gene, index, { [key]: next }); status.text("");
-              title.text([domain.name, domain.accession, domain.source].filter(Boolean).join(" · ") || "Domain");
+              setTitle();
               swatch.style("background-color", actions.domainColour(domain, actions.domainColours()));
               updateVisibility();
               if (key === "start" || key === "end") list.selectAll(".cm-gene-domain-card").sort(orderDomains);

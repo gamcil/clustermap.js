@@ -2758,3 +2758,39 @@ test("domain fill modes respond consistently to domain and source visibility", a
   await choices.getByRole("button", { name: "Mixed", exact: true }).click();
   expect(await page.evaluate(() => chart.config().gene.domains.geneFill)).toBe("mixed");
 });
+
+test("gene menus stay above host panels and keep domain controls visible", async ({ page }) => {
+  await page.evaluate(async () => {
+    const data = structuredClone(input);
+    data.clusters[0].loci[0].genes[0].domains = [{ name: "Very long domain name that must not push its controls outside the menu", accession: "PF00001.123456789", source: "An exceptionally long source annotation", start: 100, end: 500 }];
+    chart.data(data); await chart.whenReady();
+    document.querySelector("#plot").style.transform = "translateZ(0)";
+  });
+  const gene = await page.evaluate(() => chart.screenBounds({ genes: ["a0"] }));
+  await page.mouse.click((gene.left + gene.right) / 2, (gene.top + gene.bottom) / 2, { button: "right" });
+  const menu = page.locator("#plot div.tooltip"), card = menu.locator(".cm-gene-domain-card");
+  await expect(card).toBeVisible();
+  const layout = await card.evaluate((node) => {
+    const list = node.parentElement, title = node.querySelector(".cm-domain-title"), swatch = node.querySelector(".cm-domain-swatch"), eye = node.querySelector(".cm-domain-visibility");
+    const bounds = list.getBoundingClientRect(), swatchBox = swatch.getBoundingClientRect(), eyeBox = eye.getBoundingClientRect();
+    return { clipped: title.scrollWidth > title.clientWidth, title: title.title, listScroll: list.scrollWidth - list.clientWidth,
+      swatchVisible: swatchBox.right <= bounds.right && swatchBox.left >= bounds.left, eyeVisible: eyeBox.right <= bounds.right && eyeBox.left >= bounds.left };
+  });
+  expect(layout.clipped && layout.swatchVisible && layout.eyeVisible).toBeTruthy();
+  expect(layout.listScroll).toBe(0); expect(layout.title).toContain("exceptionally long source");
+  await page.evaluate(() => { const blocker = document.createElement("div"); blocker.style.cssText = "position:fixed;inset:0;z-index:9999;background:#000"; document.body.append(blocker); });
+  const onTop = await menu.evaluate((node) => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.left + 10, box.top + 10)); });
+  expect(onTop).toBeTruthy();
+  await card.getByRole("button", { name: /Hide Very long domain/ }).click();
+  await expect(card.getByRole("button", { name: /Show Very long domain/ })).toBeVisible();
+});
+
+test("plot settings remain above a higher-stacked host panel", async ({ page }) => {
+  await page.evaluate(() => { document.querySelector("#plot").style.transform = "translateZ(0)"; });
+  const edit = page.getByRole("button", { name: "Edit plot", exact: true }); await edit.focus(); await edit.click();
+  const menu = page.getByRole("dialog", { name: "Plot settings" }); await expect(menu).toBeVisible();
+  await page.evaluate(() => { const blocker = document.createElement("div"); blocker.style.cssText = "position:fixed;inset:0;z-index:9999;background:#000"; document.body.append(blocker); });
+  const onTop = await menu.evaluate((node) => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.left + 10, box.top + 10)); });
+  expect(onTop).toBeTruthy();
+  await menu.getByRole("button", { name: "Close plot settings" }).click(); await expect(menu).toBeHidden();
+});

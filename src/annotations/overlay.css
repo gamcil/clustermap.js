@@ -9,7 +9,8 @@
 .cm-annotation-add button { top:50%; right:50%; transform:translate(50%,-50%); font-size:22px; width:32px; height:32px; }
 .cm-annotation-actions { display:flex; gap:5px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin-top:8px; padding-top:8px; }
 .cm-annotation-menu p { font-size:11px; color:var(--cm-muted,var(--_cm-muted,#607086)); }
-:is(.cm-annotation-menu,.cm-plot-edit-menu) { z-index:5; width:280px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; }
+:is(.cm-annotation-menu,.cm-plot-edit-menu):popover-open { inset:auto; margin:0; }
+:is(.cm-annotation-menu,.cm-plot-edit-menu) { z-index:1000; width:280px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; }
 .cm-plot-edit-menu:has(clinker-appearance-panel[data-multi-section]),
 .cm-plot-edit-menu:is([data-settings-target="legend"], [data-settings-target="scaleBar"], [data-settings-target="colourBar"]) { width:360px; }
 :is(.cm-annotation-menu,.cm-plot-edit-menu) header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
