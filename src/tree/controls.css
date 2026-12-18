@@ -28,3 +28,6 @@
 .cm-tree-controls [role=status] { color:var(--cm-danger,var(--_cm-danger,#a13c46)); margin:6px 0 0; }
 
 .cm-tree-controls .cm-tree-scope { margin:0 0 6px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }
+
+.cm-tree-controls .cm-tree-ladder { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.cm-tree-controls .cm-tree-ladder > span { flex:1; min-width:100%; font-weight:600; }

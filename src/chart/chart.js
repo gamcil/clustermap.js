@@ -1971,6 +1971,10 @@ export default function clusterMap() {
     scheduleScenePaint(); return my;
   };
   my.rotateTreeNode = (uid) => { cancelTreePresentationPreview(); rendererInteractions.rotateTreeNode(uid); return my; };
+  /** Recursively order a clade by descendant leaf count. */
+  my.ladderizeTree = ({ nodeId, direction = "ascending" } = {}) => my.patch([
+    { type: "tree.ladderize", ...(nodeId === undefined ? {} : { nodeId }), direction },
+  ]);
   /** Transient tree styles; patch commits once, null cancels the preview. */
   my.previewTreePresentation = (operations, { lineOnly = false } = {}) => {
     const tree = model.data?.tree;

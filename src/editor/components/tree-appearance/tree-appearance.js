@@ -78,6 +78,8 @@ class TreeAppearance extends HTMLElementBase {
       if (!this.#emit("collapse-height", null)) this.#collapseHeight = this.#collapseOriginalHeight = previous;
       this.#sync();
     };
+    root.querySelector("[data-ladder-ascending]").onclick = () => this.#emit("ladderize", "ascending");
+    root.querySelector("[data-ladder-descending]").onclick = () => this.#emit("ladderize", "descending");
     root.querySelector("[data-reset]").onclick = () => this.#emit("reset-styles");
     root.querySelector("[data-reset-root]").onclick = () => this.#emit("reset-rooting");
     this.#slider.oninput = () => {
@@ -97,7 +99,7 @@ class TreeAppearance extends HTMLElementBase {
     catch { compatible = false; }
     if (!this.#collapsePreview) this.#collapseHeight = this.#collapseOriginalHeight = tree.presentation?.collapseCut?.height ?? 0;
     const collapseLine = this.#collapsePreview ? this.#state?.collapseLine : tree.presentation?.collapseCut?.showLine !== false;
-    this.#state = { policy, height, compatible, visibleRows, collapseStops: collapseSliderScale(tree), collapseLine, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
+    this.#state = { policy, height, compatible, visibleRows, canLadderize: Boolean(tree.nodes.find((node) => node.uid === tree.root)?.children), collapseStops: collapseSliderScale(tree), collapseLine, canRoot: canRerootTree(tree), canResetRoot: Boolean(tree.rooting),
       hasCollapsedRows: Object.values(tree.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed),
       canReset: Boolean(Object.keys(tree.presentation?.nodes || {}).length || Object.keys(tree.presentation?.subtrees || {}).length) };
     this.#previewing = false; this.#sync();
@@ -126,6 +128,7 @@ class TreeAppearance extends HTMLElementBase {
     if (!this.#state) return;
     const { policy, height, compatible, visibleRows, canReset, canRoot, canResetRoot } = this.#state, root = this.shadowRoot;
     root.querySelector("fieldset").hidden = !compatible;
+    for (const button of root.querySelectorAll("[data-ladder-ascending], [data-ladder-descending]")) button.disabled = !this.#state.canLadderize;
     root.querySelector("[data-collapse]").hidden = false;
     root.querySelector("[data-collapse-options]").hidden = !compatible;
     const collapseHeight = root.querySelector("[data-collapse-height]"), collapseSlider = root.querySelector("[data-collapse-slider]");

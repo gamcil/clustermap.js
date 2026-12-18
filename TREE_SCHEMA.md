@@ -229,6 +229,25 @@ Tree geometry is shared across SVG, Canvas and WebGPU; static SVG exports
 include branches, support labels and annotations. Newick parsing, leaf matching
 and tree inference belong to the host application.
 
+## Ladderization
+
+Use **Small first** or **Large first** in Tree settings to order the whole tree,
+or use the same controls in an internal node's context menu to order its
+clade. Each internal node is sorted recursively by the number of descendant
+leaves. Equal-sized child clades retain their current relative order. Hidden
+and collapsed rows still count as leaves; ladderization does not change the
+underlying topology, branch lengths, or styles.
+
+```js
+chart.ladderizeTree({ direction: "ascending" }); // whole tree, small first
+chart.ladderizeTree({ nodeId: "node-2", direction: "descending" });
+chart.patch([{ type: "tree.ladderize", nodeId: "node-2", direction: "ascending" }]);
+```
+
+Omit `nodeId` to target the root. Both directions are undoable and are saved
+in projects as the resulting child order. Resetting a rerooted tree restores
+its saved pre-reroot ordering, as with other ordering edits after rerooting.
+
 ## Rerooting
 
 Right-click an internal node or a cluster label and choose **Root here**. The

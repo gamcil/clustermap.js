@@ -2969,3 +2969,29 @@ for (const savedScale of [15, 30]) test(`project offsets survive repeated reload
   nearEntries(result.changedScale.clusterOffsets, result.reference.clusterOffsets.map(([id, value]) => [id, value * 2]));
   nearEntries(result.changedScale.locusOffsets, result.reference.locusOffsets.map(([id, value]) => [id, value * 2]));
 });
+
+test("tree and node menus ladderize in both directions with undo and project reload", async ({ page }) => {
+  const order = () => page.evaluate(() => chart.state().clusterOrder);
+  const bounds = await page.evaluate(() => chart.screenBounds({ tree: true }));
+  await page.mouse.move((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+  await page.getByRole("button", { name: "Edit tree", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Tree settings" });
+  await dialog.getByRole("button", { name: "Small first" }).click();
+  await expect.poll(order).toEqual(["c", "a", "b"]);
+  await page.evaluate(() => chart.undo());
+  expect(await order()).toEqual(["a", "b", "c"]);
+  await page.evaluate(() => chart.redo());
+  expect(await order()).toEqual(["c", "a", "b"]);
+  await dialog.getByRole("button", { name: "Large first" }).click();
+  await expect.poll(order).toEqual(["a", "b", "c"]);
+  await page.keyboard.press("Escape");
+  const root = await page.locator("circle.tree-node").first().boundingBox();
+  await page.mouse.click(root.x + root.width / 2, root.y + root.height / 2, { button: "right" });
+  const nodeMenu = page.getByRole("group", { name: "Tree node settings" });
+  await nodeMenu.getByRole("button", { name: "Small first" }).click();
+  await expect.poll(order).toEqual(["c", "a", "b"]);
+  await page.evaluate(() => { const saved = chart.exportProject(); chart.loadProject(saved); });
+  expect(await order()).toEqual(["c", "a", "b"]);
+  await page.evaluate(() => chart.ladderizeTree({ direction: "descending" }));
+  expect(await order()).toEqual(["a", "b", "c"]);
+});

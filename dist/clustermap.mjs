@@ -11676,12 +11676,18 @@ const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 const types = new Set(["tree.presentation.update", "tree.presentation.reset", "tree.presentation.restore"]);
 const isTreePresentationOperation = (operation) => types.has(operation?.type);
-const isTreeTopologyOperation = (operation) => ["tree.reroot", "tree.reroot.reset", "tree.restore"].includes(operation?.type);
+const isTreeTopologyOperation = (operation) => ["tree.reroot", "tree.reroot.reset", "tree.ladderize", "tree.restore"].includes(operation?.type);
 const isTreeOperation = (operation) => isTreePresentationOperation(operation) || isTreeTopologyOperation(operation);
 
 function normalizeTreeOperation(tree, operation) {
   if (!tree) fail$2("tree edits require a loaded tree.");
   if (isTreeTopologyOperation(operation)) {
+    if (operation.type === "tree.ladderize") {
+      const nodeId = operation.nodeId ?? tree.root;
+      if (typeof nodeId !== "string" || !treeMetrics(tree).nodes.get(nodeId)?.children) fail$2("ladderization requires a known internal node.");
+      if (!["ascending", "descending"].includes(operation.direction)) fail$2("ladderization direction must be ascending or descending.");
+      return { type: operation.type, nodeId, direction: operation.direction };
+    }
     if (operation.type === "tree.reroot") {
       if (typeof operation.nodeId !== "string" || !operation.nodeId.trim()) fail$2("rerooting requires a nodeId.");
       return { type: operation.type, nodeId: operation.nodeId };
@@ -11745,9 +11751,25 @@ function mergeSparse(previous, changes) {
   return Object.fromEntries(entries);
 }
 
+// Sort by descendant tip count, retaining the existing relative order of ties.
+function ladderize(tree, nodeId, direction) {
+  const copy = structuredClone(tree), nodes = new Map(copy.nodes.map((node) => [node.uid, node]));
+  const visit = (uid) => {
+    const node = nodes.get(uid);
+    if (!node.children) return 1;
+    const entries = node.children.map((child, index) => ({ child, index, count: visit(child) }));
+    entries.sort((a, b) => (direction === "ascending" ? a.count - b.count : b.count - a.count) || a.index - b.index);
+    node.children = entries.map(({ child }) => child);
+    return entries.reduce((sum, entry) => sum + entry.count, 0);
+  };
+  visit(nodeId);
+  return copy;
+}
+
 function applyTreeOperation(tree, operation) {
   if (isTreeTopologyOperation(operation)) {
-    const next = operation.type === "tree.reroot" ? rerootTree(tree, operation.nodeId)
+    const next = operation.type === "tree.ladderize" ? ladderize(tree, operation.nodeId, operation.direction)
+      : operation.type === "tree.reroot" ? rerootTree(tree, operation.nodeId)
       : operation.type === "tree.reroot.reset" ? resetTreeRoot(tree) : structuredClone(operation.tree);
     for (const key of Object.keys(tree)) delete tree[key];
     Object.assign(tree, next);
@@ -12650,7 +12672,7 @@ function createActionRunner(report) {
   };
 }
 
-const css = ".cm-tree-controls { --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; width:280px; max-width:calc(100vw - 40px); max-height:75vh; overflow:auto; font:inherit; font-size:12px; line-height:1.4; color:inherit; text-align:left; }\n.cm-tree-controls * { box-sizing:border-box; }\n.cm-tree-controls .cm-tree-content { display:flex; flex-direction:column; align-items:stretch; gap:10px; }\n.cm-tree-controls .cm-tree-content > * { min-width:0; }\n.cm-tree-controls .cm-tree-primary { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }\n.cm-tree-controls .cm-tree-primary > .cm-tree-row { flex-basis:100%; margin-top:2px; }\n.cm-tree-controls .cm-tree-row { display:flex; align-items:center; gap:6px; margin:0; }\n.cm-tree-controls .cm-tree-row > span { flex:1; min-width:0; }\n.cm-tree-controls input[type=number] { width:52px; min-width:0; }\n.cm-tree-controls input[type=color] { width:24px; height:20px; }\n.cm-tree-controls input[type=checkbox] { width:12px; height:12px; margin:0; }\n.cm-tree-controls .cm-tree-heading { font-size:12px; font-weight:600; margin-bottom:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }\n.cm-tree-controls details { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls details[open] { padding-bottom:2px; }\n.cm-tree-controls .cm-tree-branch-head, .cm-tree-controls .cm-tree-branch-row { display:grid; grid-template-columns:minmax(0,1fr) 32px 52px 26px; column-gap:8px; align-items:center; }\n.cm-tree-controls .cm-tree-branch-head { margin-top:7px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:10px; }\n.cm-tree-controls .cm-tree-branch-row { margin-top:6px; }\n.cm-tree-controls .cm-tree-branch-row input[type=color] { justify-self:center; }\n.cm-tree-controls .cm-tree-reset { width:26px; min-height:26px; padding:0; }\n.cm-tree-controls .cm-tree-wide { display:block; }\n.cm-tree-controls .cm-tree-wide > span { display:block; margin:5px 0; }\n.cm-tree-controls .cm-tree-wide input { width:100%; }\n.cm-tree-controls .cm-tree-format { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }\n.cm-tree-controls .cm-tree-format .cm-tree-row { gap:4px; }\n.cm-tree-controls .cm-tree-separator { border:0; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin:6px 0; }\n.cm-tree-controls .cm-tree-actions { display:flex; gap:8px; padding-top:9px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls [role=status]:empty { display:none; }\n.cm-tree-controls [role=status] { color:var(--cm-danger,var(--_cm-danger,#a13c46)); margin:6px 0 0; }\n\n.cm-tree-controls .cm-tree-scope { margin:0 0 6px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }\n";
+const css = ".cm-tree-controls { --_cm-control-height:26px; --_cm-control-padding:3px 7px; --_cm-control-radius:4px; width:280px; max-width:calc(100vw - 40px); max-height:75vh; overflow:auto; font:inherit; font-size:12px; line-height:1.4; color:inherit; text-align:left; }\n.cm-tree-controls * { box-sizing:border-box; }\n.cm-tree-controls .cm-tree-content { display:flex; flex-direction:column; align-items:stretch; gap:10px; }\n.cm-tree-controls .cm-tree-content > * { min-width:0; }\n.cm-tree-controls .cm-tree-primary { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }\n.cm-tree-controls .cm-tree-primary > .cm-tree-row { flex-basis:100%; margin-top:2px; }\n.cm-tree-controls .cm-tree-row { display:flex; align-items:center; gap:6px; margin:0; }\n.cm-tree-controls .cm-tree-row > span { flex:1; min-width:0; }\n.cm-tree-controls input[type=number] { width:52px; min-width:0; }\n.cm-tree-controls input[type=color] { width:24px; height:20px; }\n.cm-tree-controls input[type=checkbox] { width:12px; height:12px; margin:0; }\n.cm-tree-controls .cm-tree-heading { font-size:12px; font-weight:600; margin-bottom:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }\n.cm-tree-controls details { border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls details[open] { padding-bottom:2px; }\n.cm-tree-controls .cm-tree-branch-head, .cm-tree-controls .cm-tree-branch-row { display:grid; grid-template-columns:minmax(0,1fr) 32px 52px 26px; column-gap:8px; align-items:center; }\n.cm-tree-controls .cm-tree-branch-head { margin-top:7px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:10px; }\n.cm-tree-controls .cm-tree-branch-row { margin-top:6px; }\n.cm-tree-controls .cm-tree-branch-row input[type=color] { justify-self:center; }\n.cm-tree-controls .cm-tree-reset { width:26px; min-height:26px; padding:0; }\n.cm-tree-controls .cm-tree-wide { display:block; }\n.cm-tree-controls .cm-tree-wide > span { display:block; margin:5px 0; }\n.cm-tree-controls .cm-tree-wide input { width:100%; }\n.cm-tree-controls .cm-tree-format { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; }\n.cm-tree-controls .cm-tree-format .cm-tree-row { gap:4px; }\n.cm-tree-controls .cm-tree-separator { border:0; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); margin:6px 0; }\n.cm-tree-controls .cm-tree-actions { display:flex; gap:8px; padding-top:9px; border-top:1px solid var(--cm-border,var(--_cm-border,#e5e9ef)); }\n.cm-tree-controls [role=status]:empty { display:none; }\n.cm-tree-controls [role=status] { color:var(--cm-danger,var(--_cm-danger,#a13c46)); margin:6px 0 0; }\n\n.cm-tree-controls .cm-tree-scope { margin:0 0 6px; color:var(--cm-muted,var(--_cm-muted,#687586)); font-size:11px; }\n\n.cm-tree-controls .cm-tree-ladder { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }\n.cm-tree-controls .cm-tree-ladder > span { flex:1; min-width:100%; font-weight:600; }\n";
 
 /** Controls for a single tree node and its subtree. */
 function createTreeControls({ tree, config, patch, rotate, clusters = [], nodeUid = null,
@@ -12736,6 +12758,12 @@ function createTreeControls({ tree, config, patch, rotate, clusters = [], nodeUi
     scope.setAttribute("role", "note");
     if (!nodesById.get(uid).children) { onResize?.(); return; }
     button(primary, "Rotate branches", () => rotate(uid));
+    const ladder = element("div", host, undefined, "cm-tree-ladder");
+    element("span", ladder, "Ladderize clade");
+    const small = button(ladder, "Small first", () => patch([{ type: "tree.ladderize", nodeId: uid, direction: "ascending" }]));
+    small.title = "Order smaller descendant clades first";
+    const large = button(ladder, "Large first", () => patch([{ type: "tree.ladderize", nodeId: uid, direction: "descending" }]));
+    large.title = "Order larger descendant clades first";
     const collapsed = input(primary, "Collapse subtree", "checkbox", tree.presentation?.subtrees?.[uid]?.collapsed);
     collapsed.onchange = () => {
       if (!run(() => patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
@@ -20596,7 +20624,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=1b012b70f9f5').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=cf68f6f5f248').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -20779,7 +20807,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=1b012b70f9f5').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=cf68f6f5f248').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);
@@ -21211,6 +21239,10 @@ function clusterMap() {
     scheduleScenePaint(); return my;
   };
   my.rotateTreeNode = (uid) => { cancelTreePresentationPreview(); rendererInteractions.rotateTreeNode(uid); return my; };
+  /** Recursively order a clade by descendant leaf count. */
+  my.ladderizeTree = ({ nodeId, direction = "ascending" } = {}) => my.patch([
+    { type: "tree.ladderize", ...(nodeId === undefined ? {} : { nodeId }), direction },
+  ]);
   /** Transient tree styles; patch commits once, null cancels the preview. */
   my.previewTreePresentation = (operations, { lineOnly = false } = {}) => {
     const tree = model.data?.tree;

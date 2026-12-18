@@ -460,6 +460,7 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `whenIdle()` | Wait for committed rendering, animations, GPU work and a browser paint opportunity after an edit. |
 | `anchorGene(geneId, {position, flipMismatchedLoci})` | Align matching genes at `left`, `centre` (default) or `right`; optionally flip mismatched loci (default `false`). Returns affected cluster/gene offsets and flipped locus IDs. The nearest matching gene per other cluster is selected before flipping; each selected locus is flipped at most once. Undoable. |
 | `setOffsets({clusters, loci})` | Set horizontal offsets as `[ID, value]` pairs in figure units; one undoable edit. |
+| `ladderizeTree({nodeId, direction})` | Recursively order a clade by descendant leaf count; omit `nodeId` for the whole tree. Direction is `"ascending"` (default) or `"descending"`. Undoable. |
 | `reorderClusters(ids)` | Set a complete cluster ID order as an undoable edit, subject to tree constraints. |
 | `whenReady()` | Wait for the initial interactive drawing and a browser paint opportunity after mounting or loading data. Rejects if replaced, destroyed, or rendering fails. |
 | `rendererStatus()` | Read requested and active renderer, initialization/fallback state and fallback reason; returns `null` before mounting. WebGPU changes emit a `renderer.change` event. |

@@ -7,12 +7,18 @@ const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 const types = new Set(["tree.presentation.update", "tree.presentation.reset", "tree.presentation.restore"]);
 export const isTreePresentationOperation = (operation) => types.has(operation?.type);
-export const isTreeTopologyOperation = (operation) => ["tree.reroot", "tree.reroot.reset", "tree.restore"].includes(operation?.type);
+export const isTreeTopologyOperation = (operation) => ["tree.reroot", "tree.reroot.reset", "tree.ladderize", "tree.restore"].includes(operation?.type);
 export const isTreeOperation = (operation) => isTreePresentationOperation(operation) || isTreeTopologyOperation(operation);
 
 export function normalizeTreeOperation(tree, operation) {
   if (!tree) fail("tree edits require a loaded tree.");
   if (isTreeTopologyOperation(operation)) {
+    if (operation.type === "tree.ladderize") {
+      const nodeId = operation.nodeId ?? tree.root;
+      if (typeof nodeId !== "string" || !treeMetrics(tree).nodes.get(nodeId)?.children) fail("ladderization requires a known internal node.");
+      if (!["ascending", "descending"].includes(operation.direction)) fail("ladderization direction must be ascending or descending.");
+      return { type: operation.type, nodeId, direction: operation.direction };
+    }
     if (operation.type === "tree.reroot") {
       if (typeof operation.nodeId !== "string" || !operation.nodeId.trim()) fail("rerooting requires a nodeId.");
       return { type: operation.type, nodeId: operation.nodeId };
@@ -76,9 +82,25 @@ function mergeSparse(previous, changes) {
   return Object.fromEntries(entries);
 }
 
+// Sort by descendant tip count, retaining the existing relative order of ties.
+function ladderize(tree, nodeId, direction) {
+  const copy = structuredClone(tree), nodes = new Map(copy.nodes.map((node) => [node.uid, node]));
+  const visit = (uid) => {
+    const node = nodes.get(uid);
+    if (!node.children) return 1;
+    const entries = node.children.map((child, index) => ({ child, index, count: visit(child) }));
+    entries.sort((a, b) => (direction === "ascending" ? a.count - b.count : b.count - a.count) || a.index - b.index);
+    node.children = entries.map(({ child }) => child);
+    return entries.reduce((sum, entry) => sum + entry.count, 0);
+  };
+  visit(nodeId);
+  return copy;
+}
+
 export function applyTreeOperation(tree, operation) {
   if (isTreeTopologyOperation(operation)) {
-    const next = operation.type === "tree.reroot" ? rerootTree(tree, operation.nodeId)
+    const next = operation.type === "tree.ladderize" ? ladderize(tree, operation.nodeId, operation.direction)
+      : operation.type === "tree.reroot" ? rerootTree(tree, operation.nodeId)
       : operation.type === "tree.reroot.reset" ? resetTreeRoot(tree) : structuredClone(operation.tree);
     for (const key of Object.keys(tree)) delete tree[key];
     Object.assign(tree, next);

@@ -91,6 +91,12 @@ export function createTreeControls({ tree, config, patch, rotate, clusters = [],
     scope.setAttribute("role", "note");
     if (!nodesById.get(uid).children) { onResize?.(); return; }
     button(primary, "Rotate branches", () => rotate(uid));
+    const ladder = element("div", host, undefined, "cm-tree-ladder");
+    element("span", ladder, "Ladderize clade");
+    const small = button(ladder, "Small first", () => patch([{ type: "tree.ladderize", nodeId: uid, direction: "ascending" }]));
+    small.title = "Order smaller descendant clades first";
+    const large = button(ladder, "Large first", () => patch([{ type: "tree.ladderize", nodeId: uid, direction: "descending" }]));
+    large.title = "Order larger descendant clades first";
     const collapsed = input(primary, "Collapse subtree", "checkbox", tree.presentation?.subtrees?.[uid]?.collapsed);
     collapsed.onchange = () => {
       if (!run(() => patch([{ type: "tree.presentation.update", scope: "subtree", ids: [uid],
