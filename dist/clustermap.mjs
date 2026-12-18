@@ -16935,6 +16935,8 @@ return {
   measureClusterLabel,
   setChartIndex,
   setChartState,
+  // Project offsets are already expressed in the restored configuration scale.
+  adoptConfiguredScale() { scales.x.range([0, config.plot.scaleFactor]); },
   scales,
   updateScales,
   getScene,
@@ -21091,6 +21093,9 @@ function clusterMap() {
     runtime.configure(snapshot.config, prepared.tree);
     if (target) container = select(target).attr("width", "100%").attr("height", "100%");
     installData(replacement);
+    // Saved offsets are already expressed at the project's scale. Do not
+    // reproject them from the scale of the previously mounted chart.
+    runtime.adoptConfiguredScale();
     container.datum(prepared);
     hasInitialView = Boolean(snapshot.state);
     clearHistory(false);

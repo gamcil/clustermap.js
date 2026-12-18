@@ -479,6 +479,8 @@ return {
   measureClusterLabel,
   setChartIndex,
   setChartState,
+  // Project offsets are already expressed in the restored configuration scale.
+  adoptConfiguredScale() { scales.x.range([0, config.plot.scaleFactor]); },
   scales,
   updateScales,
   getScene,

@@ -2929,3 +2929,43 @@ test("full PNG tiles stitch without seams or camera changes", async ({ page }) =
   expect(result.significant, JSON.stringify(result)).toBeLessThan(result.width * result.height * 0.0002);
   expect(result.rejected && result.unchanged).toBeTruthy();
 });
+
+for (const savedScale of [15, 30]) test(`project offsets survive repeated reloads at scale ${savedScale}`, async ({ page }) => {
+  const result = await page.evaluate(async (savedScale) => {
+    chart.config({ plot: { renderer: "svg", transitionDuration: 0, scaleFactor: savedScale } });
+    chart.setOffsets({ loci: [["locus-b", 240]], clusters: [["c", 135]] });
+    chart.anchorGene("a0", { position: "right" });
+    chart.setOffsets({ clusters: [["c", 135]] });
+    const positions = (map, node) => {
+      const box = node.getBoundingClientRect(), gene = map.screenBounds({ genes: ["b0"] });
+      return { left: gene.left - box.left, top: gene.top - box.top, right: gene.right - box.left, bottom: gene.bottom - box.top };
+    };
+    const reference = chart.state(), referenceBounds = chart.figureBounds(), referencePosition = positions(chart, document.querySelector("#plot"));
+    let project = JSON.parse(JSON.stringify(chart.exportProject()));
+    chart.config({ plot: { scaleFactor: savedScale === 15 ? 45 : 15 } });
+    const cycles = [];
+    for (let i = 0; i < 2; i++) {
+      chart.loadProject(project); await chart.whenReady();
+      cycles.push({ state: chart.state(), bounds: chart.figureBounds(), position: positions(chart, document.querySelector("#plot")) });
+      project = JSON.parse(JSON.stringify(chart.exportProject()));
+    }
+    const host = document.createElement("div"); host.style.cssText = "width:1500px;height:850px"; document.body.append(host);
+    const { ClusterMap } = await import("/dist/clustermap.mjs");
+    const fresh = ClusterMap(); fresh.loadProject(project, { container: host }); await fresh.whenReady();
+    const freshState = fresh.state(), freshBounds = fresh.figureBounds(), freshPosition = positions(fresh, host);
+    fresh.config({ plot: { scaleFactor: savedScale * 2 } }); const changedScale = fresh.state(); fresh.destroy(); host.remove();
+    return { reference, referenceBounds, referencePosition, cycles, freshState, freshBounds, freshPosition, changedScale };
+  }, savedScale);
+  const nearEntries = (actual, expected) => {
+    expect(actual.map(([id]) => id)).toEqual(expected.map(([id]) => id));
+    actual.forEach(([, value], index) => expect(value).toBeCloseTo(expected[index][1], 8));
+  };
+  const check = ({ state, bounds, position }) => {
+    nearEntries(state.clusterOffsets, result.reference.clusterOffsets); nearEntries(state.locusOffsets, result.reference.locusOffsets);
+    for (const key of ["minX", "maxX", "minY", "maxY"]) expect(bounds[key]).toBeCloseTo(result.referenceBounds[key], 7);
+    for (const key of ["left", "top", "right", "bottom"]) expect(position[key]).toBeCloseTo(result.referencePosition[key], 7);
+  };
+  result.cycles.forEach(check); check({ state: result.freshState, bounds: result.freshBounds, position: result.freshPosition });
+  nearEntries(result.changedScale.clusterOffsets, result.reference.clusterOffsets.map(([id, value]) => [id, value * 2]));
+  nearEntries(result.changedScale.locusOffsets, result.reference.locusOffsets.map(([id, value]) => [id, value * 2]));
+});
