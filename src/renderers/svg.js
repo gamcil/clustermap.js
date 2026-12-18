@@ -1,4 +1,5 @@
 import { select } from "d3-selection";
+import { geneLabelText } from "../genes/labels.mjs";
 import { drag } from "d3-drag";
 import { plotSelectionOptions } from "../interaction/controller.mjs";
 import { linkColours } from "../links/style.mjs";
@@ -578,9 +579,10 @@ function updateGenes(selection, scene, config, scales, highlightGeneIds) {
     .style("pointer-events", "none");
   selection
     .select("text.geneLabel")
-    .text((gene) => gene.label || gene.name || gene.uid)
-    .attr("dy", { top: "-0.4em", middle: "0.4em", bottom: "0.8em" }[config.gene.label.position])
-    .attr("display", config.gene.label.show ? "inherit" : "none")
+    .text((gene) => geneLabelText(gene, config.gene.label, scene))
+    .attr("dy", null)
+    .attr("dominant-baseline", { top: "text-after-edge", middle: "central", bottom: "text-before-edge" }[config.gene.label.position])
+    .attr("display", (gene) => geneLabelText(gene, config.gene.label, scene) ? "inherit" : "none")
     .attr("transform", (gene) => {
       const label = geneLayout(gene)?.label;
       return label ? `translate(${label.x}, ${label.y}) rotate(${label.rotation})` : null;

@@ -1687,3 +1687,57 @@ test("large compact link editor pages, filters and keeps selections across pages
   await expect(panel.locator("[data-link-page-label]")).toContainText("1 matching links");
   await expect(panel.locator(".cm-editor__row--links")).toHaveCount(1);
 });
+
+test("gene labels use the selected source and persistent, validated union of targets", async ({ page }) => {
+  await selectionFixture(page, "svg");
+  const result = await page.evaluate(() => {
+    chart.config({ gene: { label: { show: true, name: "group", rotation: 0 } } });
+    chart.selection({ kind: "clusters", ids: ["a"] });
+    chart.labelGenes({ clusters: ["a"] });
+    chart.labelGenes({ loci: ["locus-b"] });
+    chart.labelGenes({ genes: ["gene-c"] });
+    const selection = chart.selection();
+    const beforeInvalid = JSON.stringify(chart.exportProject());
+    let invalid = false;
+    try { chart.labelGenes({ genes: ["gene-d", "missing"] }); } catch { invalid = true; }
+    const unchanged = beforeInvalid === JSON.stringify(chart.exportProject());
+    chart.patch([{ type: "groups.update", ids: ["alpha"], changes: { label: "Renamed family" } }]);
+    const svg = chart.exportSvg();
+    const labels = [...new DOMParser().parseFromString(svg, "image/svg+xml").querySelectorAll("text.geneLabel")]
+      .filter((node) => node.getAttribute("display") !== "none").map((node) => node.textContent);
+    const scope = chart.geneLabelScope();
+    const project = JSON.parse(JSON.stringify(chart.exportProject()));
+    chart.undo();
+    const undoSvg = chart.exportSvg();
+    chart.redo();
+    chart.loadProject(project);
+    return { scope, selection, invalid, unchanged, labels, undoSvg, reloaded: chart.geneLabelScope(), svg: chart.exportSvg() };
+  });
+  expect(result.scope).toEqual({ mode: "selected", clusters: ["a"], loci: ["locus-b"], genes: ["gene-c"] });
+  expect(result.selection).toEqual({ kind: "clusters", ids: ["a"] });
+  expect(result.invalid && result.unchanged).toBeTruthy();
+  expect(result.labels).toContain("Renamed family");
+  expect(result.labels).toContain("Beta");
+  expect(result.labels).not.toContain("Gamma");
+  expect(result.undoSvg).toContain("Alpha");
+  expect(result.reloaded).toEqual(result.scope);
+  expect(result.svg).toContain("Renamed family");
+});
+
+for (const renderer of ["svg", "canvas", "webgpu"]) {
+  test(`${renderer}: scoped group labels survive figure exports`, async ({ page }) => {
+    await selectionFixture(page, renderer);
+    const result = await page.evaluate(async () => {
+      chart.config({ gene: { label: { name: "group", position: "bottom", rotation: 0 } } });
+      chart.labelGenes({ genes: ["gene-a"] });
+      await chart.whenIdle();
+      const svg = new DOMParser().parseFromString(chart.exportSvg(), "image/svg+xml");
+      const visible = [...svg.querySelectorAll("text.geneLabel")].filter((node) => node.getAttribute("display") !== "none");
+      const png = await chart.exportPng({ maxWidth: 400, maxHeight: 400 });
+      return { labels: visible.map((node) => node.textContent), type: png.type, size: png.size };
+    });
+    expect(result.labels).toEqual(["Alpha"]);
+    expect(result.type).toBe("image/png");
+    expect(result.size).toBeGreaterThan(100);
+  });
+}

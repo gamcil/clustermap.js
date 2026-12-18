@@ -477,6 +477,8 @@ otherwise noted. Data/project replacement requires a mounted chart.
 | `clearHistory()` | Clear both history stacks; history retains at most 100 edits. |
 | `on("change", listener)` | Subscribe to chart changes; returns an unsubscribe function. |
 | `highlight(ids)` / `highlight()` | Set / read gene highlights. Pass `{genes, links}` to highlight both kinds, or `[]` to clear. |
+| `geneLabelScope(scope)` / `geneLabelScope()` | Set / read the persistent label scope; validates supplied cluster, locus and gene IDs. Undoable. |
+| `labelGenes({clusters, loci, genes})` | Add IDs to the selected label scope and enable labels in one undoable edit, preserving selection. |
 | `selection({kind, ids})` / `selection()` | Set / read transient plot selection; `kind` is `"loci"` or `"clusters"`. Only one kind is active. |
 | `locusSelection(ids)` / `locusSelection()` | Set / read loci selected for batch operations. |
 | `clusterSelection(ids)` / `clusterSelection()` | Set / read clusters selected for batch reordering and removal. |
@@ -676,6 +678,27 @@ SVG `getBBox()` is not guaranteed.
 - `colourBar.domain`: `min`/`max` are identities from 0 to 1. Set `minMode` or
   `maxMode` to `"data"` for inferred bounds. Colours clamp outside the domain;
   `link.threshold` controls visibility separately.
+
+Gene labels use `gene.label.name` (`"uid"`, `"name"`, `"label"` or
+`"group"`); a missing field or an ungrouped gene produces no label. Group
+labels follow the displayed group label and update when it changes. Other
+existing top-level gene metadata fields can be selected through the API.
+Duplicate group membership is rejected when loading data.
+
+`gene.label.scope` defaults to `{mode: "all", clusters: [], loci: [], genes: []}`.
+Use `mode: "selected"` to label the union of the listed stable IDs. An empty
+selected scope displays no labels; switch back to `"all"` to label all genes.
+`labelGenes` adds targets to the current selected scope, while `geneLabelScope`
+sets the supplied scope fields. Both preserve the transient plot selection.
+The figure editor provides actions on the plot selection and on selected gene
+rows, and the Genes settings show the active scope and can clear it. Scope and
+source are saved in projects and participate in undo/redo.
+
+```js
+chart.config({ gene: { label: { name: "group" } } });
+chart.labelGenes({ clusters: ["cluster-a"], loci: ["locus-b"], genes: ["gene-c"] });
+chart.geneLabelScope({ mode: "all", clusters: [], loci: [], genes: [] });
+```
 
 ### Data operations
 

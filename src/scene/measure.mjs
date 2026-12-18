@@ -1,3 +1,4 @@
+import { geneLabelText, geneLabelBaseline } from "../genes/labels.mjs";
 import { layoutTree } from "../tree/layout.mjs";
 import { includeBounds } from "./bounds.mjs";
 import { figureBoundsForChrome } from "./layout.mjs";
@@ -59,19 +60,17 @@ export function measureClusterNameBounds(context, scene, config, uid) {
   return { minX: x + box.minX, maxX: x + box.maxX, minY: y + box.minY, maxY: y + box.maxY };
 }
 
-/** Gene text uses an SVG baseline offset that rotates with the label. */
-function geneLabelBounds(gene, config, measureText, preview = null) {
+/** Ink bounds of a displayed gene label. */
+function geneLabelBounds(gene, config, measureText, scene, preview = null) {
+  const text = geneLabelText(gene.source, config.gene.label, scene);
+  if (!text) return null;
   const geometry = geneGeometryForPreview(preview, gene), offsets = previewOffsetsForLocus(preview, gene.locus);
   const { x, y, rotation } = gene.label;
-  const dy = config.plot.renderer === "svg" ? ({ top: -.4, middle: .4, bottom: .8 }[config.gene.label.position] || 0) * config.gene.label.fontSize : 0;
-  const radians = rotation * Math.PI / 180;
-  const labelX = (geometry.labelX ?? gene.locus.x + x) + offsets.x - Math.sin(radians) * dy;
-  const labelY = gene.locus.y + y + offsets.y + Math.cos(radians) * dy;
-  const box = textBounds(gene.source.label || gene.source.name || gene.source.uid,
-    { fontSize: config.gene.label.fontSize, fontFamily: config.plot.fontFamily,
-      anchor: config.gene.label.anchor, rotation }, measureText);
-  return { minX: labelX + box.minX, maxX: labelX + box.maxX,
-    minY: labelY + box.minY, maxY: labelY + box.maxY };
+  const labelX = (geometry.labelX ?? gene.locus.x + x) + offsets.x;
+  const labelY = gene.locus.y + y + offsets.y;
+  const box = textBounds(text, { fontSize: config.gene.label.fontSize, fontFamily: config.plot.fontFamily,
+    anchor: config.gene.label.anchor, baseline: geneLabelBaseline(config.gene.label.position), rotation }, measureText);
+  return { minX: labelX + box.minX, maxX: labelX + box.maxX, minY: labelY + box.minY, maxY: labelY + box.maxY };
 }
 
 /** Bounds of requested visible tree marks in committed world coordinates. */
@@ -199,7 +198,7 @@ export function measureDecorationBounds(context, scene, targets = {}, config = {
   for (const uid of targets.geneLabels || []) {
     const gene = scene.genes.get(uid);
     if (!gene?.visible || !config.gene.label.show) continue;
-    include(geneLabelBounds(gene, config, measureText));
+    include(geneLabelBounds(gene, config, measureText, scene));
   }
   for (const uid of targets.linkLabels || []) {
     const link = scene.links.get(uid);
@@ -309,7 +308,7 @@ export function measureFigureBounds(context, scene, config, tree = null, { previ
   if (config.gene.label.show) {
     for (const gene of scene.genes.values()) {
       if (!geneVisibleForPreview(preview, gene)) continue;
-      includeBounds(bounds, geneLabelBounds(gene, config, measureChromeText, preview));
+      includeBounds(bounds, geneLabelBounds(gene, config, measureChromeText, scene, preview));
     }
   }
   if (config.link.show && config.link.label.show) {

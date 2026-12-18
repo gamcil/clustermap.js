@@ -740,6 +740,14 @@ export default function clusterMap() {
   }
 
   function applyConfiguration(options, { record = true, notify = true } = {}) {
+    // Validate only explicitly supplied targets: older snapshots may retain
+    // targets for records deleted later and must remain undoable.
+    const labelScope = options?.gene?.label?.scope;
+    if (record && labelScope && model.index) {
+      for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
+        if (Array.isArray(labelScope[key])) for (const id of labelScope[key]) if (!map.has(id)) throw new TypeError(`Unknown ${key} ID: ${id}`);
+      }
+    }
     if (locusFlip) {
       runtime.validateConfiguration(options, model.data?.tree);
       finishLocusFlip();
@@ -1591,6 +1599,31 @@ export default function clusterMap() {
   my.config = function (_) {
     if (!arguments.length) return clonePlainValue(runtime.config);
     applyConfiguration(_);
+    return my;
+  };
+  /** Set or inspect persistent gene-label targets without changing the transient selection. */
+  my.geneLabelScope = function (scope) {
+    if (!arguments.length) return clonePlainValue(runtime.config.gene.label.scope);
+    runtime.validateConfiguration({ gene: { label: { scope } } }, model.data?.tree);
+    if (!model.index) throw new Error("Cannot set gene label targets before data is loaded.");
+    for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
+      for (const id of scope[key] || []) if (!map.has(id)) throw new TypeError(`Unknown ${key} ID: ${id}`);
+    }
+    applyConfiguration({ gene: { label: { scope } } });
+    return my;
+  };
+  /** Add targets to the labelled scope and enable labels in one undoable edit. */
+  my.labelGenes = function (targets) {
+    if (!targets || typeof targets !== "object" || Array.isArray(targets) || Object.keys(targets).some((key) => !["clusters", "loci", "genes"].includes(key))) throw new TypeError("Label targets must contain clusters, loci or genes.");
+    if (!model.index) throw new Error("Cannot label genes before data is loaded.");
+    const current = runtime.config.gene.label.scope;
+    const scope = { mode: "selected" };
+    for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
+      const ids = targets[key] ?? [];
+      if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some((id) => !map.has(id))) throw new TypeError(`Invalid ${key} label targets.`);
+      scope[key] = [...new Set([...(current.mode === "selected" ? current[key].filter((id) => map.has(id)) : []), ...ids])];
+    }
+    applyConfiguration({ gene: { label: { show: true, scope } } });
     return my;
   };
   const dataViews = new WeakMap(), visibleDataViews = new WeakMap();

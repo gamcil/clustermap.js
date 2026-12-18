@@ -96,6 +96,7 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
     tabs.addEventListener("value-change", (event) => { this.#legendTab = event.detail.value; this.#sync(); });
     const search = root.querySelector("clinker-search-field");
     search.addEventListener("input", () => { this.#filter = search.value.trim().toLowerCase(); this.#sync(); });
+    root.querySelector("[data-clear-label-scope]").addEventListener("click", () => this.#runEdit(() => this.#chart.geneLabelScope({ mode: "selected", clusters: [], loci: [], genes: [] })));
     root.addEventListener("click", (event) => {
       const details = event.target.closest("summary")?.parentElement;
       if (!details || event.defaultPrevented || this.#filter) return;
@@ -294,6 +295,10 @@ export class ClinkerAppearancePanelElement extends HTMLElementBase {
         for (const group of box.querySelectorAll("[data-gene-group]")) {
           group.hidden = [...group.querySelectorAll("label")].every((row) => row.hidden);
         }
+        const scope = this.#config.gene.label.scope;
+        const scopeHint = box.querySelector("[data-label-scope]");
+        scopeHint.parentElement.hidden = !this.#config.gene.label.show || scope.mode !== "selected" || Boolean(this.#filter);
+        scopeHint.textContent = `${scope.clusters.length} clusters · ${scope.loci.length} loci · ${scope.genes.length} genes`;
         const shape = this.#config.gene.shape;
         const preview = box.querySelector("[data-gene-preview]");
         const length = Math.max(100, shape.tipLength * 2 + 20), height = shape.bodyHeight + 2 * shape.tipHeight;

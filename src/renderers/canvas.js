@@ -1,3 +1,4 @@
+import { geneLabelText, geneLabelBaseline } from "../genes/labels.mjs";
 import { measureCanvasText, measureTreeLayout, canvasTextMeasurer } from "../scene/measure.mjs";
 import { clusterDisplayName, clusterLabelLayout, clusterLabelWidth } from "../scene/clusterLabels.mjs";
 import { linkColours } from "../links/style.mjs";
@@ -283,8 +284,9 @@ function drawGeneDomains(context, gene, offsets, geometry, previous = null, targ
   context.restore();
 }
 
-function drawGeneLabel(context, gene, config, geometry = {}, { x: offsetX = 0, y: offsetY = 0 } = {}) {
-  if (!config.gene.label.show) return;
+function drawGeneLabel(context, gene, config, geometry = {}, { x: offsetX = 0, y: offsetY = 0 } = {}, scene = null) {
+  const text = geneLabelText(gene.source, config.gene.label, scene);
+  if (!text) return;
   const { x, y, rotation } = gene.label;
   const labelX = (geometry.labelX ?? gene.locus.x + x) + offsetX;
   context.save();
@@ -293,8 +295,8 @@ function drawGeneLabel(context, gene, config, geometry = {}, { x: offsetX = 0, y
   context.fillStyle = config.figureStyle?.foreground || "black";
   context.font = `${config.gene.label.fontSize}px ${config.plot.fontFamily}`;
   context.textAlign = config.gene.label.anchor === "middle" ? "center" : config.gene.label.anchor;
-  context.textBaseline = "alphabetic";
-  context.fillText(gene.source.label || gene.source.name || gene.source.uid, 0, 0);
+  context.textBaseline = geneLabelBaseline(config.gene.label.position);
+  context.fillText(text, 0, 0);
   context.restore();
 }
 
@@ -767,7 +769,12 @@ export function renderCanvas({
     if (visible && showDomains) drawGeneDomains(context, gene, offsets, geometry,
       !preview && previousScene ? previousScene.genes.get(gene.source.uid) : null,
       !preview && previousScene ? scene.genes.get(gene.source.uid) : null, progress, displayScene.chrome?.legend?.domainColours, config.gene.domains);
-    if (visible && showGeneLabels) drawGeneLabel(context, gene, config, geometry, offsets);
+  }
+  // A label can extend into the viewport while its arrow is outside the
+  // geometry index. Visit all label candidates so tiled exports cannot clip it.
+  if (showGeneLabels) for (const gene of recordsFor(displayScene.genes, null, "genes")) {
+    if (!geneVisibleForPreview(preview, gene)) continue;
+    drawGeneLabel(context, gene, config, geneGeometryForPreview(preview, gene), previewOffsetsForLocus(preview, gene.locus), displayScene);
   }
   if (showFeatures) {
     context.save(); context.lineWidth = 1.5; context.lineCap = "round"; context.lineJoin = "round";

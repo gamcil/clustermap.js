@@ -170,7 +170,9 @@
     <div class="gene-settings-group" data-gene-group>
       <strong>Gene labels</strong>
       <label><span>Show labels</span><input type="checkbox" data-config="gene.label.show" aria-label="Show gene labels"></label>
-      <label><span>Field</span><select data-config="gene.label.name" aria-label="Label field"><option value="uid">uid</option><option value="name">name</option><option value="label">label</option></select></label>
+      <label><span>Field</span><select data-config="gene.label.name" aria-label="Label field"><option value="uid">uid</option><option value="name">name</option><option value="label">label</option><option value="group">Homology group</option></select></label>
+      <label><span>Scope</span><select data-config="gene.label.scope.mode" aria-label="Gene label scope"><option value="all">All genes</option><option value="selected">Selected targets</option></select></label>
+      <div data-label-scope-row><small data-label-scope></small> <button type="button" data-clear-label-scope>Clear targets</button></div>
       <label><span>Position</span><select data-config="gene.label.position" aria-label="Label position"><option value="top">top</option><option value="middle">middle</option><option value="bottom">bottom</option></select></label>
       <label><span>Anchor</span><select data-config="gene.label.anchor" aria-label="Label anchor"><option value="start">start</option><option value="middle">middle</option><option value="end">end</option></select></label>
       <div class="gene-settings-pair">

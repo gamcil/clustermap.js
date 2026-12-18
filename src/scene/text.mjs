@@ -9,7 +9,7 @@ function measure(value, { fontSize, fontFamily, fontWeight = 400, fontStyle = "n
   if (!text) return { width: 0, left: 0, right: 0, top: 0, bottom: 0 };
   const metrics = measureText?.(text, { fontSize, fontFamily, fontWeight, fontStyle, textBaseline: baseline });
   const width = finite(metrics?.width, text.length * fontSize * 0.6);
-  const top = baseline === "top" ? 0 : baseline === "middle" ? -fontSize / 2 : -fontSize * 0.8;
+  const top = baseline === "top" ? 0 : baseline === "middle" ? -fontSize / 2 : baseline === "bottom" ? -fontSize : -fontSize * 0.8;
   return { width,
     left: -finite(metrics?.actualBoundingBoxLeft, 0),
     right: finite(metrics?.actualBoundingBoxRight, width),

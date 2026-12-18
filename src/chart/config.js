@@ -3,7 +3,7 @@ import { TRIM_INDICATOR_DEFAULTS } from "../loci/trimIndicators.mjs";
 import { isRendererMode } from "../renderers/mode.mjs";
 import { TREE_COLOURING_DEFAULTS, validateTreeColouring } from "../tree/model.mjs";
 
-import { clonePlainValue, isPlainObject } from "../utils/values.mjs";
+import { clonePlainValue, isPlainObject, isRecordId } from "../utils/values.mjs";
 
 // Each leaf declares the earliest stage affected by changes to that setting.
 const field = (value, effect, validation = {}) => ({ value, effect, ...validation });
@@ -174,6 +174,8 @@ export const configSchema = {
       show: field(false, "geometry"),
       start: field(0.5, "geometry", { range: [0, 1] }),
       name: field("uid", "geometry"),
+      scope: { mode: field("all", "geometry", { choices: ["all", "selected"] }),
+        clusters: field([], "geometry", { kind: "recordIds" }), loci: field([], "geometry", { kind: "recordIds" }), genes: field([], "geometry", { kind: "recordIds" }) },
     },
   },
 };
@@ -224,6 +226,10 @@ function validateValue(value, schema, path) {
     if (schema.kind === "callback") {
       if (value !== null && typeof value !== "function") fail(path, "must be a function or null.");
     } else if (value !== null && (typeof value !== "string" || !color(value))) fail(path, "must be a valid colour or null.");
+    return;
+  }
+  if (schema.kind === "recordIds") {
+    if (!Array.isArray(value) || value.some((item) => !isRecordId(item)) || new Set(value).size !== value.length) fail(path, "must be an array of unique record IDs.");
     return;
   }
   if (schema.kind === "domainSources") {

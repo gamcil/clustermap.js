@@ -315,7 +315,7 @@ function buildChrome(bounds, genes, chrome, measureText = null) {
     spaceSection(domainItems, domainRows, settings.columnWidth || columnWidth, domainIndent, slotWidth);
     legend.items.push(...domainItems);
   }
-  return { legend, scaleBar, colourBar };
+  return { legend, scaleBar, colourBar, geneLabelGroups: chrome.legend.groups };
 }
 
 function createLocusLayout(locus, clusterLayout, {

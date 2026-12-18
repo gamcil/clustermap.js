@@ -50,6 +50,7 @@ class RecordActions extends HTMLElementBase {
       this.#field("batch-label").value = this.#field("batch-identity").value = "";
     }
     this.hidden = !count;
+    this.#command("label-genes").hidden = kind !== "genes";
     const visible = { assign: kind === "genes", edit: kind !== "genes" && count > 1, merge: groups.length > 1, group: groups.length === 1, remove: true };
     for (const menu of this.shadowRoot.querySelectorAll("[data-menu]")) menu.hidden = !visible[menu.dataset.menu];
     this.#field("batch-identity").hidden = this.#command("batch-identity").hidden = kind !== "links";

@@ -95,7 +95,7 @@ function measure(value, { fontSize, fontFamily, fontWeight = 400, fontStyle = "n
   if (!text) return { width: 0, left: 0, right: 0, top: 0, bottom: 0 };
   const metrics = measureText?.(text, { fontSize, fontFamily, fontWeight, fontStyle, textBaseline: baseline });
   const width = finite(metrics?.width, text.length * fontSize * 0.6);
-  const top = baseline === "top" ? 0 : baseline === "middle" ? -fontSize / 2 : -fontSize * 0.8;
+  const top = baseline === "top" ? 0 : baseline === "middle" ? -fontSize / 2 : baseline === "bottom" ? -fontSize : -fontSize * 0.8;
   return { width,
     left: -finite(metrics?.actualBoundingBoxLeft, 0),
     right: finite(metrics?.actualBoundingBoxRight, width),
@@ -7543,6 +7543,35 @@ function interpolateScene(previous, scene, amount) {
   return { ...scene, clusters, loci, genes, links, annotationPanels, animationLinkIds };
 }
 
+// A scene owns the group membership snapshot used by every renderer and bounds calculation.
+const groupMaps = new WeakMap();
+const scopes = new WeakMap();
+
+function geneLabelText(gene, settings, scene) {
+  if (!settings.show) return "";
+  const scope = settings.scope;
+  if (scope?.mode === "selected") {
+    let sets = scopes.get(scope);
+    if (!sets) { sets = Object.fromEntries(["clusters", "loci", "genes"].map((key) => [key, new Set(scope[key])])); scopes.set(scope, sets); }
+    if (!sets.clusters.has(gene.clusterUid) && !sets.loci.has(gene.locusUid) && !sets.genes.has(gene.uid)) return "";
+  }
+  if (settings.name === "group") {
+    if (!scene) return "";
+    let groups = groupMaps.get(scene);
+    if (!groups) {
+      groups = new Map();
+      for (const group of scene.chrome?.geneLabelGroups || []) for (const uid of group.genes || []) groups.set(uid, group);
+      groupMaps.set(scene, groups);
+    }
+    const group = groups.get(gene.uid);
+    return group ? String(group.label || group.name || group.uid) : "";
+  }
+  const value = gene[settings.name ?? "uid"];
+  return value == null ? "" : String(value);
+}
+
+const geneLabelBaseline = (position) => ({ top: "bottom", middle: "middle", bottom: "top" }[position] || "alphabetic");
+
 const leafXAnchors = new WeakMap();
 const labelClearance = 16;
 
@@ -9051,7 +9080,7 @@ function buildChrome(bounds, genes, chrome, measureText = null) {
     spaceSection(domainItems, domainRows, settings.columnWidth || columnWidth, domainIndent, slotWidth);
     legend.items.push(...domainItems);
   }
-  return { legend, scaleBar, colourBar };
+  return { legend, scaleBar, colourBar, geneLabelGroups: chrome.legend.groups };
 }
 
 function createLocusLayout(locus, clusterLayout, {
@@ -9781,19 +9810,17 @@ function measureClusterNameBounds(context, scene, config, uid) {
   return { minX: x + box.minX, maxX: x + box.maxX, minY: y + box.minY, maxY: y + box.maxY };
 }
 
-/** Gene text uses an SVG baseline offset that rotates with the label. */
-function geneLabelBounds(gene, config, measureText, preview = null) {
+/** Ink bounds of a displayed gene label. */
+function geneLabelBounds(gene, config, measureText, scene, preview = null) {
+  const text = geneLabelText(gene.source, config.gene.label, scene);
+  if (!text) return null;
   const geometry = geneGeometryForPreview(preview, gene), offsets = previewOffsetsForLocus(preview, gene.locus);
   const { x, y, rotation } = gene.label;
-  const dy = config.plot.renderer === "svg" ? ({ top: -.4, middle: .4, bottom: .8 }[config.gene.label.position] || 0) * config.gene.label.fontSize : 0;
-  const radians = rotation * Math.PI / 180;
-  const labelX = (geometry.labelX ?? gene.locus.x + x) + offsets.x - Math.sin(radians) * dy;
-  const labelY = gene.locus.y + y + offsets.y + Math.cos(radians) * dy;
-  const box = textBounds(gene.source.label || gene.source.name || gene.source.uid,
-    { fontSize: config.gene.label.fontSize, fontFamily: config.plot.fontFamily,
-      anchor: config.gene.label.anchor, rotation }, measureText);
-  return { minX: labelX + box.minX, maxX: labelX + box.maxX,
-    minY: labelY + box.minY, maxY: labelY + box.maxY };
+  const labelX = (geometry.labelX ?? gene.locus.x + x) + offsets.x;
+  const labelY = gene.locus.y + y + offsets.y;
+  const box = textBounds(text, { fontSize: config.gene.label.fontSize, fontFamily: config.plot.fontFamily,
+    anchor: config.gene.label.anchor, baseline: geneLabelBaseline(config.gene.label.position), rotation }, measureText);
+  return { minX: labelX + box.minX, maxX: labelX + box.maxX, minY: labelY + box.minY, maxY: labelY + box.maxY };
 }
 
 /** Bounds of requested visible tree marks in committed world coordinates. */
@@ -9921,7 +9948,7 @@ function measureDecorationBounds(context, scene, targets = {}, config = {}, prev
   for (const uid of targets.geneLabels || []) {
     const gene = scene.genes.get(uid);
     if (!gene?.visible || !config.gene.label.show) continue;
-    include(geneLabelBounds(gene, config, measureText));
+    include(geneLabelBounds(gene, config, measureText, scene));
   }
   for (const uid of targets.linkLabels || []) {
     const link = scene.links.get(uid);
@@ -10031,7 +10058,7 @@ function measureFigureBounds(context, scene, config, tree = null, { preview = nu
   if (config.gene.label.show) {
     for (const gene of scene.genes.values()) {
       if (!geneVisibleForPreview(preview, gene)) continue;
-      includeBounds(bounds, geneLabelBounds(gene, config, measureChromeText, preview));
+      includeBounds(bounds, geneLabelBounds(gene, config, measureChromeText, scene, preview));
     }
   }
   if (config.link.show && config.link.label.show) {
@@ -13713,8 +13740,9 @@ function drawGeneDomains(context, gene, offsets, geometry, previous = null, targ
   context.restore();
 }
 
-function drawGeneLabel(context, gene, config, geometry = {}, { x: offsetX = 0, y: offsetY = 0 } = {}) {
-  if (!config.gene.label.show) return;
+function drawGeneLabel(context, gene, config, geometry = {}, { x: offsetX = 0, y: offsetY = 0 } = {}, scene = null) {
+  const text = geneLabelText(gene.source, config.gene.label, scene);
+  if (!text) return;
   const { x, y, rotation } = gene.label;
   const labelX = (geometry.labelX ?? gene.locus.x + x) + offsetX;
   context.save();
@@ -13723,8 +13751,8 @@ function drawGeneLabel(context, gene, config, geometry = {}, { x: offsetX = 0, y
   context.fillStyle = config.figureStyle?.foreground || "black";
   context.font = `${config.gene.label.fontSize}px ${config.plot.fontFamily}`;
   context.textAlign = config.gene.label.anchor === "middle" ? "center" : config.gene.label.anchor;
-  context.textBaseline = "alphabetic";
-  context.fillText(gene.source.label || gene.source.name || gene.source.uid, 0, 0);
+  context.textBaseline = geneLabelBaseline(config.gene.label.position);
+  context.fillText(text, 0, 0);
   context.restore();
 }
 
@@ -14197,7 +14225,12 @@ function renderCanvas({
     if (visible && showDomains) drawGeneDomains(context, gene, offsets, geometry,
       !preview && previousScene ? previousScene.genes.get(gene.source.uid) : null,
       !preview && previousScene ? scene.genes.get(gene.source.uid) : null, progress, displayScene.chrome?.legend?.domainColours, config.gene.domains);
-    if (visible && showGeneLabels) drawGeneLabel(context, gene, config, geometry, offsets);
+  }
+  // A label can extend into the viewport while its arrow is outside the
+  // geometry index. Visit all label candidates so tiled exports cannot clip it.
+  if (showGeneLabels) for (const gene of recordsFor(displayScene.genes, null, "genes")) {
+    if (!geneVisibleForPreview(preview, gene)) continue;
+    drawGeneLabel(context, gene, config, geneGeometryForPreview(preview, gene), previewOffsetsForLocus(preview, gene.locus), displayScene);
   }
   if (showFeatures) {
     context.save(); context.lineWidth = 1.5; context.lineCap = "round"; context.lineJoin = "round";
@@ -14801,9 +14834,10 @@ function updateGenes(selection, scene, config, scales, highlightGeneIds) {
     .style("pointer-events", "none");
   selection
     .select("text.geneLabel")
-    .text((gene) => gene.label || gene.name || gene.uid)
-    .attr("dy", { top: "-0.4em", middle: "0.4em", bottom: "0.8em" }[config.gene.label.position])
-    .attr("display", config.gene.label.show ? "inherit" : "none")
+    .text((gene) => geneLabelText(gene, config.gene.label, scene))
+    .attr("dy", null)
+    .attr("dominant-baseline", { top: "text-after-edge", middle: "central", bottom: "text-before-edge" }[config.gene.label.position])
+    .attr("display", (gene) => geneLabelText(gene, config.gene.label, scene) ? "inherit" : "none")
     .attr("transform", (gene) => {
       const label = geneLayout(gene)?.label;
       return label ? `translate(${label.x}, ${label.y}) rotate(${label.rotation})` : null;
@@ -16035,6 +16069,8 @@ const configSchema = {
       show: field(false, "geometry"),
       start: field(0.5, "geometry", { range: [0, 1] }),
       name: field("uid", "geometry"),
+      scope: { mode: field("all", "geometry", { choices: ["all", "selected"] }),
+        clusters: field([], "geometry", { kind: "recordIds" }), loci: field([], "geometry", { kind: "recordIds" }), genes: field([], "geometry", { kind: "recordIds" }) },
     },
   },
 };
@@ -16085,6 +16121,10 @@ function validateValue(value, schema, path) {
     if (schema.kind === "callback") {
       if (value !== null && typeof value !== "function") fail(path, "must be a function or null.");
     } else if (value !== null && (typeof value !== "string" || !color(value))) fail(path, "must be a valid colour or null.");
+    return;
+  }
+  if (schema.kind === "recordIds") {
+    if (!Array.isArray(value) || value.some((item) => !isRecordId(item)) || new Set(value).size !== value.length) fail(path, "must be an array of unique record IDs.");
     return;
   }
   if (schema.kind === "domainSources") {
@@ -19940,6 +19980,14 @@ function clusterMap() {
   }
 
   function applyConfiguration(options, { record = true, notify = true } = {}) {
+    // Validate only explicitly supplied targets: older snapshots may retain
+    // targets for records deleted later and must remain undoable.
+    const labelScope = options?.gene?.label?.scope;
+    if (record && labelScope && model.index) {
+      for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
+        if (Array.isArray(labelScope[key])) for (const id of labelScope[key]) if (!map.has(id)) throw new TypeError(`Unknown ${key} ID: ${id}`);
+      }
+    }
     if (locusFlip) {
       runtime.validateConfiguration(options, model.data?.tree);
       finishLocusFlip();
@@ -20548,7 +20596,7 @@ function clusterMap() {
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
-        annotationUiLoad = import('./annotationOverlay.mjs?v=be029b29aa34').then(({ createAnnotationOverlay }) => {
+        annotationUiLoad = import('./annotationOverlay.mjs?v=1b012b70f9f5').then(({ createAnnotationOverlay }) => {
           if (!annotationUiContext) return;
           annotationOverlay = createAnnotationOverlay({ container: container.node(), annotationApi: {
             ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
@@ -20731,7 +20779,7 @@ function clusterMap() {
 
   function loadPlotUi() {
     if (plotOverlay) return Promise.resolve(plotOverlay);
-    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=be029b29aa34').then(({ createPlotOverlay }) => {
+    if (!plotUiLoad) plotUiLoad = import('./annotationOverlay.mjs?v=1b012b70f9f5').then(({ createPlotOverlay }) => {
       if (!plotUiContext || !container) return null;
       plotOverlay = createPlotOverlay({ container: container.node(), chart: my });
       plotOverlay.update(plotUiContext);
@@ -20791,6 +20839,31 @@ function clusterMap() {
   my.config = function (_) {
     if (!arguments.length) return clonePlainValue(runtime.config);
     applyConfiguration(_);
+    return my;
+  };
+  /** Set or inspect persistent gene-label targets without changing the transient selection. */
+  my.geneLabelScope = function (scope) {
+    if (!arguments.length) return clonePlainValue(runtime.config.gene.label.scope);
+    runtime.validateConfiguration({ gene: { label: { scope } } }, model.data?.tree);
+    if (!model.index) throw new Error("Cannot set gene label targets before data is loaded.");
+    for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
+      for (const id of scope[key] || []) if (!map.has(id)) throw new TypeError(`Unknown ${key} ID: ${id}`);
+    }
+    applyConfiguration({ gene: { label: { scope } } });
+    return my;
+  };
+  /** Add targets to the labelled scope and enable labels in one undoable edit. */
+  my.labelGenes = function (targets) {
+    if (!targets || typeof targets !== "object" || Array.isArray(targets) || Object.keys(targets).some((key) => !["clusters", "loci", "genes"].includes(key))) throw new TypeError("Label targets must contain clusters, loci or genes.");
+    if (!model.index) throw new Error("Cannot label genes before data is loaded.");
+    const current = runtime.config.gene.label.scope;
+    const scope = { mode: "selected" };
+    for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
+      const ids = targets[key] ?? [];
+      if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some((id) => !map.has(id))) throw new TypeError(`Invalid ${key} label targets.`);
+      scope[key] = [...new Set([...(current.mode === "selected" ? current[key].filter((id) => map.has(id)) : []), ...ids])];
+    }
+    applyConfiguration({ gene: { label: { show: true, scope } } });
     return my;
   };
   const dataViews = new WeakMap(), visibleDataViews = new WeakMap();

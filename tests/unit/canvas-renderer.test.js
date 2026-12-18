@@ -289,7 +289,7 @@ test("canvas renderer draws world-space scene geometry through the camera", asyn
     locus: { trackBar: { colour: "black", stroke: 1 } },
     gene: {
       shape: { stroke: "black", strokeWidth: 1 },
-      label: { show: true, anchor: "middle", fontSize: 10 },
+      label: { show: true, anchor: "middle", fontSize: 10, name: "label" },
     },
     link: {
       asLine: false,

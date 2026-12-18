@@ -218,6 +218,8 @@ export class ClinkerDataPanelElement extends HTMLElementBase {
       if (value) this.#apply({ type: "groups.assignGenes", groupId: this.#model.groupId(value), geneIds: [...this.#selected] });
     } else if (command === "unassign") {
       this.#apply({ type: "groups.unassignGenes", geneIds: [...this.#selected] });
+    } else if (command === "label-genes") {
+      this.#runEdit(() => this.#chart.labelGenes({ genes: [...this.#selected] }));
     } else if (command === "focus") {
       if (this.#selected.size) this.#chart?.focus?.(this.#model.plotTarget(this.#kind, this.#selected));
     } else if (command === "update") {
