@@ -945,6 +945,10 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       chart.loadProject(chart.exportProject());
       await chart.whenReady();
       const data = chart.data();
+      const idle = chart.whenIdle().then(() => "resolved", error => error.name);
+      chart.data(data);
+      const idleReplacement = await idle;
+      await chart.whenReady();
       chart.data(data);
       const replaced = chart.whenReady().then(() => "resolved", error => error.name);
       chart.data(data);
@@ -954,10 +958,11 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
       const destroyed = chart.whenReady().then(() => "resolved", error => error.name);
       chart.destroy();
       const afterDestroy = await chart.whenReady().then(() => "resolved", error => error.message);
-      return { first, replacement, destroyed: await destroyed, afterDestroy };
+      return { first, replacement, idleReplacement, destroyed: await destroyed, afterDestroy };
     });
     expect(result.first.state).toBe(renderer === "webgpu" ? "fallback" : "active");
     expect(result.replacement).toBe("AbortError");
+    expect(result.idleReplacement).toBe("AbortError");
     expect(result.destroyed).toBe("AbortError");
     expect(result.afterDestroy).toContain("not mounted");
   });

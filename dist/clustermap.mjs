@@ -18278,6 +18278,93 @@ function createWebGpuBackend({ createRenderer = createWebGpuRenderer,
   };
 }
 
+/** Own completion promises and invalidate outstanding work when a figure changes. */
+function createRenderCompletion({ isAttached, isBusy, rendererStatus, whenWorkDone,
+  deferPaint = afterPaint, nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve)) }) {
+  let current = null, revision = 0;
+  const check = (state) => {
+    if (state !== current || !isAttached()) throw new DOMException("Chart was replaced or destroyed.", "AbortError");
+    state.controller.signal.throwIfAborted();
+  };
+  const wait = (state, work) => new Promise((resolve, reject) => {
+    const signal = state.controller.signal;
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", abort, { once: true });
+    Promise.resolve(work).then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+  const cancel = (message) => {
+    if (!current) return;
+    const state = current;
+    current = null;
+    state.cancelPaint?.();
+    const error = new DOMException(message, "AbortError");
+    state.controller.abort(error);
+    if (!state.done) { state.done = true; state.reject(error); }
+  };
+  const fail = (error) => {
+    if (!current) return;
+    const state = current;
+    state.cancelPaint?.();
+    if (!state.done) { state.done = true; state.reject(error); }
+    state.controller.abort(error);
+  };
+  const whenReady = () => current?.promise ?? Promise.reject(new Error("Chart is not mounted."));
+  return {
+    start() {
+      cancel("Chart data was replaced.");
+      const state = { done: false, revision: 0, controller: new AbortController() };
+      state.promise = new Promise((resolve, reject) => { state.resolve = resolve; state.reject = reject; });
+      // Hosts need not observe initial drawing before replacing a figure.
+      state.promise.catch(() => {});
+      current = state;
+    },
+    cancel,
+    fail,
+    invalidate() { revision++; },
+    schedule() {
+      const state = current;
+      if (!state || state.done) return;
+      const scheduled = ++state.revision;
+      state.cancelPaint?.();
+      const latest = () => current === state && !state.done && state.revision === scheduled;
+      try {
+        const status = rendererStatus();
+        if (status.state === "error") { fail(new Error(status.reason)); return; }
+        if (status.state !== "active" && status.state !== "fallback") return;
+        const work = status.active === "webgpu" ? whenWorkDone() : null;
+        Promise.resolve(work).then(() => {
+          if (!latest()) return;
+          state.cancelPaint = deferPaint(() => {
+            if (latest()) { state.done = true; state.resolve(); }
+          });
+        }).catch((error) => { if (latest()) fail(error); });
+      } catch (error) { if (latest()) fail(error); }
+    },
+    whenReady,
+    async whenIdle() {
+      const state = current;
+      await whenReady();
+      while (true) {
+        check(state);
+        const before = revision;
+        await wait(state, nextFrame());
+        check(state);
+        if (isBusy() || before !== revision) continue;
+        const status = rendererStatus();
+        if (status?.state === "error") throw new Error(status.reason || "Renderer failed.");
+        if (status?.state !== "active" && status?.state !== "fallback") continue;
+        if (status.active === "webgpu") await wait(state, whenWorkDone());
+        await wait(state, nextFrame());
+        check(state);
+        const latest = rendererStatus();
+        if (latest?.state === "error") throw new Error(latest.reason || "Renderer failed.");
+        if (before === revision && !isBusy() && (latest?.state === "active" || latest?.state === "fallback")) return;
+      }
+    },
+  };
+}
+
 /** Select, paint, and release renderer resources, including shared fallbacks. */
 function createRendererLifecycle(renderers) {
   let active = null;
@@ -19549,47 +19636,17 @@ function clusterMap() {
     finally { updatingOverlayMenu = previous; }
   }
   const changeListeners = new Set();
-  let readiness = null;
-  let renderRevision = 0;
-  function cancelReadiness(message) {
-    if (readiness && !readiness.done) {
-      readiness.done = true;
-      readiness.cancelPaint?.();
-      readiness.reject(new DOMException(message, "AbortError"));
-    }
-    readiness = null;
-  }
-  function startReadiness() {
-    cancelReadiness("Chart data was replaced.");
-    const state = { done: false, revision: 0 };
-    state.promise = new Promise((resolve, reject) => { state.resolve = resolve; state.reject = reject; });
-    // The host may choose not to observe readiness before replacing the chart.
-    state.promise.catch(() => {});
-    readiness = state;
-  }
-  function failReadiness(error) {
-    if (readiness && !readiness.done) { readiness.done = true; readiness.reject(error); }
-  }
-  function scheduleReadiness() {
-    const state = readiness;
-    if (!state || state.done || !container) return;
-    const revision = ++state.revision;
-    state.cancelPaint?.();
-    const status = my.rendererStatus();
-    if (status.state === "error") { failReadiness(new Error(status.reason)); return; }
-    if (status.state !== "active" && status.state !== "fallback") return;
-    const work = status.active === "webgpu" ? webgpuBackend.whenWorkDone() : Promise.resolve();
-    Promise.resolve(work).then(() => {
-      if (readiness !== state || state.done || state.revision !== revision) return;
-      state.cancelPaint = afterPaint(() => {
-        if (readiness === state && !state.done && state.revision === revision) {
-          state.done = true; state.resolve();
-        }
-      });
-    }, (error) => {
-      if (readiness === state && !state.done && state.revision === revision) failReadiness(error);
-    });
-  }
+  const completion = createRenderCompletion({
+    isAttached: () => Boolean(container?.node()?.isConnected),
+    isBusy: () => {
+      if (rasterAnimation || locusFlip || cancelClusterCommit || previewPaintFrame) return true;
+      const svg = container?.node()?.querySelector("svg.clusterMap");
+      return Boolean(svg && [svg, ...svg.querySelectorAll("*")].some((node) =>
+        node.__transition && Object.keys(node.__transition).length));
+    },
+    rendererStatus: () => my.rendererStatus(),
+    whenWorkDone: () => webgpuBackend.whenWorkDone(),
+  });
   const stateSnapshots = model.snapshots;
   const runtime = createChartRuntime({ idPrefix: `chart-${nextChartInstance++}-`,
     measureText: (text, { textBaseline = "alphabetic", ...style }) => {
@@ -19608,7 +19665,7 @@ function clusterMap() {
   const webgpuBackend = createWebGpuBackend({ paintFallback: canvasBackend.paint,
     onStatus: () => { if (container && runtime.config.plot.renderer === "webgpu") {
       emitChange({ type: "renderer.change", renderer: my.rendererStatus() });
-      scheduleReadiness();
+      completion.schedule();
     } } });
   const rendererLifecycle = createRendererLifecycle({
     svg: { paint: renderSvg, destroy: () => container?.selectAll("svg.clusterMap *").interrupt() },
@@ -19921,7 +19978,7 @@ function clusterMap() {
   }
 
   function installData({ data, index, state }) {
-    startReadiness();
+    completion.start();
     cancelSceneWork();
     cancelTreePresentationPreview();
     sceneCommit = null;
@@ -20458,9 +20515,9 @@ function clusterMap() {
   };
 
   function redraw(options) {
-    renderRevision++;
-    try { redrawImpl(options); scheduleReadiness(); }
-    catch (error) { failReadiness(error); throw error; }
+    completion.invalidate();
+    try { redrawImpl(options); completion.schedule(); }
+    catch (error) { completion.fail(error); throw error; }
   }
   function redrawImpl({ animate = true, synchronize = true, treeMotion = null, flippedLoci = null } = {}) {
     if (!model.data || !container) return;
@@ -20975,28 +21032,9 @@ function clusterMap() {
     return my;
   };
   /** Wait for the initial interactive drawing and a browser paint opportunity. */
-  my.whenReady = () => readiness?.promise ?? Promise.reject(new Error("Chart is not mounted."));
+  my.whenReady = completion.whenReady;
   /** Wait for the current committed rendering and animations to settle. */
-  my.whenIdle = async () => {
-    await my.whenReady();
-    const originalContainer = container?.node(), originalReadiness = readiness;
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-    while (true) {
-      if (!container || container.node() !== originalContainer || !originalContainer?.isConnected || readiness !== originalReadiness) throw new DOMException("Chart was replaced or destroyed.", "AbortError");
-      const revision = renderRevision;
-      await frame();
-      const svg = container?.node()?.querySelector("svg.clusterMap");
-      const transitioning = svg && [svg, ...svg.querySelectorAll("*")].some((node) => node.__transition && Object.keys(node.__transition).length);
-      if (transitioning || rasterAnimation || locusFlip || cancelClusterCommit || previewPaintFrame || revision !== renderRevision) continue;
-      const status = my.rendererStatus();
-      if (status?.state === "error") throw new Error(status.reason || "Renderer failed.");
-      if (status?.state !== "active" && status?.state !== "fallback") continue;
-      if (status.active === "webgpu") await webgpuBackend.whenWorkDone();
-      await frame();
-      if (!container || container.node() !== originalContainer || !originalContainer?.isConnected || readiness !== originalReadiness) throw new DOMException("Chart was replaced or destroyed.", "AbortError");
-      if (revision === renderRevision && !rasterAnimation && !locusFlip && !cancelClusterCommit && !previewPaintFrame) return;
-    }
-  };
+  my.whenIdle = completion.whenIdle;
   my.visibleData = () => dataReadView(plotData, plotIndex, true);
   my.minimumGenes = function (value) {
     if (!arguments.length) return chartState?.minimumGenes ?? 0;
@@ -21106,7 +21144,7 @@ function clusterMap() {
         ![camera.x, camera.y, camera.k].every(Number.isFinite) || camera.k <= 0) {
       throw new TypeError("Camera requires finite x/y and a positive scale.");
     }
-    renderRevision++;
+    completion.invalidate();
     const next = { x: camera.x, y: camera.y, k: camera.k };
     const svg = container.select("svg.clusterMap");
     const canvas = container.select("canvas.clusterMapCanvas");
@@ -21594,7 +21632,7 @@ function clusterMap() {
       background: runtime.renderConfig.figureStyle.background, scale, maxWidth, maxHeight });
   };
   my.destroy = () => {
-    cancelReadiness("Chart was destroyed.");
+    completion.cancel("Chart was destroyed.");
     figureSurface.clear();
     fontSet?.removeEventListener("loadingdone", fontsChanged);
     fontSet?.removeEventListener("loadingerror", fontsChanged);

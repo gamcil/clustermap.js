@@ -33,6 +33,9 @@ including restoration and the committed tree used for exports. Replacement
 discards pending edit snapshots. D3 rebinding clears
 history and rejects moving a mounted instance to a different container. The
 editor entry re-exports the core API, while the chart-only entry remains small.
+Renderer completion owns readiness promises, revisions and cancellation.
+Idle waits stay with their original figure, reject during pending GPU work on
+replacement or destruction, and recheck activity after submission and paint.
 
 The earlier high-priority batch-validation issue and the unstranded flip
 fallback have regression coverage. Transition cancellation and retained-scene
