@@ -40,6 +40,9 @@ Scene playback owns displayed scenes, transient geometry, direct flips,
 interpolation, deferred drag commits and queued paints. Cancelled callbacks
 cannot adopt old scenes. Canvas bitmap playback and GPU geometry remain in
 their backends; the chart supplies committed targets and history notifications.
+Plot editing UI owns toolbars, positioning caches, hover/touch listeners,
+overlay arbitration and lazy loading. Disposal invalidates pending imports and
+actions before a remount; redraw only supplies the current view and surface.
 The runtime interprets committed configuration/edit effects and owns filter
 invalidation and scene-reuse decisions. Unknown effects or changed visible rows
 require a full projection. Cancelling a row-collapse preview cannot retain its

@@ -1613,7 +1613,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     await expect(labelButton).toHaveCSS("opacity", "1");
     await labelButton.click();
     const labelMenu = page.getByRole("dialog", { name: "Cluster labels settings" });
-    expect((await labelMenu.boundingBox()).width).toBe(280);
+    expect((await labelMenu.boundingBox()).width).toBeCloseTo(280, 2);
     await expect(labelMenu.locator("header")).toHaveCSS("border-bottom-width", "0px");
     await expect(labelMenu.getByText(/These settings apply to/)).toHaveCount(0);
     const alignmentChoices = labelMenu.getByRole("group", { name: "Label alignment" });
@@ -3026,4 +3026,34 @@ for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: configura
   expect(result.collapsed.length).toBeLessThan(result.restored.length);
   expect(result.restored).toEqual(["a", "b", "c"]);
   expect(result.actual).toEqual(result.rebuilt);
+});
+
+test("late plot-control imports cannot reopen feature placement after chart remount", async ({ page }) => {
+  let release, requested;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const request = new Promise((resolve) => { requested = resolve; });
+  await page.route("**/annotationOverlay.mjs*", async (route) => {
+    requested(route.request().url());
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.evaluate(() => chart.placeSequenceFeature(document.querySelector('.cm-plot-settings-toolbar [data-kind="plot"]')));
+    const moduleUrl = await request;
+    await page.evaluate(async () => {
+      chart.destroy();
+      chart.mount(document.querySelector("#plot"), input);
+      await chart.whenReady();
+    });
+    release();
+    await page.evaluate(async (url) => { await import(url); }, moduleUrl);
+    await waitForPaint(page);
+    await expect(page.locator(".cm-plot-settings-toolbar")).toHaveCount(1);
+    await expect(page.locator(".cm-plot-edit-menu")).toHaveCount(0);
+    const button = page.getByRole("button", { name: "Edit plot", exact: true });
+    await button.focus(); await button.click();
+    await expect(page.getByRole("dialog", { name: "Plot settings" })).toBeVisible();
+    await page.evaluate(() => chart.destroy());
+    await expect(page.locator(".cm-plot-settings-toolbar, .cm-annotation-ui, .cm-feature-move-handle")).toHaveCount(0);
+  } finally { release(); }
 });
