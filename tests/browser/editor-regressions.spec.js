@@ -468,23 +468,24 @@ test("appearance component synchronizes config and preserves disclosure state th
   expect(await page.evaluate(() => chart.config().legend.show)).toBe(false);
   await page.evaluate(() => chart.config({ legend: { show: true } }));
   await expect(panel.locator('[data-config="legend.show"]')).toBeChecked();
-  const legend = panel.locator("fieldset").filter({ has: page.getByText("Legend", { exact: true }) });
-  await legend.locator("summary").click();
-  await expect(legend.locator("details")).toHaveAttribute("open", "");
+  const details = panel.locator('details[data-appearance-section="link-labels"]');
+  await details.locator("summary").click();
+  await expect(details).toHaveAttribute("open", "");
   const search = panel.locator("[data-appearance-filter] input");
   await search.fill("minimap");
   await expect(panel.locator("fieldset:visible")).toHaveCount(1);
   await expect(panel.locator('[data-config="plot.minimap.width"]')).toBeVisible();
   await search.press("Escape");
-  await expect(legend.locator("details")).toHaveAttribute("open", "");
-  await expect(panel.locator('details[data-appearance-section="genes"]')).not.toHaveAttribute("open");
-  await legend.locator("summary").press("Enter");
+  await expect(details).toHaveAttribute("open", "");
+  await details.locator("summary").press("Enter");
   await search.fill("minimap"); await search.press("Escape");
-  await expect(legend.locator("details")).not.toHaveAttribute("open");
-  await panel.locator('[data-config="colourBar.domain.minMode"]').selectOption("data");
+  await expect(details).not.toHaveAttribute("open");
+  const minimumMode = panel.locator('clinker-view-switcher[data-config-path="colourBar.domain.minMode"]');
+  await minimumMode.getByRole("button", { name: "Data" }).click();
   await expect(panel.locator('[data-config="colourBar.domain.min"]')).toBeDisabled();
-  await panel.locator('[data-config="colourBar.domain.minMode"]').selectOption("fixed");
+  await minimumMode.getByRole("button", { name: "Custom" }).click();
   await expect(panel.locator('[data-config="colourBar.domain.min"]')).toBeEnabled();
+  await panel.locator('[data-config="gene.label.show"]').check();
   const labelPosition = panel.locator('[data-config="gene.label.position"]');
   await labelPosition.selectOption("middle");
   expect(await page.evaluate(() => chart.config().gene.label.position)).toBe("middle");
@@ -1741,3 +1742,61 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
     expect(result.size).toBeGreaterThan(100);
   });
 }
+
+test("combined editor entry shares the chart exports and registers the editor", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const core = await import("/dist/clustermap.mjs");
+    const editor = await import("/dist/editor.mjs");
+    return { sameChart: core.ClusterMap === editor.ClusterMap,
+      sameStore: core.CompactLinkStore === editor.CompactLinkStore,
+      registered: Boolean(customElements.get("clinker-editor")),
+      toolbar: typeof editor.mountPlotSelectionToolbar };
+  });
+  expect(result).toEqual({ sameChart: true, sameStore: true, registered: true, toolbar: "function" });
+});
+
+test("rebinding a mounted chart clears history from the replaced data", async ({ page }) => {
+  await selectionFixture(page, "svg");
+  const result = await page.evaluate(() => {
+    chart.patch([{ type: "genes.update", ids: ["gene-a"], changes: { label: "old edit" } }]);
+    const events = [], unsubscribe = chart.on("change", ({ type }) => events.push(type));
+    const replacement = structuredClone(selectionInput);
+    replacement.clusters[0].loci[0].genes[0].label = "new data";
+    d3.select("#plot").datum(replacement).call(chart);
+    const output = { canUndo: chart.canUndo(), label: chart.data().clusters[0].loci[0].genes[0].label, events };
+    chart.undo(); output.afterUndo = chart.data().clusters[0].loci[0].genes[0].label;
+    const other = document.createElement("div"); document.body.append(other);
+    try { d3.select(other).datum(replacement).call(chart); } catch (error) { output.moveError = error.message; }
+    other.remove(); unsubscribe(); return output;
+  });
+  expect(result).toEqual({ canUndo: false, label: "new data", afterUndo: "new data", events: ["data.replace", "history.change"], moveError: "A mounted chart cannot be moved to another container." });
+});
+
+test("a chart mounts and replaces data without a host D3 dependency", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { ClusterMap } = await import("/dist/clustermap.mjs");
+    const host = document.createElement("div"); host.style.cssText = "width:500px;height:300px"; document.body.append(host);
+    const input = structuredClone(chart.exportProject().data), plot = ClusterMap().config({ plot: { transitionDuration: 0 } });
+    const hostD3 = window.d3; window.d3 = undefined;
+    try {
+      const returned = plot.mount(host, input) === plot;
+      await plot.whenReady();
+      const count = plot.data().clusters.length;
+      plot.config({ legend: { show: false } });
+      let rejected = false;
+      try { plot.mount(host, { clusters: null }); } catch { rejected = true; }
+      const preserved = plot.data().clusters.length === count && plot.canUndo();
+      plot.mount(host, input);
+      return { returned, count, rejected, preserved, clearedHistory: !plot.canUndo(), svg: Boolean(host.querySelector("svg.clusterMap")) };
+    } finally { plot.destroy(); host.remove(); window.d3 = hostD3; }
+  });
+  expect(result.returned && result.rejected && result.preserved && result.clearedHistory && result.svg).toBeTruthy();
+  expect(result.count).toBeGreaterThan(0);
+});
+
+test("the demo mounts without loading D3 in the host", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.goto(new URL("/demo/?fixture=domains", url).href);
+  await expect(page.locator("#plot .clusterMapCanvas")).toBeVisible();
+  expect(await page.evaluate(() => typeof window.d3)).toBe("undefined");
+});

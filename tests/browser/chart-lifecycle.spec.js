@@ -578,6 +578,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
 
 test("destroy releases a chart's generated surfaces", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),

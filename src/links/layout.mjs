@@ -128,44 +128,6 @@ export function traceLinkPath(context, anchors, style) {
   }
 }
 
-/**
- * Sample a link in world coordinates for renderers that submit triangles and
- * line segments directly rather than accepting SVG/Canvas path commands.
- */
-export function sampleLinkGeometry(anchors, { asLine = false, straight = false, segments = 10 } = {}) {
-  if (!anchors) return { asLine, upper: [], lower: [], line: [] };
-  const [ax1, ax2, ay, bx1, bx2, by] = anchors;
-  const middle = ay + (by - ay) / 2;
-  const pointFor = (startX, endX, amount) => straight
-    ? [startX + (endX - startX) * amount, ay + (by - ay) * amount]
-    : [
-        cubic(startX, startX, endX, endX, amount),
-        cubic(ay, middle, middle, by, amount),
-      ];
-  const count = straight ? 1 : Math.max(1, segments);
-  const samples = (startX, endX) => Array.from(
-    { length: count + 1 },
-    (_, index) => pointFor(startX, endX, index / count)
-  );
-  if (asLine) return {
-    asLine,
-    upper: [],
-    lower: [],
-    line: samples((ax1 + ax2) / 2, (bx1 + bx2) / 2),
-  };
-  return { asLine, upper: samples(ax2, bx2), lower: samples(ax1, bx1), line: [] };
-}
-
-function cubic(start, controlA, controlB, end, amount) {
-  const inverse = 1 - amount;
-  return (
-    inverse * inverse * inverse * start +
-    3 * inverse * inverse * amount * controlA +
-    3 * inverse * amount * amount * controlB +
-    amount * amount * amount * end
-  );
-}
-
 export function getLinkPath(anchors, style) {
   return linkPathCommands(anchors, style)
     .map(([command, ...values]) => `${command}${values.join(",")}`)

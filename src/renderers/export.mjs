@@ -72,21 +72,28 @@ export function exportChartSvg({
   }
 }
 
-/** Rasterize an already-serialized figure SVG to a bounded PNG Blob. */
-export async function rasterizeChartPng(svg, { scale = 1, maxWidth = 1600, maxHeight = 1600, documentRef = document } = {}) {
+function validatePngOptions({ scale, maxWidth, maxHeight }) {
   for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
     if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
   }
+}
+
+function pngDimensions(width, height, { scale, maxWidth, maxHeight }) {
+  const factor = Math.min(scale, maxWidth / width, maxHeight / height);
+  const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
+  if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+  return { factor, pixelWidth, pixelHeight };
+}
+
+/** Rasterize an already-serialized figure SVG to a bounded PNG Blob. */
+export async function rasterizeChartPng(svg, { scale = 1, maxWidth = 1600, maxHeight = 1600, documentRef = document } = {}) {
+  validatePngOptions({ scale, maxWidth, maxHeight });
   const win = documentRef.defaultView;
   if (!win?.DOMParser || !win?.URL?.createObjectURL) throw new Error("PNG export requires a browser with image and canvas support.");
   const root = new win.DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
   const width = Number(root.getAttribute("width")), height = Number(root.getAttribute("height"));
   if (!(width > 0) || !(height > 0) || !Number.isFinite(width) || !Number.isFinite(height)) throw new Error("PNG export requires finite, positive figure dimensions.");
-  const factor = Math.min(scale, maxWidth / width, maxHeight / height);
-  const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
-  // Browsers impose varying canvas limits; fail explicitly instead of returning
-  // a blank or truncated image when a host requests an impractical size.
-  if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+  const { pixelWidth, pixelHeight } = pngDimensions(width, height, { scale, maxWidth, maxHeight });
   const canvas = documentRef.createElement("canvas"); canvas.width = pixelWidth; canvas.height = pixelHeight;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not create a canvas for PNG export.");
@@ -112,9 +119,7 @@ export async function rasterizeChartPng(svg, { scale = 1, maxWidth = 1600, maxHe
 
 /** Capture the rendered chart viewport without constructing a full figure. */
 export async function captureChartViewportPng({ surface, overlay = null, collapseLine = null, background = "#ffffff", scale = 1, maxWidth = 1600, maxHeight = 1600 }) {
-  for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
-    if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
-  }
+  validatePngOptions({ scale, maxWidth, maxHeight });
   const documentRef = surface?.ownerDocument;
   if (!documentRef || !surface.isConnected) throw new Error("Cannot capture a viewport before the chart has rendered.");
   const { width, height } = surface.getBoundingClientRect();
@@ -131,9 +136,7 @@ export async function captureChartViewportPng({ surface, overlay = null, collaps
     const svg = new documentRef.defaultView.XMLSerializer().serializeToString(clone);
     return rasterizeChartPng(svg, { scale, maxWidth, maxHeight, documentRef });
   }
-  const factor = Math.min(scale, maxWidth / width, maxHeight / height);
-  const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
-  if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+  const { pixelWidth, pixelHeight } = pngDimensions(width, height, { scale, maxWidth, maxHeight });
   const canvas = documentRef.createElement("canvas"); canvas.width = pixelWidth; canvas.height = pixelHeight;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not create a canvas for PNG capture.");
@@ -152,18 +155,14 @@ export async function captureChartViewportPng({ surface, overlay = null, collaps
 
 /** Render the complete committed scene in bounded Canvas tiles. */
 export async function renderTiledChartPng({ documentRef, scene, tree, config, scales, bounds, padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600, tileSize = 1024 }) {
-  for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
-    if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
-  }
+  validatePngOptions({ scale, maxWidth, maxHeight });
   if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
   if (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 4096) throw new TypeError("PNG tileSize must be an integer between 64 and 4096.");
   if (!scene || !bounds || !documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
   const minX = bounds.minX - padding, minY = bounds.minY - padding;
   const width = bounds.maxX - bounds.minX + 2 * padding, height = bounds.maxY - bounds.minY + 2 * padding;
   if (!(width > 0) || !(height > 0) || ![minX, minY, width, height].every(Number.isFinite)) throw new Error("PNG export requires finite, positive figure dimensions.");
-  const factor = Math.min(scale, maxWidth / width, maxHeight / height);
-  const pixelWidth = Math.max(1, Math.floor(width * factor)), pixelHeight = Math.max(1, Math.floor(height * factor));
-  if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth * pixelHeight > 64000000) throw new RangeError("PNG dimensions exceed the supported canvas limit.");
+  const { factor, pixelWidth, pixelHeight } = pngDimensions(width, height, { scale, maxWidth, maxHeight });
   const result = documentRef.createElement("canvas"), tile = documentRef.createElement("canvas");
   result.width = pixelWidth; result.height = pixelHeight;
   const context = result.getContext("2d");

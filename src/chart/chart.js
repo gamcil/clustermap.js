@@ -10,7 +10,7 @@ import { linkQuery } from "../data/linkQuery.mjs";
 import { projectBlob, projectObject } from "./projectBlob.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
-import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight, invalidateTreePresentation } from "../tree/model.mjs";
+import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
 import { createFigureSurface } from "../renderers/figure.mjs";
 import { previewSvgCollapseLine } from "../tree/svg.mjs";
 import { measureTreeLayout } from "../scene/measure.mjs";
@@ -46,8 +46,7 @@ import { normalizeChartData, validateTree } from "../data/normalize.mjs";
 import { ANNOTATION_DEFAULTS, ANNOTATION_PALETTES, resolveAnnotationScale,
   annotationPanelsForFrame, annotationPanelBounds, hitTestAnnotationCell, validateAnnotationPanels } from "../annotations/model.mjs";
 import { updateSvgAnnotationViewport } from "../annotations/render.mjs";
-import { applyChartOperations } from "../data/operations.mjs";
-import { isTreePresentationOperation, isTreeTopologyOperation, inverseTreeOperation, applyTreeOperation } from "../tree/operations.mjs";
+import { isTreePresentationOperation, isTreeTopologyOperation } from "../tree/operations.mjs";
 import { fitCameraForBounds, worldViewport, worldPoint } from "../scene/camera.mjs";
 import { clusterLabelLayout } from "../scene/clusterLabels.mjs";
 import { applyTheme, resolveTheme } from "../ui/theme.mjs";
@@ -181,8 +180,8 @@ export default function clusterMap() {
     context.setTransform(ratio, 0, 0, ratio, 0, 0); context.clearRect(0, 0, surface.width, surface.height);
     if (refresh) collapseLineLayout = measureTreeLayout(context, plotData?.tree, runtime.getScene(), runtime.renderConfig);
     if (!collapseLineLayout) return;
-    const cut = treePresentationPreview ? model.data?.tree?.presentation?.collapseCut : plotData?.tree?.presentation?.collapseCut;
-    const mark = cut?.height !== undefined && cut.showLine !== false ? collapseLineLayout.collapseLineForHeight(cut.height, Boolean(treePresentationPreview)) : null;
+    const cut = model.hasTreePreview ? model.data?.tree?.presentation?.collapseCut : plotData?.tree?.presentation?.collapseCut;
+    const mark = cut?.height !== undefined && cut.showLine !== false ? collapseLineLayout.collapseLineForHeight(cut.height, Boolean(model.hasTreePreview)) : null;
     if (!mark) return;
     const camera = getCamera(chartState);
     context.translate(camera.x, camera.y); context.scale(camera.k, camera.k);
@@ -290,7 +289,6 @@ export default function clusterMap() {
     });
   }
   const stateSnapshots = model.snapshots;
-  let pendingInteractionState = null;
   const runtime = createChartRuntime({ idPrefix: `chart-${nextChartInstance++}-`,
     measureText: (text, { textBaseline = "alphabetic", ...style }) => {
       if (!container) return null;
@@ -468,9 +466,9 @@ export default function clusterMap() {
         commitPreviewLocusState(chartState, locus);
       });
     },
-    cancelInteraction: () => { pendingInteractionState = null; },
+    cancelInteraction: () => model.cancelInteraction(),
     flipLocus: (locus) => {
-      // Do not mutate the retained source underneath an in-flight flip.
+      // Do not mutate retained geometry while its flip is in flight.
       if (locusFlip && locusFlip.renderer !== "canvas") return;
       if (locusFlip) finishLocusFlip();
       beginInteractionState();
@@ -595,14 +593,26 @@ export default function clusterMap() {
     return Math.max(minimum, Math.min(maximum, scale));
   }
 
-  function my(selection, options) {
-    selection.each(function (data) {
-      const prepared = prepareData(normalizeChartData(data, runtime.config.tree));
-      container = select(this).attr("width", "100%").attr("height", "100%");
-      installData(prepared);
-      redraw(options);
-    });
+  function mount(element, data, options) {
+    if (!element || element.nodeType !== 1) throw new TypeError("Chart container must be an element.");
+    if (container && container.node() !== element) throw new TypeError("A mounted chart cannot be moved to another container.");
+    const replacing = Boolean(model.data);
+    const prepared = prepareData(normalizeChartData(data, runtime.config.tree));
+    container = select(element).attr("width", "100%").attr("height", "100%").datum(data);
+    installData(prepared);
+    redraw(options);
+    if (replacing) {
+      clearHistory(false);
+      emitChange({ type: "data.replace" });
+      emitHistoryChange();
+    }
+    return my;
   }
+
+  function my(selection, options) {
+    selection.each(function (data) { mount(this, data, options); });
+  }
+  my.mount = mount;
 
   function prepareData(data, state = null, options = {}) {
     return model.prepare(data, chartState, state, options);
@@ -640,7 +650,6 @@ export default function clusterMap() {
 
   function clearHistory(emit = true) {
     model.clearHistory();
-    pendingInteractionState = null;
     if (emit) emitHistoryChange();
   }
 
@@ -659,24 +668,14 @@ export default function clusterMap() {
     return event;
   }
 
-  // Pointer interactions update transient preview state continuously, but are
-  // one logical edit when released. Keep the compact, exportable state before
-  // the gesture and compare it after the committed layout has synchronized.
   function beginInteractionState() {
     finishLocusFlip();
-    if (!pendingInteractionState && chartState && model.data) {
-      pendingInteractionState = stateSnapshots.serialize(chartState, model.data);
-    }
+    model.beginInteraction(chartState);
   }
 
   function commitInteractionState() {
-    const before = pendingInteractionState;
-    pendingInteractionState = null;
-    if (!before || !chartState || !model.data) return;
-    const after = stateSnapshots.serialize(chartState, model.data);
-    if (JSON.stringify(before) === JSON.stringify(after)) return;
-    commitEdit(() => ({ change: { kind: "state", undo: before, redo: after },
-      event: { type: "state.change", state: after } }), { render: false });
+    const change = model.finishInteraction(chartState);
+    if (change) commitEdit(() => ({ change, event: { type: "state.change", state: change.redo } }), { render: false });
   }
 
   function collapsedRowsKey(tree = model.data?.tree) {
@@ -703,16 +702,14 @@ export default function clusterMap() {
     } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
   }
 
-  let treePresentationPreview = null;
   let collapsePreviewTimer = null;
   function cancelTreePresentationPreview() {
     clearTimeout(collapsePreviewTimer); collapsePreviewTimer = null;
-    if (!treePresentationPreview) return false;
+    if (!model.hasTreePreview) return false;
     const previousRows = collapsedRowsKey();
-    if (model.data?.tree === treePresentationPreview.tree) applyTreeOperation(model.data.tree, treePresentationPreview.undo);
+    model.cancelTreePreview();
     if (previousRows !== collapsedRowsKey()) sceneCommit = null;
     plotDataDirty = true;
-    treePresentationPreview = null;
     return true;
   }
 
@@ -726,7 +723,7 @@ export default function clusterMap() {
       !chartState.excludedLoci.size && !replacement.excludedClusters.size && !replacement.excludedLoci.size &&
       !chartState.minimumGenes && !replacement.minimumGenes;
     sceneCommit = reuseVisibleData ? { changes: { reuseLinkFilter: true } } : null;
-    pendingInteractionState = null;
+    model.cancelInteraction();
     cancelSceneWork();
     chartState = replacement;
     if (!reuseVisibleData) plotDataDirty = true;
@@ -1604,10 +1601,9 @@ export default function clusterMap() {
   /** Set or inspect persistent gene-label targets without changing the transient selection. */
   my.geneLabelScope = function (scope) {
     if (!arguments.length) return clonePlainValue(runtime.config.gene.label.scope);
-    runtime.validateConfiguration({ gene: { label: { scope } } }, model.data?.tree);
-    if (!model.index) throw new Error("Cannot set gene label targets before data is loaded.");
-    for (const [key, map] of [["clusters", model.index.clusterById], ["loci", model.index.locusById], ["genes", model.index.geneById]]) {
-      for (const id of scope[key] || []) if (!map.has(id)) throw new TypeError(`Unknown ${key} ID: ${id}`);
+    if (!model.index) {
+      runtime.validateConfiguration({ gene: { label: { scope } } }, model.data?.tree);
+      throw new Error("Cannot set gene label targets before data is loaded.");
     }
     applyConfiguration({ gene: { label: { scope } } });
     return my;
@@ -1853,10 +1849,8 @@ export default function clusterMap() {
   // All export forms use committed tree presentation, even during a preview.
   // Blob exports share source records; object snapshots own their data.
   function projectContent(data) {
-    if (treePresentationPreview && data?.tree) {
-      const tree = structuredClone(data.tree);
-      applyTreeOperation(tree, treePresentationPreview.undo);
-      data = { ...data, tree };
+    if (model.hasTreePreview && data?.tree) {
+      data = { ...data, tree: model.committedTree() };
     }
     return { data, config: serializableConfig(runtime.config),
       state: chartState ? stateSnapshots.serialize(chartState, model.data) : null };
@@ -1978,7 +1972,7 @@ export default function clusterMap() {
   /** Transient tree styles; patch commits once, null cancels the preview. */
   my.previewTreePresentation = (operations, { lineOnly = false } = {}) => {
     const tree = model.data?.tree;
-    if (!operations && !treePresentationPreview) return my;
+    if (!operations && !model.hasTreePreview) return my;
     if (!tree) throw new Error("Tree presentation preview requires a loaded tree.");
     if (operations && (!Array.isArray(operations) || operations.some((op) => !isTreePresentationOperation(op)))) {
       throw new TypeError("Only tree presentation operations can be previewed.");
@@ -1992,9 +1986,7 @@ export default function clusterMap() {
           (cut.showLine !== undefined && typeof cut.showLine !== "boolean")) {
         throw new TypeError("Line-only preview requires a valid collapse cut update.");
       }
-      if (!treePresentationPreview) treePresentationPreview = { tree, undo: inverseTreeOperation(tree) };
-      tree.presentation = { ...tree.presentation, collapseCut: { ...tree.presentation?.collapseCut, ...cut } };
-      invalidateTreePresentation(tree);
+      model.previewTreeCut(cut);
       plotDataDirty = true;
       if (isRasterRenderer(runtime.config.plot.renderer)) paintCollapseLine();
       else {
@@ -2010,11 +2002,8 @@ export default function clusterMap() {
     const sceneRows = collapsedRowsKey(plotData?.tree);
     if (sourceScene) sceneCommit = { sourceScene, changes: { presentationOnly: true } };
     if (operations) {
-      const undo = inverseTreeOperation(tree);
-      try { applyChartOperations(model.data, model.index, operations, runtime.config.tree); }
+      try { model.previewTree(operations, runtime.config.tree); }
       catch (error) { redraw({ animate: false }); throw error; }
-      if (sceneRows !== collapsedRowsKey()) sceneCommit = null;
-      treePresentationPreview = { tree, undo };
       plotDataDirty = true;
     }
     if (sceneRows !== collapsedRowsKey()) sceneCommit = null;

@@ -44,7 +44,6 @@ test("spatial index finds viewport overlaps and point candidates by extent", asy
   const {
     createSpatialIndex,
     patchSpatialIndex,
-    queryPoint,
     queryPointOrdered,
     queryViewport,
     queryViewportOrdered,
@@ -64,8 +63,8 @@ test("spatial index finds viewport overlaps and point candidates by extent", asy
     queryViewport(index, { minX: 0, maxX: 40, minY: 0, maxY: 40 }),
     new Set(["left", "wide-link", "front"])
   );
-  assert.deepEqual(queryPoint(index, { x: 115, y: 5 }), new Set(["right"]));
-  assert.deepEqual(queryPoint(index, { x: 25, y: 25 }), new Set(["wide-link"]));
+  assert.deepEqual(queryPointOrdered(index, { x: 115, y: 5 }), ["right"]);
+  assert.deepEqual(queryPointOrdered(index, { x: 25, y: 25 }), ["wide-link"]);
   assert.deepEqual(queryPointOrdered(index, { x: 5, y: 5 }), ["left", "front"]);
   assert.deepEqual(
     queryViewportOrdered(index, { minX: 0, maxX: 230, minY: 0, maxY: 40 }),
@@ -75,13 +74,13 @@ test("spatial index finds viewport overlaps and point candidates by extent", asy
     ["right", { minX: 30, maxX: 40, minY: 0, maxY: 10 }],
     ["wide-link", null],
   ]);
-  assert.deepEqual(queryPoint(patched, { x: 115, y: 5 }), new Set());
-  assert.deepEqual(queryPoint(patched, { x: 35, y: 5 }), new Set(["right"]));
+  assert.deepEqual(queryPointOrdered(patched, { x: 115, y: 5 }), []);
+  assert.deepEqual(queryPointOrdered(patched, { x: 35, y: 5 }), ["right"]);
   assert.deepEqual(
     queryViewportOrdered(patched, { minX: 0, maxX: 230, minY: 0, maxY: 40 }),
     ["left", "right", "front"]
   );
-  assert.deepEqual(queryPoint(index, { x: 115, y: 5 }), new Set(["right"]));
+  assert.deepEqual(queryPointOrdered(index, { x: 115, y: 5 }), ["right"]);
 });
 
 test("broad viewport scans exact bounds while preserving patched painter order", async () => {

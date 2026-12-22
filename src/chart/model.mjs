@@ -1,6 +1,8 @@
 import { createChartIndex } from "../data/index.mjs";
 import { applyChartOperations, operationEffects } from "../data/operations.mjs";
 import { createLinkGroups } from "../links/groups.mjs";
+import { inverseTreeOperation, applyTreeOperation } from "../tree/operations.mjs";
+import { invalidateTreePresentation } from "../tree/model.mjs";
 import { createChartState } from "./state.mjs";
 import { chartStateFromSnapshot, createChartStateSerializer } from "./snapshot.mjs";
 
@@ -18,10 +20,9 @@ function refreshGroups(data, index, derive = automaticGroups(data)) {
   index.groupById = new Map(data.groups.map((group) => [group.uid, group]));
 }
 
-// Own committed data, indexes, snapshots and history. Rendering and transient
-// interaction state remain with the chart until their own boundaries exist.
+// Own chart records, indexes, edit history and reversible tree previews.
 export function createChartModel() {
-  let data = null, index = null;
+  let data = null, index = null, interactionBefore = null, treePreview = null;
   const snapshots = createChartStateSerializer(), history = [], future = [];
   const stacks = (direction) => direction === "undo" ? [history, future] : [future, history];
 
@@ -29,6 +30,30 @@ export function createChartModel() {
     get data() { return data; },
     get index() { return index; },
     snapshots,
+    get hasTreePreview() { return treePreview !== null; },
+    previewTree(operations, config) {
+      const undo = inverseTreeOperation(data.tree);
+      applyChartOperations(data, index, operations, config);
+      treePreview = { tree: data.tree, undo };
+    },
+    previewTreeCut(cut) {
+      const tree = data.tree;
+      treePreview ??= { tree, undo: inverseTreeOperation(tree) };
+      tree.presentation = { ...tree.presentation, collapseCut: { ...tree.presentation?.collapseCut, ...cut } };
+      invalidateTreePresentation(tree);
+    },
+    cancelTreePreview() {
+      if (!treePreview) return false;
+      if (data?.tree === treePreview.tree) applyTreeOperation(data.tree, treePreview.undo);
+      treePreview = null;
+      return true;
+    },
+    committedTree() {
+      if (!treePreview || !data?.tree) return data?.tree;
+      const tree = structuredClone(data.tree);
+      applyTreeOperation(tree, treePreview.undo);
+      return tree;
+    },
     prepare(nextData, previousState, state = null, { preserveGroups = false } = {}) {
       const nextIndex = createChartIndex(nextData);
       // Supplied groups are already authoritative at the input boundary.
@@ -37,12 +62,23 @@ export function createChartModel() {
       return { data: nextData, index: nextIndex, state: state || createChartState(nextData, previousState) };
     },
     install(prepared) {
-      data = prepared.data; index = prepared.index;
+      data = prepared.data; index = prepared.index; interactionBefore = treePreview = null;
       snapshots.reset(data);
     },
-    clear() { data = index = null; snapshots.reset(); },
+    clear() { data = index = interactionBefore = treePreview = null; snapshots.reset(); },
     historyStatus() { return { canUndo: history.length > 0, canRedo: future.length > 0 }; },
-    clearHistory() { history.length = future.length = 0; },
+    clearHistory() { history.length = future.length = 0; interactionBefore = null; },
+    beginInteraction(state) {
+      if (!interactionBefore && state && data) interactionBefore = snapshots.serialize(state, data);
+    },
+    cancelInteraction() { interactionBefore = null; },
+    finishInteraction(state) {
+      const before = interactionBefore;
+      interactionBefore = null;
+      if (!before || !state || !data) return null;
+      const after = snapshots.serialize(state, data);
+      return JSON.stringify(before) === JSON.stringify(after) ? null : { kind: "state", undo: before, redo: after };
+    },
     commit(change) {
       if (!change) return;
       const previous = history.at(-1);

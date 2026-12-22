@@ -23,3 +23,12 @@ test("published core and editor bundles do not require a consumer D3 shim", asyn
   assert.doesNotMatch(editor, /textAsset\(|from\s*["'][^"']+\.(?:html|css)["']/);
   assert.match(editor, /clinker-editable-field/);
 });
+
+
+test("the combined editor entry re-exports the published chart implementation", async () => {
+  const core = await import("../../dist/clustermap.mjs");
+  const editor = await import("../../dist/editor.mjs");
+  assert.equal(editor.ClusterMap, core.ClusterMap);
+  assert.equal(editor.CompactLinkStore, core.CompactLinkStore);
+  assert.equal(typeof editor.mountPlotSelectionToolbar, "function");
+});

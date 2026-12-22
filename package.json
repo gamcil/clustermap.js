@@ -25,6 +25,8 @@
   "files": [
     "dist",
     "README.md",
+    "API.md",
+    "EDITOR.md",
     "FACTORISED_LINKS.md",
     "TREE_SCHEMA.md",
     "ANNOTATION_SCHEMA.md",

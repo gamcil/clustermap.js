@@ -175,6 +175,7 @@ test("double-clicking a locus reverses its gene layout", async ({ page }, testIn
 
 test("a direct locus flip is one undoable state change", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -198,6 +199,7 @@ test("a direct locus flip is one undoable state change", async ({ page }) => {
 
 test("a direct locus drag is one undoable state change", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -508,6 +510,7 @@ test("dragging a cluster persists a snapped vertical order", async ({ page }, te
 
 test("dragging a selected cluster moves its selected cluster block", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -721,6 +724,7 @@ test("trimming a moved locus uses its world-space gene boundary", async ({ page 
 
 test("clicking a gene aligns its matching genes across clusters", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ ClusterMap }, data] = await Promise.all([
       import("/dist/clustermap.mjs"),
@@ -754,6 +758,7 @@ test("clicking a gene aligns its matching genes across clusters", async ({ page 
 
 test("anchoring from the gene menu flips a mismatched locus before alignment", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -769,7 +774,7 @@ test("anchoring from the gene menu flips a mismatched locus before alignment", a
   const anchor = page.locator('[id$="gene_0"] polygon.genePolygon');
   const match = page.locator('[id$="gene_1001"] polygon.genePolygon');
   await anchor.click({ button: "right" });
-  await page.locator("div.tooltip button", { hasText: "Anchor map on gene" }).click();
+  await page.getByRole("group", { name: "Anchor on gene" }).getByRole("button", { name: "Centre" }).click();
 
   await expect(page.locator("g.cluster").nth(1).locator("text.locusText")).toContainText("(reversed)");
   await expect
@@ -933,6 +938,7 @@ test("canvas renderer paints the projected chart scene", async ({ page }) => {
 
 test("canvas renderer forwards locus double-clicks to the shared controller", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -997,6 +1003,7 @@ test("canvas renderer forwards locus double-clicks to the shared controller", as
 
 test("WebGPU renderer forwards locus interactions through its Canvas overlay", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
 
@@ -1042,6 +1049,7 @@ test("WebGPU renderer forwards locus interactions through its Canvas overlay", a
 test("WebGPU respects line and straight link appearance", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "WebGPU pixel assertions run in Chromium");
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
   await page.evaluate(async () => {
@@ -1085,6 +1093,7 @@ test("WebGPU respects line and straight link appearance", async ({ page }, testI
 
 test("WebGPU aligns a matching gene without leaving the retained scene", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
 
@@ -1133,6 +1142,7 @@ test("WebGPU aligns a matching gene without leaving the retained scene", async (
 
 test("WebGPU previews a locus drag before it is committed", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
 
@@ -1164,6 +1174,7 @@ test("WebGPU previews a locus drag before it is committed", async ({ page }) => 
 
 test("WebGPU commits an animated locus flip", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
 
@@ -1193,6 +1204,7 @@ test("WebGPU commits an animated locus flip", async ({ page }) => {
 
 test("WebGPU previews cluster row movement before it is committed", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
 
@@ -1227,6 +1239,7 @@ test("WebGPU previews cluster row movement before it is committed", async ({ pag
 
 test("WebGPU cluster preview hides links for separated clusters", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const supported = await page.evaluate(() => Boolean(navigator.gpu));
   test.skip(!supported, "WebGPU is unavailable in this browser");
 
@@ -1274,6 +1287,7 @@ test("WebGPU cluster preview hides links for separated clusters", async ({ page 
 
 test("canvas renderer opens the shared gene menu at the pointer", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -1390,6 +1404,7 @@ test("Canvas previews a trimmed locus track before its state is committed", asyn
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),
@@ -1490,6 +1505,7 @@ test("Canvas previews a cluster drag before its order is committed", async ({ pa
 
 test("canvas renderer animates a locus flip between scene snapshots", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),

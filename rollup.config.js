@@ -69,8 +69,9 @@ const editor = {
     "editor-appearance-panel": "src/editor/appearance-panel.js",
     annotationOverlay: "src/annotations/overlay.mjs",
   },
-  output: { dir: "dist", format: "es", entryFileNames: "[name].mjs", chunkFileNames: "editor/[name]-[hash].mjs" },
+  output: { dir: "dist", format: "es", entryFileNames: "[name].mjs", chunkFileNames: "editor/[name]-[hash].mjs", paths: { "clustermap-core": "./clustermap.mjs" } },
   plugins: [
+    { name: "editor-core", resolveId: (id, importer) => id === "./index.js" && importer?.endsWith("/src/editor.js") ? { id: "clustermap-core", external: true } : null },
     { name: "clean-editor-chunks", buildStart: () => rm("dist/editor", { recursive: true, force: true }) },
     componentAssets, nodeResolve({ browser: true }), stripTrailingWhitespace,
   ],

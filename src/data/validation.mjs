@@ -1,4 +1,4 @@
-import { color } from "d3";
+import { color } from "d3-color";
 
 export const editableLinkFields = new Set(["label", "colour", "hidden", "identity"]);
 

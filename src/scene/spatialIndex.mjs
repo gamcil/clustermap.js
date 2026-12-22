@@ -175,12 +175,6 @@ export function allIndexedIds(index) {
   return ids;
 }
 
-/** Return IDs whose exact bounds contain a world-space point. */
-export function queryPoint(index, point) {
-  const candidates = pointCandidates(index, point);
-  return new Set(candidates);
-}
-
 function pointCandidates(index, point) {
   return [...queryViewport(index, {
     minX: point.x,

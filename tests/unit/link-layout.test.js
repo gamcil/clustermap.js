@@ -79,7 +79,7 @@ test("span link previews follow flips and hide spans clipped by trims", async ()
 });
 
 test("link layout produces paths for ribbons and lines", async () => {
-  const { getLinkPath, sampleLinkGeometry, traceLinkPath } = await import("../../src/links/layout.mjs");
+  const { getLinkPath, traceLinkPath } = await import("../../src/links/layout.mjs");
   const anchors = [10, 20, 5, 30, 40, 25];
 
   assert.equal(
@@ -97,15 +97,6 @@ test("link layout produces paths for ribbons and lines", async () => {
   assert.equal(
     getLinkPath(anchors, { asLine: true, straight: false }),
     "M15,5C15,15,35,15,35,25"
-  );
-
-  assert.deepEqual(
-    sampleLinkGeometry(anchors, { asLine: false, straight: true }),
-    { asLine: false, upper: [[20, 5], [40, 25]], lower: [[10, 5], [30, 25]], line: [] }
-  );
-  assert.deepEqual(
-    sampleLinkGeometry(anchors, { asLine: true, straight: false, segments: 2 }).line,
-    [[15, 5], [25, 15], [35, 25]]
   );
 
   const commands = [];

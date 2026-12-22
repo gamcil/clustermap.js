@@ -2290,7 +2290,7 @@ test("domain legend uses the requested number of columns when entries permit", a
 for (const fixture of ["sbol", "domains"]) test(`${fixture} links stay attached to their genes throughout a Canvas flip`, async ({ page }) => {
   const frames = await page.evaluate(async (fixture) => {
     const data = await (await fetch(`/fixtures/${fixture}-example.json`)).json();
-    chart.config({ plot: { renderer: "canvas", transitionDuration: 600 }, gene: { domains: { show: true } } });
+    chart.config({ plot: { renderer: "canvas", transitionDuration: 600 }, gene: { domains: { show: true, geneFill: "group" } } });
     chart.data(data); await chart.whenReady();
     const proto = CanvasRenderingContext2D.prototype, methods = ["clearRect", "beginPath", "moveTo", "lineTo", "bezierCurveTo", "fill"];
     const original = Object.fromEntries(methods.map((name) => [name, proto[name]])), paths = new WeakMap(), captured = [];
@@ -2994,4 +2994,20 @@ test("tree and node menus ladderize in both directions with undo and project rel
   expect(await order()).toEqual(["c", "a", "b"]);
   await page.evaluate(() => chart.ladderizeTree({ direction: "descending" }));
   expect(await order()).toEqual(["a", "b", "c"]);
+});
+
+test("demo imports chart data without optional groups and preserves the figure on invalid input", async ({ page }) => {
+  await page.goto(new URL("/demo/?test=1", server.url).href);
+  await page.waitForFunction(() => window.__demoChart?.data());
+  const data = await page.evaluate(() => {
+    const data = structuredClone(window.__demoChart.exportProject().data);
+    delete data.groups;
+    return data;
+  });
+  await page.locator("#data-import-file").setInputFiles({ name: "valid.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
+  await expect(page.locator("#data-import-status")).toContainText("Loaded data valid.json");
+  const before = await page.evaluate(() => window.__demoChart.data().clusters.length);
+  await page.locator("#data-import-file").setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from('{"clusters":false}') });
+  await expect(page.locator("#data-import-status")).toContainText("Could not load invalid.json");
+  expect(await page.evaluate(() => window.__demoChart.data().clusters.length)).toBe(before);
 });
