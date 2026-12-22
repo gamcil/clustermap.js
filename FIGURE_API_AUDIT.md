@@ -4,7 +4,7 @@ This inventory concerns committed figure edits, not transient hover, drag previe
 menus or selection gestures. IDs are chart record IDs; display-name resolution and
 ambiguity reporting belong to the host. Use `data()` and `visibleData()` as read-only
 views. Use `whenReady()` after loading and `whenIdle()` after edits before taking a
-browser screenshot. See the chart API table and schema documents for signatures.
+browser screenshot. See [the chart API reference](API.md) and schema documents for signatures.
 
 | Figure action | Public API |
 | --- | --- |
@@ -19,7 +19,7 @@ browser screenshot. See the chart API table and schema documents for signatures.
 | Edit domain occurrence fields, colour and visibility | `patch()` with `domains.update` / `domains.recolour` |
 | Show/hide domains by source | `config({gene:{domains:{hiddenSources}}})` |
 | Add/edit/reorder annotation panels and values | `patch()` annotation operations in `ANNOTATION_SCHEMA.md` |
-| Change tree presentation, collapse, rotate or reroot | `patch()` tree operations in `TREE_SCHEMA.md`, `collapseTree()`, `rotateTreeNode()` |
+| Change tree presentation, collapse, rotate or reroot | `patch()` tree operations in `TREE_SCHEMA.md`, `collapseTree()`, `rotateTreeNode()`, `ladderizeTree()` |
 | Focus, camera, fit, selection, highlights | `focus()`, `camera()`, `fitFigure()`, `selection()`, `highlight()` |
 | Undo/redo; save/load; export | `undo()`, `redo()`, `exportProjectBlob()`, `loadProject()`, `exportSvg()`, `exportPng()`, `exportViewportPng()` |
 

@@ -1,9 +1,13 @@
 # Factorised gene matches
 
-`FactorisedMatches` represents directed sequence matches and their gene memberships without storing a record for every implied gene pair. It is exported from `clustermap.mjs` and as `ClusterMap.FactorisedMatches` in the browser bundle. Explicit gene and coordinate-span links remain supported by `CompactLinkStore` and ordinary link arrays.
+`FactorisedMatches` represents directed sequence matches and their gene
+memberships without storing a record for every implied gene pair. It is exported
+from `clustermap.mjs` and as `ClusterMap.FactorisedMatches` in the browser
+bundle. Explicit gene and coordinate-span links remain supported by
+`CompactLinkStore` and ordinary link arrays.
 
 ```js
-import { ClusterMap, FactorisedMatches } from "clustermap";
+import { ClusterMap, FactorisedMatches } from "clinker";
 
 const base = FactorisedMatches.fromTransferred({
   genes: ["gene-a", "gene-b", "gene-c"],
@@ -18,7 +22,7 @@ const base = FactorisedMatches.fromTransferred({
 
 // Supply the ordinary chart hierarchy, groups and other figure data as usual.
 chartData.links = base;
-d3.select(container).datum(chartData).call(ClusterMap());
+ClusterMap().mount(container, chartData);
 ```
 
 The example match implies `gene-a` → `gene-b`; `gene-c` → `gene-b` is not eligible because its original cluster rank is later. Reordering displayed rows does not change eligibility.
@@ -36,12 +40,17 @@ Individual link IDs are deterministic strings encoding the ordered gene-ID pair.
 To include explicit gene or coordinate-span links in the same figure, combine the two unedited sources:
 
 ```js
-import { MixedLinkStore } from "clustermap";
+import { MixedLinkStore } from "clinker";
 const base = new MixedLinkStore({ matches, links: explicitLinks });
 chartData.links = base;
 ```
 
-`matches` is a `FactorisedMatches` and `explicitLinks` is a `CompactLinkStore`. Explicit IDs must not start with `factorised:`. The factorised links precede explicit links in source and painter order; best-match filtering considers both together. The same compact figure export and restore methods accept the mixed base. Save both underlying bases in the host project; the mixed figure snapshot contains sparse edits for each.
+`matches` is a `FactorisedMatches` and `explicitLinks` is a `CompactLinkStore`.
+Explicit IDs must not start with `factorised:`. The factorised links precede
+explicit links in source and painter order; best-match filtering considers both
+together. The same compact figure export and restore methods accept the mixed
+base. Save both underlying bases in the host project; the mixed figure snapshot
+contains sparse edits for each.
 
 ## Figure and project persistence
 

@@ -4,9 +4,9 @@ Genes may include an optional `domains` array containing mapped segments. These
 records do not affect gene grouping, matches, or links. Coordinates are
 **zero-based, half-open nucleotide offsets from the gene's biological 5′ end**.
 The coordinates are measured across the genomic span of the parent gene, before
-any chart flip or packing. Each interval must satisfy `0 <= start < end <=`
-the gene's genomic span length.
-Genes with domain segments must have a forward or reverse strand.
+any chart flip or packing. Each interval must satisfy `0 <= start < end <=` the
+gene's genomic span length. Genes with domain segments must have a forward or
+reverse strand.
 
 ```js
 {
@@ -47,10 +47,5 @@ and reproduces the selection from the original archive and GenBank directory.
 The chart does not currently identify the specific segment under the pointer in
 Canvas or WebGPU, or provide automatic domain detection.
 
-The companion Clinker checkout contains an in-progress antiSMASH GenBank
-importer for `PFAM_domain` and `aSDomain` features with genomic locations.
-It associates a domain only with a unique,
-matching locus-tagged CDS on the same strand, and checks that every segment
-falls within a CDS segment. Clinker discards records that cannot be mapped to a gene reliably. The importer and updated clustermap bundle still need to be
-integrated in Clinker. Existing project files need to be regenerated from the
-GenBank input to obtain these annotations.
+GenBank parsing and mapping domain features to genes are the host application's
+responsibility. Hosts should discard annotations that cannot be mapped reliably.
