@@ -3011,3 +3011,19 @@ test("demo imports chart data without optional groups and preserves the figure o
   await expect(page.locator("#data-import-status")).toContainText("Could not load invalid.json");
   expect(await page.evaluate(() => window.__demoChart.data().clusters.length)).toBe(before);
 });
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: configuration restores all rows after a collapsed-row preview`, async ({ page }) => {
+  const result = await page.evaluate(async (renderer) => {
+    if (renderer === "webgpu") Object.defineProperty(navigator, "gpu", { configurable: true, value: undefined });
+    chart.config({ plot: { renderer, transitionDuration: 0 } }); await chart.whenReady();
+    chart.previewTreePresentation([{ type: "tree.presentation.update", scope: "subtree", ids: ["pair"], changes: { rowsCollapsed: true } }]);
+    const collapsed = chart.visibleData().clusters.map(({ uid }) => uid);
+    chart.config({ legend: { show: false } }); await chart.whenIdle();
+    const restored = chart.visibleData().clusters.map(({ uid }) => uid), actual = chart.figureBounds();
+    const project = chart.exportProject(); chart.loadProject(project); await chart.whenIdle();
+    return { collapsed, restored, actual, rebuilt: chart.figureBounds() };
+  }, renderer);
+  expect(result.collapsed.length).toBeLessThan(result.restored.length);
+  expect(result.restored).toEqual(["a", "b", "c"]);
+  expect(result.actual).toEqual(result.rebuilt);
+});

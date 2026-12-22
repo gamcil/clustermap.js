@@ -40,10 +40,17 @@ Scene playback owns displayed scenes, transient geometry, direct flips,
 interpolation, deferred drag commits and queued paints. Cancelled callbacks
 cannot adopt old scenes. Canvas bitmap playback and GPU geometry remain in
 their backends; the chart supplies committed targets and history notifications.
+The runtime interprets committed configuration/edit effects and owns filter
+invalidation and scene-reuse decisions. Unknown effects or changed visible rows
+require a full projection. Cancelling a row-collapse preview cannot retain its
+collapsed geometry when settings change.
 
 The earlier high-priority batch-validation issue and the unstranded flip
-fallback have regression coverage. Retained-scene invalidation still crosses
-the chart/runtime boundary and remains the next ownership issue.
+fallback have regression coverage. Imported links normalize to indexed stores;
+the editor uses an explicit read/query interface rather than an array proxy or
+hidden symbol. Array and compact edit batches share sequential validation and
+inverse round-trip checks. Storage-specific persistence and streaming paths
+remain separate to avoid materializing large datasets.
 
 D3 is an internal dependency, not a requirement imposed on applications:
 `chart.mount(element, data)` mounts directly while the existing D3 selection
@@ -54,12 +61,12 @@ interaction and rendering behaviour; it is not necessary to simplify the host
 integration, and should be considered only with equivalent cross-browser and
 performance evidence.
 
-## Remaining priorities
+## Further maintenance
 
-- Keep cache invalidation tied to committed edit effects. Configuration and
-  data operations already report effects, but scene reuse and preview cleanup
-  still require decisions in the coordinator.
-- Review structural extraction by ownership. Move a responsibility only when
-  its mutable state and lifecycle can move together.
+- Keep new edit effects conservative; test retained scenes against full rebuilds.
+- Extract further coordinator responsibilities only when their mutable state
+  and lifecycle can move together.
+- Run native WebGPU smoke checks where hardware is available; fallback and
+  mocked GPU tests do not establish driver behaviour or performance.
 
 Earlier investigations and benchmark measurements are retained in Git history.

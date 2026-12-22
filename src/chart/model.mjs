@@ -123,7 +123,9 @@ export function createChartModel() {
       }
       if (state) { nextState = chartStateFromSnapshot(data, state); stateChanged = true; }
       return { ...result, state: nextState, stateChanged, restoringAutomatic,
-        refilterLinks: result.effects.refilterLinks || restoreAutomatic !== undefined,
+        effects: { ...result.effects,
+          presentationOnly: result.effects.presentationOnly && !restoringAutomatic,
+          refilterLinks: result.effects.refilterLinks || restoringAutomatic },
         history: record ? { kind: "patch", undo: result.inverse, redo: result.operations,
           groupsAutomaticBefore, groupsAutomaticAfter,
           ...(groupsBefore && groupsAutomaticAfter ? { undoGroups: groupsBefore, redoGroups: copyGroups(data.groups) } : {}),

@@ -16130,6 +16130,18 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
   let allowedThreshold = null, allowedBestOnly = null;
 
   function invalidateLinkFilter() { linkFilterRevision++; }
+
+  // Committed edit/configuration effects are interpreted by the cache owner.
+  // Unknown changes or a different visible row set require a complete projection.
+  function applyEffects(effects = {}, { sourceScene = currentScene, reuseScene = true } = {}) {
+    const refilter = effects.refilterLinks !== false || !reuseScene;
+    if (refilter) invalidateLinkFilter();
+    if (!reuseScene) return null;
+    if (sourceScene && effects.presentationOnly && !refilter) return { sourceScene, changes: {
+      presentationOnly: true, ...(effects.clusterLabels ? { clusterLabels: true } : {}),
+    } };
+    return refilter ? null : { changes: { reuseLinkFilter: true } };
+  }
   let textMetricsRevision = 0;
 
   // IDs are part of the SVG surface, so they must be unique when several maps
@@ -16504,7 +16516,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     reset,
     setDisplayOrder(order) { displayOrder = order; },
     invalidateTextMetrics() { textMetricsRevision++; },
-    invalidateLinkFilter,
+    applyEffects,
     config,
     get renderConfig() { return renderConfig(); },
     configure,
@@ -19623,7 +19635,9 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
         }
         if (state) { nextState = chartStateFromSnapshot(data, state); stateChanged = true; }
         return { ...result, state: nextState, stateChanged, restoringAutomatic,
-          refilterLinks: result.effects.refilterLinks || restoreAutomatic !== undefined,
+          effects: { ...result.effects,
+            presentationOnly: result.effects.presentationOnly && !restoringAutomatic,
+            refilterLinks: result.effects.refilterLinks || restoringAutomatic },
           history: record ? { kind: "patch", undo: result.inverse, redo: result.operations,
             groupsAutomaticBefore, groupsAutomaticAfter,
             ...(groupsBefore && groupsAutomaticAfter ? { undoGroups: groupsBefore, redoGroups: copyGroups(data.groups) } : {}),
@@ -19635,14 +19649,6 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
   let nextChartInstance = 0;
   const projectFormat = "clinker-project";
   const projectVersion = 1;
-  // Unknown changes must refilter rather than claim that a cache is reusable.
-  function sceneCommitForImpact(sourceScene, impact) {
-    if (!sourceScene) return null;
-    if (impact.presentationOnly) return { sourceScene, changes: {
-      presentationOnly: true, ...(impact.clusterLabels ? { clusterLabels: true } : {}),
-    } };
-    return impact.refilterLinks === false ? { changes: { reuseLinkFilter: true } } : null;
-  }
   const previousConfigPatch = (config, patch) => Object.fromEntries(
     Object.entries(patch || {})
       .filter(([key]) => Object.hasOwn(config || {}, key))
@@ -20118,13 +20124,13 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       const sceneRows = collapsedRowsKey(plotData?.tree);
       sceneCommit = null;
       const result = model.applyPatch(operations, chartState, runtime.config.tree, { record, automaticGroups, state, groups });
-      if (result.refilterLinks) runtime.invalidateLinkFilter();
       plotDataDirty = true;
       if (result.stateChanged) {
         chartState = result.state;
         runtime.setChartState(chartState);
       }
-      if (!result.restoringAutomatic && previousRows === collapsedRowsKey() && sceneRows === collapsedRowsKey()) sceneCommit = sceneCommitForImpact(sourceScene, result.effects);
+      sceneCommit = runtime.applyEffects(result.effects, { sourceScene,
+        reuseScene: !result.restoringAutomatic && previousRows === collapsedRowsKey() && sceneRows === collapsedRowsKey() });
       return commitEdit(() => ({ change: result.history ? { ...result.history, ...(mergeKey ? { mergeKey } : {}),
         ...(result.history.undoState ? { redoState: stateSnapshots.serialize(chartState, model.data) } : {}),
       } : null, event: { type: "data.apply", operations: result.operations } }), { notify });
@@ -20182,8 +20188,10 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       const before = record && model.data ? previousConfigPatch(runtime.config, options) : null;
       runtime.configure(options, model.data?.tree);
       const effects = configurationEffects(previousEffective, runtime.config);
+      const previousRows = collapsedRowsKey(), sceneRows = collapsedRowsKey(plotData?.tree);
       cancelTreePresentationPreview();
-      sceneCommit = sceneCommitForImpact(sourceScene, effects);
+      sceneCommit = runtime.applyEffects(effects, { sourceScene,
+        reuseScene: previousRows === collapsedRowsKey() && sceneRows === collapsedRowsKey() });
       return commitEdit(() => ({
         change: before ? { kind: "config", undo: before, redo: clonePlainValue(options) } : null,
         event: { type: "config.change", config: runtime.config },

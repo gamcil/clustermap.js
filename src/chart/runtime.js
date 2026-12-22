@@ -94,6 +94,18 @@ let linkFilterRevision = 0, allowedFilterRevision = -1;
 let allowedThreshold = null, allowedBestOnly = null;
 
 function invalidateLinkFilter() { linkFilterRevision++; }
+
+// Committed edit/configuration effects are interpreted by the cache owner.
+// Unknown changes or a different visible row set require a complete projection.
+function applyEffects(effects = {}, { sourceScene = currentScene, reuseScene = true } = {}) {
+  const refilter = effects.refilterLinks !== false || !reuseScene;
+  if (refilter) invalidateLinkFilter();
+  if (!reuseScene) return null;
+  if (sourceScene && effects.presentationOnly && !refilter) return { sourceScene, changes: {
+    presentationOnly: true, ...(effects.clusterLabels ? { clusterLabels: true } : {}),
+  } };
+  return refilter ? null : { changes: { reuseLinkFilter: true } };
+}
 let textMetricsRevision = 0;
 
 // IDs are part of the SVG surface, so they must be unique when several maps
@@ -468,7 +480,7 @@ return {
   reset,
   setDisplayOrder(order) { displayOrder = order; },
   invalidateTextMetrics() { textMetricsRevision++; },
-  invalidateLinkFilter,
+  applyEffects,
   config,
   get renderConfig() { return renderConfig(); },
   configure,

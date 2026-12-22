@@ -310,3 +310,30 @@ test("presentation configuration scene matches a full rebuild", async () => {
   assert.deepEqual([...patched.links], [...rebuilt.links]);
   assert.deepEqual(patched.annotations, rebuilt.annotations);
 });
+
+for (const [name, effects, options] of [
+  ["link edit", { refilterLinks: true }],
+  ["unknown edit", {}],
+  ["row visibility change", { refilterLinks: false, presentationOnly: true }, { reuseScene: false }],
+]) test(`runtime invalidates cached filtering for a ${name} before later geometry reuse`, async () => {
+  const [{ createChartRuntime }, { normalizeChartData }, { createChartIndex }, { createChartState }, { applyChartOperations }] = await Promise.all([
+    import("../../src/chart/runtime.js"), import("../../src/data/normalize.mjs"),
+    import("../../src/data/index.mjs"), import("../../src/chart/state.mjs"), import("../../src/data/operations.mjs"),
+  ]);
+  const data = normalizeChartData({ clusters: ["a", "b"].map((uid) => ({ uid,
+    loci: [{ uid: `l-${uid}`, start: 0, end: 100, genes: [{ uid: `g-${uid}`, start: 10, end: 30, strand: 1 }] }] })),
+    links: [{ uid: "ab", query: { uid: "g-a" }, target: { uid: "g-b" }, identity: 0.9 }],
+    groups: [{ uid: "group", genes: ["g-a", "g-b"] }], config: { updateGroups: false } });
+  const runtime = createChartRuntime(), index = createChartIndex(data);
+  runtime.configure({ link: { threshold: 0.5 } });
+  runtime.setChartIndex(index); runtime.setChartState(createChartState(data));
+  const before = runtime.updateScene(data);
+  assert.equal(before.links.get("ab").allowed, true);
+  applyChartOperations(data, index, [{ type: "links.update", ids: ["ab"], changes: { identity: 0.1 } }]);
+  runtime.applyEffects(effects, options);
+  const reused = runtime.updateScene(data, { changes: { reuseLinkFilter: true } });
+  const rebuilt = runtime.updateScene(data);
+  assert.equal(reused.links.get("ab").allowed, false);
+  assert.equal(reused.links.get("ab").visible, rebuilt.links.get("ab").visible);
+  assert.equal(before.links.get("ab").allowed, true, "retained source visibility stays unchanged");
+});
