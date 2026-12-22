@@ -15125,10 +15125,12 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
     }
   }
 
-  function validatePngOptions({ scale, maxWidth, maxHeight }) {
+  function validatePngOptions({ scale, maxWidth, maxHeight, padding, tileSize }) {
+    if (padding !== undefined && (!Number.isFinite(padding) || padding < 0)) throw new TypeError("PNG padding must be a non-negative finite number.");
     for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
       if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
     }
+    if (tileSize !== undefined && (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 4096)) throw new TypeError("PNG tileSize must be an integer between 64 and 4096.");
   }
 
   function pngDimensions(width, height, { scale, maxWidth, maxHeight }) {
@@ -15208,9 +15210,7 @@ span.cm-data-cell--select { display:flex; align-items:center; justify-content:ce
 
   /** Render the complete committed scene in bounded Canvas tiles. */
   async function renderTiledChartPng({ documentRef, scene, tree, config, scales, bounds, padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600, tileSize = 1024 }) {
-    validatePngOptions({ scale, maxWidth, maxHeight });
-    if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
-    if (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 4096) throw new TypeError("PNG tileSize must be an integer between 64 and 4096.");
+    validatePngOptions({ scale, maxWidth, maxHeight, padding, tileSize });
     if (!scene || !bounds || !documentRef) throw new Error("Cannot export a PNG before the chart has rendered.");
     const minX = bounds.minX - padding, minY = bounds.minY - padding;
     const width = bounds.maxX - bounds.minX + 2 * padding, height = bounds.maxY - bounds.minY + 2 * padding;
@@ -21611,11 +21611,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
     /** Export the complete committed figure as a tiled PNG Blob. */
     my.exportPng = async ({ padding = 20, scale = 1, maxWidth = 1600, maxHeight = 1600, tileSize = 1024 } = {}) => {
-      if (!Number.isFinite(padding) || padding < 0) throw new TypeError("PNG padding must be a non-negative finite number.");
-      for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
-        if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
-      }
-      if (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 4096) throw new TypeError("PNG tileSize must be an integer between 64 and 4096.");
+      validatePngOptions({ scale, maxWidth, maxHeight, padding, tileSize });
       const node = container?.node();
       if (!node || !runtime.getScene()) throw new Error("Cannot export a PNG before the chart has rendered.");
       finishLocusFlip();
@@ -21626,9 +21622,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     };
     /** Capture the current camera viewport from the active rendering surface. */
     my.exportViewportPng = async ({ scale = 1, maxWidth = 1600, maxHeight = 1600 } = {}) => {
-      for (const [name, value] of Object.entries({ scale, maxWidth, maxHeight })) {
-        if (!Number.isFinite(value) || value <= 0 || (name !== "scale" && value < 1)) throw new TypeError(`${name} must be a positive finite number${name === "scale" ? "" : " of at least 1"}.`);
-      }
+      validatePngOptions({ scale, maxWidth, maxHeight });
       await my.whenIdle();
       const surface = chartSurface();
       if (!surface) throw new Error("Cannot capture a viewport before the chart has rendered.");
