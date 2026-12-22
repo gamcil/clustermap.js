@@ -7693,6 +7693,172 @@ function afterPaint(action) {
   return () => { cancelled = true; if (frame !== null) cancelAnimationFrame(frame); frame = null; };
 }
 
+const rendererModes = new Set(["svg", "canvas", "webgpu"]);
+
+function isRendererMode(renderer) {
+  return rendererModes.has(renderer);
+}
+
+function isCanvasRenderer(renderer) {
+  return renderer === "canvas";
+}
+
+function isWebGpuRenderer(renderer) {
+  return renderer === "webgpu";
+}
+
+// Canvas and WebGPU share the retained scene, pointer interaction, minimap,
+// and preview paths. SVG is intentionally separate because D3 owns its DOM.
+function isRasterRenderer(renderer) {
+  return isCanvasRenderer(renderer) || isWebGpuRenderer(renderer);
+}
+
+/** Own displayed scenes, transient geometry and their scheduled work. */
+function createScenePlayback({ canvasBackend, options, canPaint, paint, prepareFlip, commitFlip,
+  setGpuScene, onFlipComplete, animate: animate$1 = animate, defer = afterPaint,
+  requestFrame = (callback) => requestAnimationFrame(callback), cancelFrame = (id) => cancelAnimationFrame(id) }) {
+  let scene = null, animation = null, flip = null, preview = null, paintFrame = null, deferredCommit = null;
+  const cancelPaint = () => {
+    if (paintFrame) cancelFrame(paintFrame.id);
+    paintFrame = null;
+  };
+  const schedulePaint = () => {
+    if (paintFrame || !canPaint()) return;
+    const pending = paintFrame = {};
+    pending.id = requestFrame(() => {
+      if (paintFrame !== pending) return;
+      paintFrame = null;
+      paint();
+    });
+  };
+  const cancelCommit = () => {
+    const pending = deferredCommit;
+    deferredCommit = null;
+    pending?.cancel?.();
+  };
+  const stopAnimation = () => {
+    const pending = animation;
+    animation = null;
+    if (pending?.flipPreview && preview === pending.flipPreview) preview = null;
+    pending?.cancel?.();
+  };
+  const adopt = (target, renderer, sourceScene) => {
+    if (isRasterRenderer(renderer)) scene = target;
+    if (isWebGpuRenderer(renderer)) setGpuScene(target, sourceScene);
+  };
+  const prepare = (pending) => {
+    if (!pending.targetScene) {
+      pending.targetScene = prepareFlip(pending.locus, pending.sourceScene);
+      commitFlip();
+    }
+    return pending.targetScene;
+  };
+  const finishFlip = (pending = flip) => {
+    if (!pending || pending !== flip) return;
+    pending.cancel?.(); pending.cancel = null;
+    const target = prepare(pending);
+    // Committing notifies hosts, which may replace or destroy the figure.
+    if (pending !== flip) return;
+    adopt(target, pending.renderer, pending.sourceScene);
+    preview = null; flip = null;
+    canvasBackend.clearFlip();
+    schedulePaint();
+    onFlipComplete(target);
+  };
+  return {
+    get scene() { return scene; },
+    get animation() { return animation; },
+    get flip() { return flip; },
+    get preview() { return preview; },
+    // Interaction handlers supply sparse drag/trim/feature projections.
+    set preview(value) { preview = value; },
+    get busy() { return Boolean(animation || flip || paintFrame || deferredCommit); },
+    clearScene() { scene = null; },
+    cancelPaint,
+    schedulePaint,
+    cancelCommit,
+    deferCommit(action) {
+      cancelCommit();
+      const pending = deferredCommit = {};
+      pending.cancel = defer(() => {
+        if (deferredCommit !== pending) return;
+        deferredCommit = null;
+        action();
+      });
+    },
+    stopAnimation,
+    finishFlip,
+    startFlip(locus, sourceScene) {
+      const { renderer, duration, labelTextFor } = options();
+      if (renderer === "canvas") sourceScene = animation?.previousScene || scene || sourceScene;
+      stopAnimation();
+      const pending = flip = { locus, sourceScene, targetScene: null, renderer, cancel: null,
+        clusterLabelText: labelTextFor(locus.clusterUid) };
+      if (renderer === "canvas") {
+        pending.cancel = canvasBackend.animateFlip(locus.uid, sourceScene, {
+          duration,
+          onPrepare: () => pending === flip ? prepare(pending) : null,
+          onUpdate: (progress, immediate) => {
+            if (pending !== flip) return;
+            preview = createLocusFlipPreview(sourceScene, locus.uid, { progress, clusterLabelText: pending.clusterLabelText });
+            if (immediate) paint(); else schedulePaint();
+          },
+          onComplete: () => { if (pending === flip) { finishFlip(pending); paint(); } },
+        });
+      } else if (!duration) finishFlip(pending);
+      else pending.cancel = animate$1(duration, (progress) => {
+        if (pending !== flip) return;
+        preview = createLocusFlipPreview(sourceScene, locus.uid, { progress, clusterLabelText: labelTextFor(locus.clusterUid) });
+        if (isWebGpuRenderer(renderer)) scene = sourceScene;
+        schedulePaint();
+      }, () => finishFlip(pending));
+    },
+    transitionTo(target, { animate: enabled, sourceScene, treeMotion, flippedLoci } = {}) {
+      const { renderer, duration, labelTextFor, alignLabels, labelWidthFor } = options();
+      const gpu = isWebGpuRenderer(renderer);
+      const previousScene = gpu ? scene : animation?.previousScene || scene;
+      stopAnimation();
+      const flipPreview = gpu && previousScene === sourceScene && flippedLoci?.length
+        ? createLocusFlipTransition(previousScene, target, flippedLoci, {
+            clusterLabelTexts: new Map(flippedLoci.flatMap((uid) => {
+              const cluster = previousScene.loci.get(uid)?.cluster.uid;
+              return cluster === undefined ? [] : [[cluster, labelTextFor(cluster)]];
+            })),
+          }) : null;
+      const finish = () => {
+        if (animation?.flipPreview && preview === animation.flipPreview) preview = null;
+        animation = null;
+        adopt(target, renderer, sourceScene);
+        paint();
+      };
+      if (!enabled || !previousScene || !duration) { finish(); return; }
+      if (!gpu) scene = target;
+      const pending = animation = { renderer, previousScene, targetScene: target, progress: 0, cancel: null,
+        tree: treeMotion ? { ...treeMotion, targetScene: target } : null };
+      pending.cancel = animate$1(duration, (progress) => {
+        // Adopt the target once, in completion, to preserve retained geometry.
+        if (animation !== pending || progress >= 1) return;
+        pending.progress = progress;
+        if (flipPreview) {
+          preview = pending.flipPreview = locusFlipTransitionFrame(previousScene, flipPreview, progress, { alignLabels, labelWidthFor });
+          scene = previousScene;
+        } else if (gpu) scene = interpolateScene(previousScene, target, progress);
+        paint();
+      }, () => { if (animation === pending) finish(); });
+    },
+    cancel() {
+      cancelPaint();
+      const pending = flip;
+      flip = null;
+      pending?.cancel?.();
+      cancelCommit();
+      stopAnimation();
+      preview = null;
+      canvasBackend.clearFlip();
+    },
+  };
+}
+
 var xhtml = "http://www.w3.org/1999/xhtml";
 
 var namespaces = {
@@ -15268,26 +15434,6 @@ function interpolateRainbow(t) {
   return c + "";
 }
 
-const rendererModes = new Set(["svg", "canvas", "webgpu"]);
-
-function isRendererMode(renderer) {
-  return rendererModes.has(renderer);
-}
-
-function isCanvasRenderer(renderer) {
-  return renderer === "canvas";
-}
-
-function isWebGpuRenderer(renderer) {
-  return renderer === "webgpu";
-}
-
-// Canvas and WebGPU share the retained scene, pointer interaction, minimap,
-// and preview paths. SVG is intentionally separate because D3 owns its DOM.
-function isRasterRenderer(renderer) {
-  return isCanvasRenderer(renderer) || isWebGpuRenderer(renderer);
-}
-
 // Each leaf declares the earliest stage affected by changes to that setting.
 const field = (value, effect, validation = {}) => ({ value, effect, ...validation });
 const configSchema = {
@@ -19516,7 +19662,7 @@ function clusterMap() {
   const figureSurface = createFigureSurface();
   function updateFigureSurface() {
     if (container) figureSurface.update(container, runtime.getScene(), runtime.renderConfig,
-      plotData?.tree, getCamera(chartState), scenePreview);
+      plotData?.tree, getCamera(chartState), playback.preview);
   }
   let annotationOverlay = null;
   let themeMedia = null;
@@ -19542,11 +19688,6 @@ function clusterMap() {
   let hasInitialView = false;
   let chartState = null;
   let canvasHoverLocusUid = null;
-  let rasterScene = null, rasterAnimation = null;
-  let scenePreview = null;
-  let previewPaintFrame = null;
-  let locusFlip = null;
-  let cancelClusterCommit = null;
   let sceneCommit = null;
   let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
   let collapseLineLayout = null, collapseLineCanvas = null;
@@ -19639,7 +19780,7 @@ function clusterMap() {
   const completion = createRenderCompletion({
     isAttached: () => Boolean(container?.node()?.isConnected),
     isBusy: () => {
-      if (rasterAnimation || locusFlip || cancelClusterCommit || previewPaintFrame) return true;
+      if (playback.busy) return true;
       const svg = container?.node()?.querySelector("svg.clusterMap");
       return Boolean(svg && [svg, ...svg.querySelectorAll("*")].some((node) =>
         node.__transition && Object.keys(node.__transition).length));
@@ -19667,6 +19808,17 @@ function clusterMap() {
       emitChange({ type: "renderer.change", renderer: my.rendererStatus() });
       completion.schedule();
     } } });
+  const playback = createScenePlayback({
+    canvasBackend, paint: paintScene,
+    canPaint: () => Boolean(container && runtime.getScene()),
+    options: () => ({ renderer: runtime.config.plot.renderer, duration: runtime.config.plot.transitionDuration,
+      alignLabels: runtime.config.cluster.alignLabels, labelWidthFor: runtime.measureClusterLabel,
+      labelTextFor: runtime.locusTextForCluster }),
+    prepareFlip: (locus, sourceScene) => runtime.updateScene(plotData, { sourceScene, changes: { loci: [locus.uid] } }),
+    commitFlip: commitInteractionState,
+    setGpuScene: (scene, sourceScene) => webgpuBackend.setScene(scene, { sourceScene, scales: runtime.scales, config: runtime.renderConfig }),
+    onFlipComplete: scheduleMinimapBase,
+  });
   const rendererLifecycle = createRendererLifecycle({
     svg: { paint: renderSvg, destroy: () => container?.selectAll("svg.clusterMap *").interrupt() },
     canvas: canvasBackend,
@@ -19674,7 +19826,7 @@ function clusterMap() {
   });
   const rasterMinimap = createRasterMinimap();
   const rasterMotion = createRasterMotion({
-    schedulePaint: () => scheduleScenePaint(),
+    schedulePaint: () => playback.schedulePaint(),
     getCamera: () => getCamera(chartState),
     getRenderer: () => runtime.config.plot.renderer,
     getAdaptiveResolution: () => runtime.config.plot.adaptiveResolution,
@@ -19708,28 +19860,27 @@ function clusterMap() {
     },
     previewClusterDrag: (uid, position, order, positions = new Map([[uid, position]])) => {
       if (organization) return;
-      cancelClusterCommit?.();
-      cancelClusterCommit = null;
+      playback.cancelCommit();
       for (const [clusterUid, clusterPosition] of positions) {
         setPreviewClusterPosition(chartState, clusterUid, clusterPosition);
       }
       if (order) setPreviewClusterOrder(chartState, order);
       if (runtime.getScene()) {
-        scenePreview = createClusterDragPreview(runtime.getScene(), {
+        playback.preview = createClusterDragPreview(runtime.getScene(), {
           clusterUid: uid,
           position,
           positions,
           order: displayClusterOrder(),
           rows: runtime.scales.y.range(),
         });
-        scheduleScenePaint();
+        playback.schedulePaint();
         return;
       }
       redraw({ animate: false });
     },
     commitClusterOrder: () => {
       const sourceScene = runtime.getScene();
-      const preview = scenePreview?.type === "cluster-drag" ? scenePreview : null;
+      const preview = playback.preview?.type === "cluster-drag" ? playback.preview : null;
       // A plain label click starts a drag too. Repainting on release can replace
       // the text under the pointer before the browser dispatches its click.
       if (!preview) { commitInteractionState(); return; }
@@ -19748,33 +19899,31 @@ function clusterMap() {
         // Paint the destination row once before the committed projection runs.
         // This avoids a release-time blank/stale frame while a large chart is
         // rebuilding its authoritative scene and indexes.
-        scenePreview = createClusterDragPreview(sourceScene, {
+        playback.preview = createClusterDragPreview(sourceScene, {
           clusterUid: preview.clusterUid,
           position: rows[order.indexOf(preview.clusterUid)],
           order,
           rows,
         });
-        scheduleScenePaint();
-        cancelClusterCommit?.();
-        cancelClusterCommit = afterPaint(() => {
-          cancelClusterCommit = null;
-          cancelSceneWork();
+        playback.schedulePaint();
+        playback.deferCommit(() => {
+          playback.cancel();
           redraw({ animate: false });
         });
         commitInteractionState();
         return;
       }
-      cancelSceneWork();
+      playback.cancel();
       redraw({ animate: false });
       commitInteractionState();
     },
     previewLocusOffsets: (offsets) => {
       for (const [uid, offset] of offsets) setPreviewLocusOffset(chartState, uid, offset);
       if (runtime.getScene()) {
-        scenePreview = createLocusOffsetsPreview(runtime.getScene(), offsets, {
+        playback.preview = createLocusOffsetsPreview(runtime.getScene(), offsets, {
           alignLabels: runtime.config.cluster.alignLabels,
         });
-        scheduleScenePaint();
+        playback.schedulePaint();
         return;
       }
       redraw({ animate: false });
@@ -19804,7 +19953,7 @@ function clusterMap() {
         // packed x offsets for this temporary locus state. Deliberately avoid
         // rebuilding data, indexes, or the complete scene until release.
         runtime.updateScales(plotData, { geometryOnly: true });
-        scenePreview = createLocusTrimPreview(runtime.getScene(), locus.uid, result.state, {
+        playback.preview = createLocusTrimPreview(runtime.getScene(), locus.uid, result.state, {
           localXFor: runtime.scales.locus,
           scaleX: runtime.scales.x,
           alignLabels: runtime.config.cluster.alignLabels,
@@ -19813,7 +19962,7 @@ function clusterMap() {
           clusterLabelText: runtime.locusTextForCluster(locus.clusterUid),
           labelWidthFor: runtime.measureClusterLabel,
         });
-        scheduleScenePaint();
+        playback.schedulePaint();
         return result;
       }
       redraw({ animate: false, synchronize: false });
@@ -19828,8 +19977,8 @@ function clusterMap() {
     cancelInteraction: () => model.cancelInteraction(),
     flipLocus: (locus) => {
       // Do not mutate retained geometry while its flip is in flight.
-      if (locusFlip && locusFlip.renderer !== "canvas") return;
-      if (locusFlip) finishLocusFlip();
+      if (playback.flip && playback.flip.renderer !== "canvas") return;
+      if (playback.flip) playback.finishFlip();
       beginInteractionState();
       flipLocus(chartState, locus);
       const flipSource = runtime.getScene();
@@ -19839,47 +19988,8 @@ function clusterMap() {
         commitInteractionState();
         return;
       }
-      if (isCanvasRenderer(runtime.config.plot.renderer) && runtime.getScene()) {
-        const sourceScene = rasterAnimation?.previousScene || rasterScene || runtime.getScene();
-        stopRasterAnimation();
-        const pending = { locus, sourceScene, targetScene: null, renderer: "canvas", cancel: null,
-          clusterLabelText: runtime.locusTextForCluster(locus.clusterUid) };
-        locusFlip = pending;
-        pending.cancel = canvasBackend.animateFlip(locus.uid, sourceScene, {
-          duration: runtime.config.plot.transitionDuration,
-          onPrepare: () => commitLocusFlip(pending),
-          onUpdate: (progress, immediate) => {
-            scenePreview = createLocusFlipPreview(sourceScene, locus.uid, {
-              progress, clusterLabelText: pending.clusterLabelText,
-            });
-            if (immediate) paintScene();
-            else scheduleScenePaint();
-          },
-          onComplete: () => { finishLocusFlip(pending); paintScene(); },
-        });
-        return;
-      }
       if (runtime.getScene()) {
-        const useGpu = isWebGpuRenderer(runtime.config.plot.renderer);
-        const sourceScene = runtime.getScene();
-        const pending = { locus, sourceScene, targetScene: null, renderer: runtime.config.plot.renderer, cancel: null };
-        locusFlip = pending;
-        const duration = runtime.config.plot.transitionDuration;
-        const finish = () => {
-          finishLocusFlip(pending);
-        };
-        if (!duration) {
-          finish();
-          return;
-        }
-        pending.cancel = animate(duration, (progress) => {
-          scenePreview = createLocusFlipPreview(sourceScene, locus.uid, {
-            progress,
-            clusterLabelText: runtime.locusTextForCluster(locus.clusterUid),
-          });
-          if (useGpu) rasterScene = sourceScene;
-          scheduleScenePaint();
-        }, finish);
+        playback.startFlip(locus, runtime.getScene());
         return;
       }
       redraw();
@@ -19891,56 +20001,9 @@ function clusterMap() {
     const sourceScene = runtime.getScene();
     if (sourceScene) sceneCommit = { sourceScene, changes: { loci } };
     updateState();
-    cancelSceneWork();
+    playback.cancel();
     redraw({ animate: false });
     commitInteractionState();
-  }
-
-  function cancelSceneWork() {
-    if (previewPaintFrame !== null) cancelAnimationFrame(previewPaintFrame);
-    locusFlip?.cancel?.();
-    cancelClusterCommit?.();
-    stopRasterAnimation();
-    scenePreview = null;
-    canvasBackend.clearFlip();
-    previewPaintFrame = null;
-    locusFlip = null;
-    cancelClusterCommit = null;
-  }
-
-  function commitLocusFlip(pending) {
-    if (!pending.targetScene) {
-      pending.targetScene = runtime.updateScene(plotData, {
-        sourceScene: pending.sourceScene, changes: { loci: [pending.locus.uid] },
-      });
-      commitInteractionState();
-    }
-    return pending.targetScene;
-  }
-
-  function finishLocusFlip(pending = locusFlip) {
-    if (!pending || pending !== locusFlip) return;
-    pending.cancel?.();
-    pending.cancel = null;
-    const scene = commitLocusFlip(pending);
-    if (pending !== locusFlip) return;
-    if (isRasterRenderer(pending.renderer)) rasterScene = scene;
-    if (isWebGpuRenderer(pending.renderer)) webgpuBackend.setScene(scene, {
-      sourceScene: pending.sourceScene, scales: runtime.scales, config: runtime.renderConfig,
-    });
-    scenePreview = null;
-    locusFlip = null;
-    canvasBackend.clearFlip();
-    scheduleScenePaint();
-    scheduleMinimapBase(scene);
-  }
-
-  function scheduleScenePaint() {
-    if (previewPaintFrame !== null || !container || !runtime.getScene()) return;
-    previewPaintFrame = requestAnimationFrame(() => {
-      previewPaintFrame = null;
-      paintScene();
-    });
   }
 
   function zoomExtent() {
@@ -19979,7 +20042,7 @@ function clusterMap() {
 
   function installData({ data, index, state }) {
     completion.start();
-    cancelSceneWork();
+    playback.cancel();
     cancelTreePresentationPreview();
     sceneCommit = null;
     model.install({ data, index });
@@ -20028,7 +20091,7 @@ function clusterMap() {
   }
 
   function beginInteractionState() {
-    finishLocusFlip();
+    playback.finishFlip();
     model.beginInteraction(chartState);
   }
 
@@ -20073,7 +20136,7 @@ function clusterMap() {
   }
 
   function setState(snapshot, { record = true, notify = true } = {}) {
-    if (record) finishLocusFlip();
+    if (record) playback.finishFlip();
     const before = record && chartState ? stateSnapshots.serialize(chartState, model.data) : null;
     const replacement = chartStateFromSnapshot(model.data, snapshot);
     // A layout-only replacement leaves the unfiltered data and link index
@@ -20083,7 +20146,7 @@ function clusterMap() {
       !chartState.minimumGenes && !replacement.minimumGenes;
     sceneCommit = reuseVisibleData ? { changes: { reuseLinkFilter: true } } : null;
     model.cancelInteraction();
-    cancelSceneWork();
+    playback.cancel();
     chartState = replacement;
     if (!reuseVisibleData) plotDataDirty = true;
     runtime.setChartState(chartState);
@@ -20104,9 +20167,9 @@ function clusterMap() {
         if (Array.isArray(labelScope[key])) for (const id of labelScope[key]) if (!map.has(id)) throw new TypeError(`Unknown ${key} ID: ${id}`);
       }
     }
-    if (locusFlip) {
+    if (playback.flip) {
       runtime.validateConfiguration(options, model.data?.tree);
-      finishLocusFlip();
+      playback.finishFlip();
     }
     const sourceScene = runtime.getScene();
     const previousEffective = { ...runtime.config };
@@ -20304,7 +20367,7 @@ function clusterMap() {
     setHoverLocus: (locusUid) => {
       if (canvasHoverLocusUid === locusUid) return false;
       canvasHoverLocusUid = locusUid;
-      scheduleScenePaint();
+      playback.schedulePaint();
       return true;
     },
     warmLocus: (uid) => { if (isCanvasRenderer(runtime.config.plot.renderer)) canvasBackend.warmLocus(uid); },
@@ -20315,23 +20378,22 @@ function clusterMap() {
   });
 
   function sceneFrame(scene) {
-    const treeMotion = rasterAnimation?.tree;
+    const treeMotion = playback.animation?.tree;
     return {
       scene, camera: getCamera(chartState), config: runtime.renderConfig,
       scales: runtime.scales, pixelRatio: rasterMotion.pixelRatio(), tree: plotData.tree,
       hideCollapseLine: isRasterRenderer(runtime.config.plot.renderer),
-      preview: scenePreview, hoverLocusUid: canvasHoverLocusUid,
-      suppressLocusHover: scenePreview?.type === "locus-flip",
+      preview: playback.preview, hoverLocusUid: canvasHoverLocusUid,
+      suppressLocusHover: playback.preview?.type === "locus-flip",
       previousTree: treeMotion?.previousTree, previousTreeScene: treeMotion?.previousScene,
-      treeTargetScene: treeMotion?.targetScene, treeProgress: treeMotion ? rasterAnimation.progress : 1,
+      treeTargetScene: treeMotion?.targetScene, treeProgress: treeMotion ? playback.animation.progress : 1,
       highlightGeneIds: highlightedGeneIds(), highlightLinkIds, highlightLocusIds: selectedLoci(),
       highlightClusterIds: selectedClusterIds(),
     };
   }
 
   function paintScene() {
-    if (previewPaintFrame !== null) cancelAnimationFrame(previewPaintFrame);
-    previewPaintFrame = null;
+    playback.cancelPaint();
     if (!container || !runtime.getScene()) return;
     if (isRasterRenderer(runtime.config.plot.renderer)) return paintRaster();
     return paintSvg();
@@ -20400,8 +20462,8 @@ function clusterMap() {
 
   function paintRaster() {
     const renderer = runtime.config.plot.renderer;
-    const animation = rasterAnimation?.renderer === "canvas" ? rasterAnimation : null;
-    const scene = (locusFlip?.renderer === "canvas" ? locusFlip.sourceScene : null) || rasterScene || runtime.getScene();
+    const animation = playback.animation?.renderer === "canvas" ? playback.animation : null;
+    const scene = (playback.flip?.renderer === "canvas" ? playback.flip.sourceScene : null) || playback.scene || runtime.getScene();
     if (!rasterCanvas || !scene) return null;
     updateFigureSurface();
     const result = rendererLifecycle.paint(renderer, { ...sceneFrame(scene),
@@ -20449,52 +20511,6 @@ function clusterMap() {
       renderBase: renderMinimapBase, onPaint: paintMinimap });
   }
 
-  function stopRasterAnimation() {
-    if (rasterAnimation?.flipPreview && scenePreview === rasterAnimation.flipPreview) scenePreview = null;
-    rasterAnimation?.cancel();
-    rasterAnimation = null;
-  }
-
-  function animateRaster(scene, animate$1, sourceScene, treeMotion, flippedLoci) {
-    const renderer = runtime.config.plot.renderer;
-    const useWebGpu = isWebGpuRenderer(renderer);
-    const previousScene = useWebGpu ? rasterScene : rasterAnimation?.previousScene || rasterScene;
-    stopRasterAnimation();
-    const duration = runtime.config.plot.transitionDuration;
-    // Retain GPU geometry for pure locus flips; fall back for other changes.
-    const flipPreview = useWebGpu && previousScene === sourceScene && flippedLoci?.length
-      ? createLocusFlipTransition(previousScene, scene, flippedLoci, {
-          clusterLabelTexts: new Map(flippedLoci.flatMap((uid) => {
-            const cluster = previousScene.loci.get(uid)?.cluster.uid;
-            return cluster === undefined ? [] : [[cluster, runtime.locusTextForCluster(cluster)]];
-          })),
-        }) : null;
-    const finish = () => {
-      if (rasterAnimation?.flipPreview && scenePreview === rasterAnimation.flipPreview) scenePreview = null;
-      rasterAnimation = null;
-      rasterScene = scene;
-      if (useWebGpu) webgpuBackend.setScene(scene, { sourceScene, scales: runtime.scales, config: runtime.renderConfig });
-      paintScene();
-    };
-    if (!animate$1 || !previousScene || !duration) { finish(); return; }
-    if (!useWebGpu) rasterScene = scene;
-    const transition = rasterAnimation = { renderer, previousScene, progress: 0, cancel: null,
-      tree: treeMotion ? { ...treeMotion, targetScene: scene } : null };
-    transition.cancel = animate(duration, (progress) => {
-      // Completion adopts the target scene and paints it in the same frame.
-      // Painting it here first discards the retained animation geometry.
-      if (rasterAnimation !== transition || progress >= 1) return;
-      rasterAnimation.progress = progress;
-      if (flipPreview) {
-        scenePreview = rasterAnimation.flipPreview = locusFlipTransitionFrame(previousScene, flipPreview, progress, {
-          alignLabels: runtime.config.cluster.alignLabels, labelWidthFor: runtime.measureClusterLabel,
-        });
-        rasterScene = previousScene;
-      } else if (useWebGpu) rasterScene = interpolateScene(previousScene, scene, progress);
-      paintScene();
-    }, () => { if (rasterAnimation === transition) finish(); });
-  }
-
   const minimapInteractions = {
     getSurface: () => rasterCanvas,
     getCamera: () => getCamera(chartState),
@@ -20522,7 +20538,7 @@ function clusterMap() {
   function redrawImpl({ animate = true, synchronize = true, treeMotion = null, flippedLoci = null } = {}) {
     if (!model.data || !container) return;
     treeNodeActions?.hide();
-    finishLocusFlip();
+    playback.finishFlip();
     const fonts = container.node().ownerDocument.fonts;
     if (fontSet !== fonts) {
       fontSet?.removeEventListener("loadingdone", fontsChanged);
@@ -20559,14 +20575,14 @@ function clusterMap() {
     const useWebGpu = isWebGpuRenderer(runtime.config.plot.renderer);
     const useRaster = isRasterRenderer(runtime.config.plot.renderer);
     rendererLifecycle.select(runtime.config.plot.renderer);
-    if (rasterAnimation?.renderer !== runtime.config.plot.renderer) stopRasterAnimation();
-    if (rasterCanvas?.dataset.renderer !== runtime.config.plot.renderer) rasterScene = null;
+    if (playback.animation?.renderer !== runtime.config.plot.renderer) playback.stopAnimation();
+    if (rasterCanvas?.dataset.renderer !== runtime.config.plot.renderer) playback.clearScene();
     if (!useRaster) { disposeRasterInteraction(); disposeRasterInteraction = () => {}; }
     const minimapOptions = runtime.config.plot.minimap || {};
     // The overview is a separate 2D canvas, so it works for both raster
     // backends. WebGPU owns only the main plot surface.
     const showMinimap = useRaster && minimapOptions.show;
-    if (!useCanvas) cancelSceneWork();
+    if (!useCanvas) playback.cancel();
     if (!showMinimap) rasterMinimap.clear();
 
     const svgSurface = ensureSvgSurface({
@@ -20586,7 +20602,7 @@ function clusterMap() {
         const svgNode = viewport.node()?.ownerSVGElement;
         // Raster mode has no SVG plot group. Camera synchronization still
         // dispatches its zoom callback, including while restoring a project.
-        if (!isRasterRenderer(runtime.config.plot.renderer) && svgNode) updateSvgAnnotationViewport(viewport.select("g.clusterMapG"), runtime.getScene(), scenePreview,
+        if (!isRasterRenderer(runtime.config.plot.renderer) && svgNode) updateSvgAnnotationViewport(viewport.select("g.clusterMapG"), runtime.getScene(), playback.preview,
           worldViewport(getCamera(chartState), svgNode.getBoundingClientRect()));
         annotationOverlay?.refresh();
         plotOverlay?.refresh();
@@ -20614,7 +20630,7 @@ function clusterMap() {
         updateOrganizationControls();
         annotationOverlay?.refresh();
         plotOverlay?.refresh();
-        scheduleScenePaint();
+        playback.schedulePaint();
       },
       onZoomStart: (surface) => {
         rasterMotion.begin();
@@ -20695,7 +20711,7 @@ function clusterMap() {
     if (useRaster) {
       if (!hasInitialView) fitInitialView(canvas, scene);
       scheduleMinimapBase(scene);
-      animateRaster(scene, hasInitialView && animate, committedScene?.sourceScene, treeMotion, flippedLoci);
+      playback.transitionTo(scene, { animate: hasInitialView && animate, sourceScene: committedScene?.sourceScene, treeMotion, flippedLoci });
     } else {
       paintSvg({ presentationOnly, previousScene, animate: hasInitialView && animate, treeMotion });
 
@@ -20706,9 +20722,9 @@ function clusterMap() {
     if (runtime.config.annotations.enabled && plotData.clusters?.length) {
       annotationUiContext = {
         surfaces: [useRaster ? canvas.node() : svg.node()],
-        getScene: () => runtime.getScene(), getPreview: () => scenePreview,
+        getScene: () => runtime.getScene(), getPreview: () => playback.preview,
         getCamera: () => getCamera(chartState),
-        isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover, onEditMenuOpen,
+        isBusy: () => isDragging(chartState) || Boolean(playback.animation), claimEditHover, onEditMenuOpen,
       };
       if (annotationOverlay) annotationOverlay.update(annotationUiContext);
       else if (!annotationUiLoad) {
@@ -20731,7 +20747,7 @@ function clusterMap() {
       annotationOverlay?.dispose(); annotationOverlay = null;
     }
     plotUiContext = { surface: useRaster ? canvas.node() : svg.node(), getScene: () => runtime.getScene(),
-      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(rasterAnimation), claimEditHover, onEditMenuOpen };
+      getCamera: () => getCamera(chartState), isBusy: () => isDragging(chartState) || Boolean(playback.animation), claimEditHover, onEditMenuOpen };
     if (!plotSettingsToolbar) {
       const toolbar = container.node().ownerDocument.createElement("div");
       toolbar.className = "cm-plot-settings-toolbar";
@@ -21013,7 +21029,7 @@ function clusterMap() {
     if (!arguments.length) return organization ? clonePlainValue(organization) : null;
     if (!container || !model.data) throw new Error("A mounted chart is required.");
     const next = view === null ? null : normalizeOrganizationView(view, model.data.clusters);
-    cancelTreePresentationPreview(); cancelSceneWork();
+    cancelTreePresentationPreview(); playback.cancel();
     organization = next; plotDataDirty = true; sceneCommit = null;
     redraw({ animate: false });
     emitChange({ type: "organization.change", organization: my.organizationView() });
@@ -21027,7 +21043,7 @@ function clusterMap() {
     if (expanded) next.add(id); else next.delete(id);
     if (next.size === organization.expanded.length && organization.expanded.every((value) => next.has(value))) return my;
     organization = { ...organization, expanded: [...next] };
-    plotDataDirty = true; sceneCommit = null; cancelSceneWork(); redraw({ animate: false });
+    plotDataDirty = true; sceneCommit = null; playback.cancel(); redraw({ animate: false });
     emitChange({ type: "organization.change", organization: my.organizationView() });
     return my;
   };
@@ -21072,9 +21088,9 @@ function clusterMap() {
       validateTreePresentation(next, runtime.config.tree);
     }
     validateAnnotationPanels(model.data.annotationPanels, model.data.clusters, { tree: next });
-    finishLocusFlip();
+    playback.finishFlip();
     cancelTreePresentationPreview();
-    cancelSceneWork();
+    playback.cancel();
     const sourceScene = runtime.getScene();
     const hadCollapsedRows = Object.values(model.data.tree?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
     const hasCollapsedRows = Object.values(next?.presentation?.subtrees || {}).some((entry) => entry.rowsCollapsed);
@@ -21098,7 +21114,7 @@ function clusterMap() {
     };
     validate(clusters, model.index.clusterById, "cluster");
     validate(loci, model.index.locusById, "locus");
-    finishLocusFlip();
+    playback.finishFlip();
     cancelTreePresentationPreview();
     const snapshot = stateSnapshots.serialize(chartState, model.data);
     snapshot.excludedClusters = [...new Set([...(snapshot.excludedClusters || []), ...clusters])];
@@ -21157,7 +21173,7 @@ function clusterMap() {
       const viewport = svg.select("g.clusterMapViewport");
       applyCamera(viewport);
       updateFigureSurface();
-      updateSvgAnnotationViewport(viewport.select("g.clusterMapG"), runtime.getScene(), scenePreview,
+      updateSvgAnnotationViewport(viewport.select("g.clusterMapG"), runtime.getScene(), playback.preview,
         worldViewport(getCamera(chartState), svg.node().getBoundingClientRect()));
       positionFigureControls(); updateOrganizationControls(); annotationOverlay?.refresh(); plotOverlay?.refresh();
     }
@@ -21279,7 +21295,7 @@ function clusterMap() {
     if (!container || !model.data || !model.index) {
       throw new Error("Cannot patch chart data before the chart has rendered.");
     }
-    finishLocusFlip();
+    playback.finishFlip();
     my.previewSequenceFeature(null);
     cancelTreePresentationPreview();
     applyPatch(operations, { mergeKey });
@@ -21288,7 +21304,7 @@ function clusterMap() {
   /** Preview an existing symbol without changing project data or history. */
   my.previewSequenceFeature = (value) => {
     if (!value) {
-      if (scenePreview?.type === "feature-position") { scenePreview = null; scheduleScenePaint(); }
+      if (playback.preview?.type === "feature-position") { playback.preview = null; playback.schedulePaint(); }
       return my;
     }
     const locus = model.index?.locusById.get(value.locusId);
@@ -21298,11 +21314,11 @@ function clusterMap() {
     if (!sbolRole(role) || ![-1, 0, 1].includes(strand) ||
         (["promoter", "transcription_start_site"].includes(sbolRole(role)) && strand === 0) ||
         (value.colour != null && !color(value.colour))) return my;
-    if (scenePreview && scenePreview.type !== "feature-position") return my;
-    scenePreview = { type: "feature-position", locusUid: value.locusId,
+    if (playback.preview && playback.preview.type !== "feature-position") return my;
+    playback.preview = { type: "feature-position", locusUid: value.locusId,
       feature: { uid: value.featureId, start: value.start, end: value.end, role, strand,
         name: value.name ?? feature.name, colour: value.colour === undefined ? feature.colour : value.colour } };
-    scheduleScenePaint(); return my;
+    playback.schedulePaint(); return my;
   };
   my.rotateTreeNode = (uid) => { cancelTreePresentationPreview(); rendererInteractions.rotateTreeNode(uid); return my; };
   /** Recursively order a clade by descendant leaf count. */
@@ -21336,7 +21352,7 @@ function clusterMap() {
       }
       return my;
     }
-    finishLocusFlip();
+    playback.finishFlip();
     cancelTreePresentationPreview();
     const sourceScene = runtime.getScene();
     const sceneRows = collapsedRowsKey(plotData?.tree);
@@ -21357,7 +21373,7 @@ function clusterMap() {
     return my;
   };
   function replayHistory(direction) {
-    finishLocusFlip();
+    playback.finishFlip();
     const cancelled = cancelTreePresentationPreview();
     const change = model.peek(direction);
     if (!change) { if (cancelled) redraw({ animate: false }); return my; }
@@ -21395,7 +21411,7 @@ function clusterMap() {
     highlightGeneIds = nextGenes;
     highlightLinkIds = nextLinks;
     if (!container || !model.data) return my;
-    if (isRasterRenderer(runtime.config.plot.renderer)) scheduleScenePaint();
+    if (isRasterRenderer(runtime.config.plot.renderer)) playback.schedulePaint();
     else redraw({ animate: false });
     return my;
   };
@@ -21411,7 +21427,7 @@ function clusterMap() {
     plotSelection = { kind, ids: next };
     canvasBackend.clearFlip();
     if (container && model.data) {
-      if (isRasterRenderer(runtime.config.plot.renderer)) scheduleScenePaint();
+      if (isRasterRenderer(runtime.config.plot.renderer)) playback.schedulePaint();
       else redraw({ animate: false });
     }
     emitChange({ type: "selection.change", selection: my.selection() });
@@ -21434,13 +21450,13 @@ function clusterMap() {
     const loci = locusIds.map(locusForId);
     if (loci.some((locus) => !locus)) throw new TypeError("Unknown locus IDs.");
     if (!loci.length) return my;
-    finishLocusFlip();
+    playback.finishFlip();
     const sourceScene = runtime.getScene();
     const before = stateSnapshots.serialize(chartState, model.data);
     let changed = false;
     for (const locus of loci) changed = update(chartState, locus) || changed;
     if (!changed) return my;
-    cancelSceneWork();
+    playback.cancel();
     if (sourceScene) sceneCommit = { sourceScene, changes: { loci: loci.map((locus) => locus.uid) } };
     commitEdit(() => ({ change: { kind: "state", undo: before, redo: stateSnapshots.serialize(chartState, model.data) },
       event: { type: `loci.${action}`, locusIds: loci.map((locus) => locus.uid) } }),
@@ -21593,7 +21609,7 @@ function clusterMap() {
   /** Latest computed layout, excluding transient animation and drag geometry. */
   my.figureBounds = () => figureSurface.bounds(container?.node(), runtime.getScene(), runtime.renderConfig, plotData?.tree);
   my.exportSvg = ({ padding = 20 } = {}) => {
-    finishLocusFlip();
+    playback.finishFlip();
     return exportChartSvg({
       data: plotData,
       scene: runtime.getScene(),
@@ -21608,7 +21624,7 @@ function clusterMap() {
     validatePngOptions({ scale, maxWidth, maxHeight, padding, tileSize });
     const node = container?.node();
     if (!node || !runtime.getScene()) throw new Error("Cannot export a PNG before the chart has rendered.");
-    finishLocusFlip();
+    playback.finishFlip();
     const scene = runtime.getScene(), config = runtime.renderConfig, tree = plotData?.tree;
     const bounds = figureSurface.bounds(node, scene, config, tree);
     return renderTiledChartPng({ documentRef: node.ownerDocument, scene, tree, config, scales: runtime.scales, bounds,
@@ -21647,7 +21663,7 @@ function clusterMap() {
     retainedOverlay = null;
     treeNodeActions?.dispose(); treeNodeActions = null;
     organizationControls?.dispose(); organizationControls = null;
-    cancelSceneWork();
+    playback.cancel();
     rasterMotion.dispose();
     collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null;
     rasterMinimap.clear();
@@ -21674,7 +21690,7 @@ function clusterMap() {
     canvasZoom = null;
     hasInitialView = false;
     canvasHoverLocusUid = null;
-    rasterScene = null;
+    playback.clearScene();
     rasterCanvas = overlayCanvas = minimapCanvas = null;
     sceneCommit = null;
     model.clear();

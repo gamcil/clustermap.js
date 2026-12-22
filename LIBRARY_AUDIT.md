@@ -36,11 +36,14 @@ editor entry re-exports the core API, while the chart-only entry remains small.
 Renderer completion owns readiness promises, revisions and cancellation.
 Idle waits stay with their original figure, reject during pending GPU work on
 replacement or destruction, and recheck activity after submission and paint.
+Scene playback owns displayed scenes, transient geometry, direct flips,
+interpolation, deferred drag commits and queued paints. Cancelled callbacks
+cannot adopt old scenes. Canvas bitmap playback and GPU geometry remain in
+their backends; the chart supplies committed targets and history notifications.
 
 The earlier high-priority batch-validation issue and the unstranded flip
-fallback have regression coverage. Transition cancellation and retained-scene
-invalidation still cross the chart/runtime boundary and remain the next area
-for a coherent ownership refactor.
+fallback have regression coverage. Retained-scene invalidation still crosses
+the chart/runtime boundary and remains the next ownership issue.
 
 D3 is an internal dependency, not a requirement imposed on applications:
 `chart.mount(element, data)` mounts directly while the existing D3 selection
@@ -53,9 +56,6 @@ performance evidence.
 
 ## Remaining priorities
 
-- Consolidate transition cancellation and scene adoption. Direct flips, batch
-  flips and general interpolation still coordinate separate pending state in
-  the chart. Preserve the Canvas bitmap and GPU geometry fast paths.
 - Keep cache invalidation tied to committed edit effects. Configuration and
   data operations already report effects, but scene reuse and preview cleanup
   still require decisions in the coordinator.
