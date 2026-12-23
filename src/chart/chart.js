@@ -41,7 +41,7 @@ import {
   trimLocusToGeneBounds,
 } from "./state.mjs";
 import { createChartIndex, recordForId } from "../data/index.mjs";
-import { selectionRange } from "../interaction/selection.mjs";
+import { createPlotSelection } from "../interaction/plotSelection.mjs";
 import { normalizeChartData, validateTree } from "../data/normalize.mjs";
 import { validateAnnotationPanels } from "../annotations/model.mjs";
 import { updateSvgAnnotationViewport } from "../annotations/render.mjs";
@@ -179,17 +179,10 @@ export default function clusterMap() {
     return [...order.filter((uid) => ids.has(uid)), ...plotData.clusters.map((cluster) => cluster.uid).filter((uid) => !known.has(uid))];
   };
   let figureMeasurementContext = null;
-  let highlightGeneIds = new Set();
-  let highlightLinkIds = new Set();
-  let highlightOwner = null;
-  let plotSelection = { kind: "loci", ids: new Set() };
-  let selectionAnchor = null;
-  const noSelection = new Set();
-  const selectedLocusIds = () => plotSelection.kind === "loci" ? plotSelection.ids : noSelection;
-  const selectedClusterIds = () => plotSelection.kind === "clusters" ? plotSelection.ids : noSelection;
-  const selectedLoci = () => plotSelection.kind === "loci" ? plotSelection.ids : new Set(
-    [...plotSelection.ids].flatMap((uid) => runtime.lookup.clusterData(uid)?.loci.map((locus) => locus.uid) || [])
-  );
+  const plotSelection = createPlotSelection({
+    getIndex: () => plotIndex || model.index, getSourceIndex: () => model.index,
+    getState: () => chartState, getOrder: displayClusterOrder,
+  });
   let disposeRasterInteraction = () => {};
   let rasterHitSurface = null;
   let retainedOverlay = null;
@@ -290,8 +283,8 @@ export default function clusterMap() {
     getClusterPosition: (uid) => runtime.getScene().clusters.get(uid).y,
     getTree: () => plotData?.tree || null,
     getLocusOffset: (uid) => getLocusOffset(chartState, uid),
-    selectedLocusIds: () => [...selectedLocusIds()],
-    selectedClusterIds,
+    selectedLocusIds: () => [...plotSelection.locusIds],
+    selectedClusterIds: () => plotSelection.clusterIds,
     setDragging: (dragging) => {
       if (dragging) beginInteractionState();
       setDragging(chartState, dragging);
@@ -624,42 +617,8 @@ export default function clusterMap() {
     }), { notify });
   }
 
-  function highlightedGeneIds() {
-    if (plotSelection.kind === "clusters") return highlightGeneIds;
-    const loci = selectedLoci();
-    if (!loci.size) return highlightGeneIds;
-    const ids = new Set(highlightGeneIds);
-    for (const locusUid of loci) {
-      for (const gene of model.index?.locusById.get(locusUid)?.genes || []) ids.add(gene.uid);
-    }
-    return ids;
-  }
-
-  function selectionIds(kind, ids) {
-    const records = kind === "clusters" ? (plotIndex || model.index)?.clusterById : (plotIndex || model.index)?.locusById;
-    if (!records) return new Set(ids);
-    const selected = new Set();
-    for (const uid of ids) {
-      const record = recordForId(records, uid);
-      if (record && !chartState.excludedClusters.has(kind === "clusters" ? record.uid : record.clusterUid) &&
-          (kind === "clusters" || !chartState.excludedLoci.has(record.uid))) selected.add(record.uid);
-    }
-    return selected;
-  }
-
-  function selectPlotRecord(kind, uid, { range = false, subtract = false } = {}) {
-    const order = kind === "clusters" ? displayClusterOrder() : displayClusterOrder().flatMap((id) =>
-      runtime.lookup.clusterData(id).loci.map((locus) => locus.uid));
-    const selected = selectionRange(order, kind === plotSelection.kind ? selectionAnchor : null, uid, range);
-    const ids = new Set(plotSelection.kind === kind ? plotSelection.ids : []);
-    if (selected.ranged) {
-      for (const id of selected.ids) {
-        if (subtract) ids.delete(id); else ids.add(id);
-      }
-    } else if (subtract || ids.has(uid)) ids.delete(uid);
-    else ids.add(uid);
-    my.selection({ kind, ids });
-    if (ids.size) selectionAnchor = selected.anchor;
+  function selectPlotRecord(kind, uid, options) {
+    if (plotSelection.toggle(kind, uid, options)) selectionChanged();
   }
 
   function locusForId(uid) {
@@ -827,8 +786,8 @@ export default function clusterMap() {
       suppressLocusHover: playback.preview?.type === "locus-flip",
       previousTree: treeMotion?.previousTree, previousTreeScene: treeMotion?.previousScene,
       treeTargetScene: treeMotion?.targetScene, treeProgress: treeMotion ? playback.animation.progress : 1,
-      highlightGeneIds: highlightedGeneIds(), highlightLinkIds, highlightLocusIds: selectedLoci(),
-      highlightClusterIds: selectedClusterIds(),
+      highlightGeneIds: plotSelection.geneHighlights(), highlightLinkIds: plotSelection.linkHighlights, highlightLocusIds: plotSelection.selectedLoci(),
+      highlightClusterIds: plotSelection.clusterIds,
     };
   }
 
@@ -1007,8 +966,7 @@ export default function clusterMap() {
       runtime.setChartIndex(plotIndex);
       plotDataDirty = false;
     }
-    plotSelection.ids = selectionIds(plotSelection.kind, plotSelection.ids);
-    if (!plotSelection.ids.size) selectionAnchor = null;
+    plotSelection.reconcile();
     const data = plotData;
 
     const useCanvas = isCanvasRenderer(runtime.config.plot.renderer);
@@ -1364,7 +1322,7 @@ export default function clusterMap() {
     return my;
   };
   /** Keep selected visible clusters and loci, excluding the rest from the plot. */
-  my.keep = function (targets = { [plotSelection.kind]: [...plotSelection.ids] }) {
+  my.keep = function (targets = { [plotSelection.kind]: plotSelection.selection().ids }) {
     if (!container || !chartState || !model.index) throw new Error("Cannot keep records before the chart has rendered.");
     const { clusters = [], loci = [] } = targets || {};
     if (!Array.isArray(clusters) || !Array.isArray(loci)) throw new TypeError("Cluster and locus IDs must be arrays.");
@@ -1634,54 +1592,36 @@ export default function clusterMap() {
   }
   my.undo = () => replayHistory("undo");
   my.redo = () => replayHistory("redo");
-  my.highlight = function (ids, { owner = null } = {}) {
-    if (!arguments.length) return [...highlightGeneIds];
-    const isScopedHighlight = ids && typeof ids === "object" && !Array.isArray(ids) && typeof ids[Symbol.iterator] !== "function";
-    const nextGenes = new Set(isScopedHighlight ? ids.genes || [] : ids || []);
-    const nextLinks = new Set(isScopedHighlight ? ids.links || [] : []);
-    const clearing = !nextGenes.size && !nextLinks.size;
-    if (clearing && owner !== null && highlightOwner !== owner) return my;
-    highlightOwner = clearing ? null : owner;
-    if (
-      nextGenes.size === highlightGeneIds.size &&
-      [...nextGenes].every((uid) => highlightGeneIds.has(uid)) &&
-      nextLinks.size === highlightLinkIds.size &&
-      [...nextLinks].every((uid) => highlightLinkIds.has(uid))
-    ) return my;
-    highlightGeneIds = nextGenes;
-    highlightLinkIds = nextLinks;
-    if (!container || !model.data) return my;
+  my.highlight = function (ids, options = {}) {
+    if (!arguments.length) return plotSelection.highlights();
+    if (!plotSelection.highlight(ids, options) || !container || !model.data) return my;
     if (isRasterRenderer(runtime.config.plot.renderer)) playback.schedulePaint();
     else redraw({ animate: false });
     return my;
   };
   /** Transient plot selection: one record kind at a time. */
   my.selection = function (selection) {
-    if (!arguments.length) return { kind: plotSelection.kind, ids: [...plotSelection.ids] };
-    const { kind = "loci", ids = [] } = selection || {};
-    if (!["loci", "clusters"].includes(kind)) throw new TypeError("Selection kind must be loci or clusters.");
-    const next = selectionIds(kind, ids);
-    if (kind === plotSelection.kind && next.size === plotSelection.ids.size &&
-        [...next].every((uid) => plotSelection.ids.has(uid))) return my;
-    if (kind !== plotSelection.kind || !next.size) selectionAnchor = null;
-    plotSelection = { kind, ids: next };
+    if (!arguments.length) return plotSelection.selection();
+    if (plotSelection.select(selection)) selectionChanged();
+    return my;
+  };
+  function selectionChanged() {
     canvasBackend.clearFlip();
     if (container && model.data) {
       if (isRasterRenderer(runtime.config.plot.renderer)) playback.schedulePaint();
       else redraw({ animate: false });
     }
     emitChange({ type: "selection.change", selection: my.selection() });
-    emitChange({ type: "loci.select", locusIds: [...selectedLocusIds()] });
+    emitChange({ type: "loci.select", locusIds: [...plotSelection.locusIds] });
     editingUi.position();
-    return my;
-  };
+  }
   my.locusSelection = function (ids) {
-    return arguments.length ? my.selection({ kind: "loci", ids }) : [...selectedLocusIds()];
+    return arguments.length ? my.selection({ kind: "loci", ids }) : [...plotSelection.locusIds];
   };
   my.clusterSelection = function (ids) {
-    return arguments.length ? my.selection({ kind: "clusters", ids }) : [...selectedClusterIds()];
+    return arguments.length ? my.selection({ kind: "clusters", ids }) : [...plotSelection.clusterIds];
   };
-  function editLoci(action, update, ids = selectedLoci(), animate = false) {
+  function editLoci(action, update, ids = plotSelection.selectedLoci(), animate = false) {
     if (!container || !model.data || !model.index || !chartState) {
       throw new Error(`Cannot ${action} loci before the chart has rendered.`);
     }
@@ -1932,11 +1872,7 @@ export default function clusterMap() {
     chartState = null;
     clearHistory(false);
     runtime.reset();
-    highlightGeneIds.clear();
-    highlightLinkIds.clear();
-    highlightOwner = null;
-    plotSelection.ids.clear();
-    selectionAnchor = null;
+    plotSelection.reset();
     changeListeners.clear();
     return my;
   };

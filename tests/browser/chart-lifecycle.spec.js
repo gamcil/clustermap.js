@@ -540,6 +540,7 @@ for (const renderer of ["svg", "canvas", "webgpu"]) {
 
   test(`camera updates preserve history and link data with ${renderer}`, async ({ page }) => {
     await page.goto("http://127.0.0.1:8080/demo/?test=1");
+    await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
     const result = await page.evaluate(async (renderer) => {
       const [{ default: clusterMap }, data] = await Promise.all([
         import("/src/chart/chart.js"),
@@ -602,6 +603,7 @@ test("destroy releases a chart's generated surfaces", async ({ page }) => {
 
 test("tooltip dismissal stays isolated between chart instances", async ({ page }) => {
   await page.goto("http://127.0.0.1:8080/demo/?test=1");
+  await page.waitForFunction(() => Boolean(window.__demoChart?.data()));
   const opacities = await page.evaluate(async () => {
     const [{ default: clusterMap }, data] = await Promise.all([
       import("/src/chart/chart.js"),

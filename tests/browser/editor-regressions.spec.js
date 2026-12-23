@@ -1800,3 +1800,24 @@ test("the demo mounts without loading D3 in the host", async ({ page }) => {
   await expect(page.locator("#plot .clusterMapCanvas")).toBeVisible();
   expect(await page.evaluate(() => typeof window.d3)).toBe("undefined");
 });
+
+for (const renderer of ["svg", "canvas", "webgpu"]) test(`${renderer}: host selection changes cannot leave a range anchor from another record kind`, async ({ page }) => {
+  await selectionFixture(page, renderer);
+  await page.evaluate(() => {
+    const data = structuredClone(selectionInput);
+    // Loci and clusters have independent ID namespaces.
+    data.clusters[0].loci[0].uid = "b";
+    chart.data(data);
+    const unsubscribe = chart.on("change", (event) => {
+      if (event.type === "selection.change" && event.selection.kind === "loci") {
+        unsubscribe();
+        chart.clusterSelection(["a"]);
+      }
+    });
+  });
+  await selectAt(page, renderer, locusTrack("b"));
+  await expectSelection(page, "clusters", ["a"]);
+  await selectAt(page, renderer, clusterLabel("d"), ["ControlOrMeta", "Shift"]);
+  await expectSelection(page, "clusters", ["a", "d"]);
+  expect(await page.evaluate(() => chart.canUndo())).toBe(false);
+});
