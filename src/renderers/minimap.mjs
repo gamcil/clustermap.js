@@ -1,3 +1,6 @@
+import { select } from "d3-selection";
+import { zoomIdentity } from "d3-zoom";
+import { renderCanvas, CANVAS_LAYERS } from "./canvas.js";
 import { worldViewport } from "../scene/camera.mjs";
 
 function clamp(value, minimum, maximum) {
@@ -100,8 +103,13 @@ function renderCanvasMinimap({
   return { width, height, pixelRatio, viewport: visible };
 }
 
-/** Retain the overview bitmap and its projection independently of the main renderer. */
+/** Own overview rendering, deferred work and navigation of the shared camera. */
 export function createRasterMinimap({
+  getView,
+  measureBounds,
+  beginMotion,
+  endMotion,
+  render = renderCanvas,
   requestFrame = globalThis.requestAnimationFrame,
   cancelFrame = globalThis.cancelAnimationFrame,
   createCanvas = () => document.createElement("canvas"),
@@ -111,6 +119,7 @@ export function createRasterMinimap({
   let baseFrame = null;
   let gesture = false;
   let binding = null;
+  let revision = 0;
 
   const cameraForPointer = ({ event, minimap, surface, camera }) => {
     if (!projection || !minimap || !surface) return null;
@@ -124,63 +133,69 @@ export function createRasterMinimap({
     );
   };
 
-  return {
+  const owner = {
     clear() {
+      revision++;
       if (baseFrame !== null) cancelFrame(baseFrame);
       baseFrame = projection = null;
       gesture = false;
       binding?.on(".minimap", null); binding = null;
     },
 
-    paint({ minimap, surface, camera, pixelRatio }) {
-      if (!minimap || !surface || !projection) return null;
+    paint() {
+      const { minimap: canvas, surface, camera } = getView();
+      if (!canvas || !surface || !projection) return null;
       const bounds = surface.getBoundingClientRect();
-      return renderCanvasMinimap({
-        canvas: minimap,
-        baseCanvas,
-        projection,
-        camera,
-        viewport: { width: bounds.width, height: bounds.height },
-        pixelRatio,
-      });
+      return renderCanvasMinimap({ canvas, baseCanvas, projection, camera,
+        viewport: { width: bounds.width, height: bounds.height } });
     },
 
-    scheduleBase({ scene, minimap, options, renderBase, onPaint }) {
-      if (!scene?.bounds || !minimap) return;
-      const nextProjection = createMinimapProjection({ bounds: scene.figureBounds || scene.bounds,
-        width: options.width, height: options.height });
+    schedule(scene) {
+      const { minimap: canvas, tree, config, scales } = getView();
+      const options = config.plot.minimap;
+      if (!canvas || !options?.show || !scene?.bounds) return;
+      const bounds = tree && config.tree.show ? measureBounds(scene) : scene.figureBounds || scene.bounds;
+      const nextProjection = createMinimapProjection({ bounds, width: options.width, height: options.height });
+      if (bounds !== scene.figureBounds) scene = { ...scene, figureBounds: bounds };
       if (baseFrame !== null) cancelFrame(baseFrame);
+      const scheduled = ++revision;
       baseFrame = requestFrame(() => {
+        if (scheduled !== revision) return;
         baseFrame = null;
-        if (!nextProjection || !minimap.isConnected) return;
+        if (!nextProjection || !canvas.isConnected) return;
         if (!baseCanvas) baseCanvas = createCanvas();
-        renderBase({ canvas: baseCanvas, scene, projection: nextProjection });
+        // Subpixel rows use tracks so the overview does not project every gene.
+        const tracksOnly = minimapUsesTracksOnly(scene, options, nextProjection, config.cluster.spacing);
+        const pixelRatio = globalThis.devicePixelRatio || 1;
+        const overviewConfig = tracksOnly ? { ...config, locus: { ...config.locus,
+          trackBar: { ...config.locus.trackBar,
+            stroke: Math.max(config.locus.trackBar.stroke, 1 / (nextProjection.scaleY * pixelRatio)) } } } : config;
+        render({ canvas: baseCanvas, scene, tree, treeTrackAnchor: false,
+          camera: { x: nextProjection.x, y: nextProjection.y, k: nextProjection.scaleY,
+            kx: nextProjection.scaleX, ky: nextProjection.scaleY },
+          config: overviewConfig, scales, dimensions: nextProjection, fullScene: true,
+          trackOpacity: tracksOnly ? Math.min(1, 0.5 * nextProjection.frame.height * pixelRatio / scene.clusters.size) : 1,
+          layers: CANVAS_LAYERS.filter((layer) => layer !== "geneLabels" && layer !== "chrome" &&
+            (!tracksOnly || layer !== "genes") && (options.showLinks || layer !== "links" && layer !== "linkLabels")),
+          pixelRatio });
         projection = nextProjection;
-        onPaint();
+        owner.paint();
       });
     },
 
     cameraForPointer,
 
-    bind(selection, {
-      getSurface,
-      getCamera,
-      moveCamera,
-      beginMotion,
-      endMotion,
-      setCursor,
-    }) {
+    bind(selection) {
       if (binding?.node() === selection.node()) return;
       binding?.on(".minimap", null); binding = selection;
       gesture = false;
       const move = (minimap, event) => {
-        const camera = cameraForPointer({
-          event,
-          minimap,
-          surface: getSurface(),
-          camera: getCamera(),
-        });
-        if (camera) moveCamera(camera);
+        const { surface, camera: currentCamera, zoom } = getView();
+        const camera = cameraForPointer({ event, minimap, surface, camera: currentCamera });
+        if (!camera || !surface) return;
+        // Use D3's public transform so the next pan or wheel remains continuous.
+        select(surface).call(zoom.transform, zoomIdentity.translate(camera.x, camera.y).scale(camera.k));
+        owner.paint();
       };
       selection
         .on("pointerdown.minimap", function (event) {
@@ -188,7 +203,7 @@ export function createRasterMinimap({
           gesture = true;
           beginMotion();
           this.setPointerCapture(event.pointerId);
-          setCursor(this, "grabbing");
+          select(this).style("cursor", "grabbing");
           move(this, event);
           event.preventDefault();
         })
@@ -201,9 +216,10 @@ export function createRasterMinimap({
           if (!gesture) return;
           gesture = false;
           if (this.hasPointerCapture(event.pointerId)) this.releasePointerCapture(event.pointerId);
-          setCursor(this, "grab");
+          select(this).style("cursor", "grab");
           endMotion();
         });
     },
   };
+  return owner;
 }

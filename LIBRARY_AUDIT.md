@@ -50,6 +50,9 @@ and import validation. The coordinator installs validated results and notifies
 hosts; saved offsets and explicit groups remain authoritative.
 The raster tree-collapse guide owns its canvas, measurement cache and cleanup;
 the coordinator supplies the current cut, preview state and camera.
+The minimap owns overview rendering, bounds projection, deferred bitmap work
+and navigation through the shared D3 camera. Cancelled frames cannot replace
+a newer overview or restore one after cleanup.
 The runtime interprets committed configuration/edit effects and owns filter
 invalidation and scene-reuse decisions. Unknown effects or changed visible rows
 require a full projection. Cancelling a row-collapse preview cannot retain its

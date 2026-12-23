@@ -49,13 +49,9 @@ import { applyTheme, resolveTheme } from "../ui/theme.mjs";
 import { validateUiAppearance } from "../ui/appearance.mjs";
 import { createHtmlOverlay } from "../ui/overlay.js";
 import { createInteractionController } from "../interaction/controller.mjs";
-import {
-  hitTestCanvas,
-  renderCanvas,
-  CANVAS_LAYERS,
-} from "../renderers/canvas.js";
+import { hitTestCanvas } from "../renderers/canvas.js";
 import { renderSvg } from "../renderers/svg.js";
-import { createMinimapProjection, createRasterMinimap, minimapUsesTracksOnly } from "../renderers/minimap.mjs";
+import { createRasterMinimap } from "../renderers/minimap.mjs";
 import { createRasterInteraction } from "../interaction/raster.mjs";
 import { createRasterMotion } from "../interaction/motion.mjs";
 import {
@@ -207,7 +203,7 @@ export default function clusterMap() {
     prepareFlip: (locus, sourceScene) => runtime.updateScene(plotData, { sourceScene, changes: { loci: [locus.uid] } }),
     commitFlip: commitInteractionState,
     setGpuScene: (scene, sourceScene) => webgpuBackend.setScene(scene, { sourceScene, scales: runtime.scales, config: runtime.renderConfig }),
-    onFlipComplete: scheduleMinimapBase,
+    onFlipComplete: (scene) => rasterMinimap.schedule(scene),
   });
   const editingUi = createPlotEditingUi({
     chart: my, getData: () => model.data, getScene: () => runtime.getScene(), getPreview: () => playback.preview,
@@ -220,12 +216,18 @@ export default function clusterMap() {
     canvas: canvasBackend,
     webgpu: webgpuBackend,
   });
-  const rasterMinimap = createRasterMinimap();
   const rasterMotion = createRasterMotion({
     schedulePaint: () => playback.schedulePaint(),
     getCamera: () => getCamera(chartState),
     getRenderer: () => runtime.config.plot.renderer,
     getAdaptiveResolution: () => runtime.config.plot.adaptiveResolution,
+  });
+  const rasterMinimap = createRasterMinimap({
+    getView: () => ({ minimap: minimapCanvas, surface: rasterCanvas, zoom: canvasZoom,
+      camera: chartState && getCamera(chartState), tree: plotData?.tree,
+      config: runtime.renderConfig, scales: runtime.scales }),
+    measureBounds: (scene) => figureSurface.bounds(container.node(), scene, runtime.renderConfig, plotData.tree),
+    beginMotion: rasterMotion.begin, endMotion: rasterMotion.end,
   });
   const anchorGene = (gene, { flipMismatchedLoci = false, position = "centre" } = {}) => {
     beginInteractionState();
@@ -834,65 +836,9 @@ export default function clusterMap() {
       canvas: rasterCanvas, overlayCanvas, dimensions: rasterCanvas.getBoundingClientRect(),
       previousScene: animation?.previousScene, progress: animation?.progress });
     paintCollapseLine(true);
-    paintMinimap();
+    rasterMinimap.paint();
     return result;
   }
-
-  function paintMinimap() {
-    if (!minimapCanvas) return;
-    rasterMinimap.paint({ minimap: minimapCanvas, surface: rasterCanvas,
-      camera: getCamera(chartState), pixelRatio: globalThis.devicePixelRatio || 1 });
-  }
-
-  function renderMinimapBase({ canvas, scene, projection }) {
-    const options = runtime.config.plot.minimap;
-    // At less than half a pixel per row, tracks give a useful overview
-    // without projecting every offscreen gene into the live scene.
-    const tracksOnly = minimapUsesTracksOnly(scene, options, projection, runtime.config.cluster.spacing);
-    const pixelRatio = globalThis.devicePixelRatio || 1;
-    const config = tracksOnly ? { ...runtime.renderConfig, locus: { ...runtime.renderConfig.locus,
-      trackBar: { ...runtime.renderConfig.locus.trackBar,
-        stroke: Math.max(runtime.renderConfig.locus.trackBar.stroke, 1 / (projection.scaleY * pixelRatio)) } } }
-      : runtime.renderConfig;
-    renderCanvas({ canvas, scene, tree: plotData.tree, treeTrackAnchor: false,
-      camera: { x: projection.x, y: projection.y, k: projection.scaleY, kx: projection.scaleX, ky: projection.scaleY },
-      config, scales: runtime.scales, dimensions: projection, fullScene: true,
-      trackOpacity: tracksOnly ? Math.min(1, 0.5 * projection.frame.height * pixelRatio / scene.clusters.size) : 1,
-      layers: CANVAS_LAYERS.filter((layer) => layer !== "geneLabels" && layer !== "chrome" &&
-        (!tracksOnly || layer !== "genes") && (options.showLinks || layer !== "links" && layer !== "linkLabels")),
-      pixelRatio });
-  }
-
-  function scheduleMinimapBase(scene) {
-    const options = runtime.config.plot.minimap;
-    if (!minimapCanvas || !options?.show) return;
-    const bounds = plotData.tree && runtime.config.tree.show
-      ? figureSurface.bounds(container.node(), scene, runtime.renderConfig, plotData.tree)
-      : scene.figureBounds || scene.bounds;
-    const projection = createMinimapProjection({ bounds, width: options.width, height: options.height });
-    if (bounds !== scene.figureBounds) scene = { ...scene, figureBounds: bounds };
-    rasterMinimap.scheduleBase({ scene, minimap: minimapCanvas, options,
-      renderBase: renderMinimapBase, onPaint: paintMinimap });
-  }
-
-  const minimapInteractions = {
-    getSurface: () => rasterCanvas,
-    getCamera: () => getCamera(chartState),
-    moveCamera: (camera) => {
-      const mainCanvas = rasterCanvas;
-      if (!camera || !mainCanvas) return;
-      // Go through D3 rather than mutating its private __zoom state. This
-      // keeps the next wheel/pan gesture continuous with minimap navigation.
-      select(mainCanvas).call(
-        canvasZoom.transform,
-        zoomIdentity.translate(camera.x, camera.y).scale(camera.k)
-      );
-      paintMinimap();
-    },
-    beginMotion: rasterMotion.begin,
-    endMotion: rasterMotion.end,
-    setCursor: (surface, cursor) => select(surface).style("cursor", cursor),
-  };
 
   function redraw(options) {
     completion.invalidate();
@@ -1056,7 +1002,7 @@ export default function clusterMap() {
       canvasZoom.filter(function (event) { return rasterInteraction.zoomFilter(this, event); });
       disposeRasterInteraction = rasterInteraction.bind(canvas);
 
-      if (showMinimap) rasterMinimap.bind(minimap, minimapInteractions);
+      if (showMinimap) rasterMinimap.bind(minimap);
     }
     // The currently displayed renderer can change without changing the chart
     // camera. Keep D3's per-surface gesture state aligned before a newly
@@ -1071,7 +1017,7 @@ export default function clusterMap() {
 
     if (useRaster) {
       if (!hasInitialView) fitInitialView(canvas, scene);
-      scheduleMinimapBase(scene);
+      rasterMinimap.schedule(scene);
       playback.transitionTo(scene, { animate: hasInitialView && animate, sourceScene: committedScene?.sourceScene, treeMotion, flippedLoci });
     } else {
       paintSvg({ presentationOnly, previousScene, animate: hasInitialView && animate, treeMotion });
