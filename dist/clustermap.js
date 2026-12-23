@@ -8891,6 +8891,45 @@
     }
   }
 
+  /** Own the raster collapse guide and its world-space measurement cache. */
+  function createCollapseLineOverlay() {
+    let canvas = null, layout = null;
+    function clear() {
+      canvas?.remove(); canvas = null; layout = null;
+    }
+    function paint({ host, surface, tree, scene, config, cut, preview = false, camera,
+      refresh = false, pixelRatio = globalThis.devicePixelRatio || 1 }) {
+      if (!host || !surface) { clear(); return; }
+      if (canvas?.parentNode !== host) {
+        clear();
+        canvas = host.ownerDocument.createElement("canvas");
+        canvas.className = "clusterMapCollapseLine";
+        host.appendChild(canvas);
+      }
+      const viewport = surface.getBoundingClientRect(), origin = host.getBoundingClientRect();
+      Object.assign(canvas.style, { left: `${viewport.left - origin.left}px`, top: `${viewport.top - origin.top}px`,
+        width: `${viewport.width}px`, height: `${viewport.height}px` });
+      const width = Math.round(viewport.width * pixelRatio), height = Math.round(viewport.height * pixelRatio);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const context = canvas.getContext("2d");
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      context.clearRect(0, 0, viewport.width, viewport.height);
+      if (refresh) layout = measureTreeLayout(context, tree, scene, config);
+      const mark = cut?.height !== undefined && cut.showLine !== false
+        ? layout?.collapseLineForHeight(cut.height, Boolean(preview)) : null;
+      if (!mark) return;
+      context.translate(camera.x, camera.y); context.scale(camera.k, camera.k);
+      context.strokeStyle = mark.colour; context.lineWidth = mark.width; context.setLineDash([4, 3]);
+      context.beginPath(); context.moveTo(mark.x1, mark.y1); context.lineTo(mark.x2, mark.y2); context.stroke();
+      context.setLineDash([]); context.fillStyle = mark.colour;
+      context.font = `${mark.label.fontSize}px ${mark.label.fontFamily}`;
+      context.textAlign = "center"; context.textBaseline = "bottom";
+      context.fillText(mark.label.text, mark.label.x, mark.label.y);
+    }
+    return { paint, clear, get canvas() { return canvas; } };
+  }
+
   /** Validate an externally supplied row view against the committed cluster IDs. */
   function normalizeOrganizationView(view, clusters) {
     const fail = (message) => { throw new TypeError(`Invalid organization view: ${message}.`); };
@@ -20112,35 +20151,13 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
     let canvasHoverLocusUid = null;
     let sceneCommit = null;
     let rasterCanvas = null, overlayCanvas = null, minimapCanvas = null;
-    let collapseLineLayout = null, collapseLineCanvas = null;
+    const collapseLineOverlay = createCollapseLineOverlay();
     function paintCollapseLine(refresh = false) {
-      if (!container || !rasterCanvas || !isRasterRenderer(runtime.config.plot.renderer)) {
-        collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null; return;
-      }
-      if (!collapseLineCanvas) {
-        collapseLineCanvas = container.node().ownerDocument.createElement("canvas");
-        collapseLineCanvas.className = "clusterMapCollapseLine";
-        container.node().appendChild(collapseLineCanvas);
-      }
-      const surface = rasterCanvas.getBoundingClientRect(), host = container.node().getBoundingClientRect();
-      const ratio = globalThis.devicePixelRatio || 1, canvas = collapseLineCanvas;
-      Object.assign(canvas.style, { left: `${surface.left - host.left}px`, top: `${surface.top - host.top}px`, width: `${surface.width}px`, height: `${surface.height}px` });
-      const width = Math.round(surface.width * ratio), height = Math.round(surface.height * ratio);
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
-      const context = canvas.getContext("2d");
-      context.setTransform(ratio, 0, 0, ratio, 0, 0); context.clearRect(0, 0, surface.width, surface.height);
-      if (refresh) collapseLineLayout = measureTreeLayout(context, plotData?.tree, runtime.getScene(), runtime.renderConfig);
-      if (!collapseLineLayout) return;
-      const cut = model.hasTreePreview ? model.data?.tree?.presentation?.collapseCut : plotData?.tree?.presentation?.collapseCut;
-      const mark = cut?.height !== undefined && cut.showLine !== false ? collapseLineLayout.collapseLineForHeight(cut.height, Boolean(model.hasTreePreview)) : null;
-      if (!mark) return;
-      const camera = getCamera(chartState);
-      context.translate(camera.x, camera.y); context.scale(camera.k, camera.k);
-      context.strokeStyle = mark.colour; context.lineWidth = mark.width; context.setLineDash([4, 3]);
-      context.beginPath(); context.moveTo(mark.x1, mark.y1); context.lineTo(mark.x2, mark.y2); context.stroke();
-      context.setLineDash([]); context.fillStyle = mark.colour; context.font = `${mark.label.fontSize}px ${mark.label.fontFamily}`;
-      context.textAlign = "center"; context.textBaseline = "bottom"; context.fillText(mark.label.text, mark.label.x, mark.label.y);
+      collapseLineOverlay.paint({ host: container?.node(),
+        surface: isRasterRenderer(runtime.config.plot.renderer) ? rasterCanvas : null,
+        tree: plotData?.tree, scene: runtime.getScene(), config: runtime.renderConfig,
+        cut: (model.hasTreePreview ? model.data?.tree : plotData?.tree)?.presentation?.collapseCut,
+        preview: model.hasTreePreview, camera: getCamera(chartState), refresh });
     }
     const model = createChartModel();
     let plotData = null, plotIndex = null;
@@ -21734,7 +21751,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       if (!surface) throw new Error("Cannot capture a viewport before the chart has rendered.");
       const webgpu = runtime.config.plot.renderer === "webgpu";
       return captureChartViewportPng({ surface, overlay: webgpu ? overlayCanvas : null,
-        collapseLine: isRasterRenderer(runtime.config.plot.renderer) ? container.node().querySelector("canvas.clusterMapCollapseLine") : null,
+        collapseLine: isRasterRenderer(runtime.config.plot.renderer) ? collapseLineOverlay.canvas : null,
         background: runtime.renderConfig.figureStyle.background, scale, maxWidth, maxHeight });
     };
     my.destroy = () => {
@@ -21756,7 +21773,7 @@ fn projectWorld(point: vec2f, colour: vec4f) -> VertexOutput {
       organizationControls?.dispose(); organizationControls = null;
       playback.cancel();
       rasterMotion.dispose();
-      collapseLineCanvas?.remove(); collapseLineCanvas = null; collapseLineLayout = null;
+      collapseLineOverlay.clear();
       rasterMinimap.clear();
       rendererLifecycle.destroy();
       container

@@ -48,6 +48,8 @@ including visibility reconciliation. The coordinator emits changes and paints.
 Project persistence owns snapshot preparation, link-base checks, serialization
 and import validation. The coordinator installs validated results and notifies
 hosts; saved offsets and explicit groups remain authoritative.
+The raster tree-collapse guide owns its canvas, measurement cache and cleanup;
+the coordinator supplies the current cut, preview state and camera.
 The runtime interprets committed configuration/edit effects and owns filter
 invalidation and scene-reuse decisions. Unknown effects or changed visible rows
 require a full projection. Cancelling a row-collapse preview cannot retain its
