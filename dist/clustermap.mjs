@@ -882,42 +882,6 @@ function createTreeNodeActions(host, { rotate, toggle, isCollapsed }) {
   };
 }
 
-function isPlainObject(value) {
-  if (!value || typeof value !== "object") return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/** Clone arrays and plain records while retaining primitive and class leaves. */
-function clonePlainValue(value) {
-  if (Array.isArray(value)) return value.map(clonePlainValue);
-  if (!isPlainObject(value)) return value;
-  const result = {};
-  for (const key of Object.keys(value)) {
-    const child = clonePlainValue(value[key]);
-    if (key === "__proto__") Object.defineProperty(result, key, { value: child, enumerable: true, writable: true, configurable: true });
-    else result[key] = child;
-  }
-  return result;
-}
-
-function sameValue(a, b) {
-  if (Object.is(a, b) || a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
-}
-
-const sameArray = (one, two) => one === two || Array.isArray(one) && Array.isArray(two) &&
-  one.length === two.length && one.every((value, index) => value === two[index]);
-
-const isRecordId = (value) => typeof value === "string" ? Boolean(value.trim()) : Number.isFinite(value);
-
-/** Compare computed coordinates while allowing only floating-point roundoff. */
-const sameCoordinate = (a, b, c = 0, d = 0, e = 0) =>
-  Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c) && Number.isFinite(d) && Number.isFinite(e) &&
-  Math.abs(a - b) <= Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d), Math.abs(e));
-
 function clusterPairKey(left, right) {
   const a = JSON.stringify(left), b = JSON.stringify(right);
   return a < b ? `[${a},${b}]` : `[${b},${a}]`;
@@ -1053,6 +1017,75 @@ function getLinkPath(anchors, style) {
     .map(([command, ...values]) => `${command}${values.join(",")}`)
     .join("");
 }
+
+// A query captures both the link store and its index, so an older chart view
+// continues to describe the links it was created with after a later edit.
+const sources = new WeakMap();
+function linkQuery(source, index, { visible = false } = {}) {
+  const genes = index.linksByGeneId, pairs = index.linksByClusterPair;
+  const geneById = index.geneById, locusById = index.locusById;
+  const present = (endpoint) => endpoint.kind === "span"
+    ? locusById.has(endpoint.locusId) : geneById.has(endpointGeneId(endpoint));
+  const query = {
+    get: (uid) => source.get(uid),
+    has: (uid) => source.has(uid),
+    values: () => source.values(),
+    *forGene(uid) {
+      for (const link of genes.records(uid)) {
+        if (!visible || present(link.query) && present(link.target)) yield link;
+      }
+    },
+    forClusters: (left, right) => pairs.records(clusterPairKey(left, right)),
+  };
+  // Position access lets the editor sort explicit columns without creating a
+  // record for every row. Factorised sources intentionally remain streaming.
+  if (typeof source.getAt === "function") {
+    query.size = source.size;
+    for (const name of ["getAt", "queryAt", "targetAt", "endpointAt", "identityAt", "labelAt"]) {
+      query[name] = (...args) => source[name](...args);
+    }
+  }
+  sources.set(query, source);
+  return Object.freeze(query);
+}
+
+function linkQuerySource(value) { return sources.get(value) || value; }
+
+function isPlainObject(value) {
+  if (!value || typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** Clone arrays and plain records while retaining primitive and class leaves. */
+function clonePlainValue(value) {
+  if (Array.isArray(value)) return value.map(clonePlainValue);
+  if (!isPlainObject(value)) return value;
+  const result = {};
+  for (const key of Object.keys(value)) {
+    const child = clonePlainValue(value[key]);
+    if (key === "__proto__") Object.defineProperty(result, key, { value: child, enumerable: true, writable: true, configurable: true });
+    else result[key] = child;
+  }
+  return result;
+}
+
+function sameValue(a, b) {
+  if (Object.is(a, b) || a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+const sameArray = (one, two) => one === two || Array.isArray(one) && Array.isArray(two) &&
+  one.length === two.length && one.every((value, index) => value === two[index]);
+
+const isRecordId = (value) => typeof value === "string" ? Boolean(value.trim()) : Number.isFinite(value);
+
+/** Compare computed coordinates while allowing only floating-point roundoff. */
+const sameCoordinate = (a, b, c = 0, d = 0, e = 0) =>
+  Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c) && Number.isFinite(d) && Number.isFinite(e) &&
+  Math.abs(a - b) <= Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d), Math.abs(e));
 
 const editableLinkFields = new Set(["label", "colour", "hidden", "identity"]);
 
@@ -2025,123 +2058,6 @@ class MixedLinkStore {
   }
 }
 
-// A query captures both the link store and its index, so an older chart view
-// continues to describe the links it was created with after a later edit.
-const sources = new WeakMap();
-function linkQuery(source, index, { visible = false } = {}) {
-  const genes = index.linksByGeneId, pairs = index.linksByClusterPair;
-  const geneById = index.geneById, locusById = index.locusById;
-  const present = (endpoint) => endpoint.kind === "span"
-    ? locusById.has(endpoint.locusId) : geneById.has(endpointGeneId(endpoint));
-  const query = {
-    get: (uid) => source.get(uid),
-    has: (uid) => source.has(uid),
-    values: () => source.values(),
-    *forGene(uid) {
-      for (const link of genes.records(uid)) {
-        if (!visible || present(link.query) && present(link.target)) yield link;
-      }
-    },
-    forClusters: (left, right) => pairs.records(clusterPairKey(left, right)),
-  };
-  // Position access lets the editor sort explicit columns without creating a
-  // record for every row. Factorised sources intentionally remain streaming.
-  if (typeof source.getAt === "function") {
-    query.size = source.size;
-    for (const name of ["getAt", "queryAt", "targetAt", "endpointAt", "identityAt", "labelAt"]) {
-      query[name] = (...args) => source[name](...args);
-    }
-  }
-  sources.set(query, source);
-  return Object.freeze(query);
-}
-
-function linkQuerySource(value) { return sources.get(value) || value; }
-
-// Serialize synchronously so the chart cannot change between chunks. The Blob
-// owns its bytes; no chart-owned objects escape after this function returns.
-function projectChunks(project, chunkSize = 1024 * 1024) {
-  const chunks = [], ancestors = new Set();
-  let fragments = [], length = 0;
-  const flush = () => { if (length) chunks.push(fragments.join("")); fragments = []; length = 0; };
-  const append = (part) => {
-    fragments.push(part); length += part.length;
-    if (length >= chunkSize) flush();
-  };
-  const write = (value, inArray = false) => {
-    if (value === null || typeof value !== "object") {
-      if (typeof value === "undefined" || typeof value === "function" || typeof value === "symbol") {
-        if (inArray) append("null");
-        return;
-      }
-      append(JSON.stringify(value));
-      return;
-    }
-    if (value instanceof CompactLinkStore) {
-      append("[");
-      let first = true;
-      for (const link of value.values()) {
-        if (!first) append(",");
-        first = false;
-        write(link, true);
-      }
-      append("]");
-      return;
-    }
-    if (!Array.isArray(value) && !isPlainObject(value)) {
-      throw new TypeError("Project export requires JSON-like plain objects and arrays.");
-    }
-    if (ancestors.has(value)) throw new TypeError("Cannot serialize a circular project.");
-    ancestors.add(value);
-    if (Array.isArray(value)) {
-      append("[");
-      for (let i = 0; i < value.length; i++) {
-        if (i) append(",");
-        const descriptor = Object.getOwnPropertyDescriptor(value, i);
-        if (descriptor && !("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
-        write(descriptor?.value, true);
-      }
-      append("]");
-    } else {
-      append("{");
-      let first = true;
-      for (const key of Object.keys(value)) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
-        const child = descriptor.value;
-        if (child === undefined || typeof child === "function" || typeof child === "symbol") continue;
-        if (!first) append(",");
-        first = false;
-        append(JSON.stringify(key)); append(":"); write(child);
-      }
-      append("}");
-    }
-    ancestors.delete(value);
-  };
-  write(project);
-  flush();
-  return chunks;
-}
-
-function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
-  return new Blob(projectChunks(project, chunkSize), { type: "application/json;charset=utf-8" });
-}
-
-function projectObject(project) {
-  return JSON.parse(projectChunks(project).join(""));
-}
-
-/** Expand an owned accumulator, copying the first extent when it is empty. */
-function includeBounds(bounds, extent) {
-  if (!extent) return bounds;
-  if (!bounds) return { ...extent };
-  bounds.minX = Math.min(bounds.minX, extent.minX);
-  bounds.maxX = Math.max(bounds.maxX, extent.maxX);
-  bounds.minY = Math.min(bounds.minY, extent.minY);
-  bounds.maxY = Math.max(bounds.maxY, extent.maxY);
-  return bounds;
-}
-
 const TREE_COLOURING_DEFAULTS = {
   mode: "none",
   cutHeight: "auto",
@@ -2401,6 +2317,17 @@ function resolveTreePresentation(tree, config = {}) {
   return value;
 }
 
+/** Expand an owned accumulator, copying the first extent when it is empty. */
+function includeBounds(bounds, extent) {
+  if (!extent) return bounds;
+  if (!bounds) return { ...extent };
+  bounds.minX = Math.min(bounds.minX, extent.minX);
+  bounds.maxX = Math.max(bounds.maxX, extent.maxX);
+  bounds.minY = Math.min(bounds.minY, extent.minY);
+  bounds.maxY = Math.max(bounds.maxY, extent.maxY);
+  return bounds;
+}
+
 /** Test world bounds after applying a preview translation. */
 function boundsInViewport(bounds, viewport, { x = 0, y = 0 } = {}) {
   return !viewport || !bounds || bounds.minX + x <= viewport.maxX && bounds.maxX + x >= viewport.minX &&
@@ -2479,6 +2406,1404 @@ function worldPoint(surface, event, camera) {
     x: (event.clientX - bounds.left - camera.x) / camera.k,
     y: (event.clientY - bounds.top - camera.y) / camera.k,
   };
+}
+
+function validateGroupPanel(panel, clusterIds, tree, fail) {
+  if (!Array.isArray(panel.groups) || !panel.groups.length) fail("group panels require a non-empty groups array.");
+  for (const key of ["markerWidth", "laneGap"]) {
+    if (panel[key] !== undefined && (!Number.isFinite(panel[key]) || panel[key] <= 0)) fail(`${key} must be positive.`);
+  }
+  const ids = new Set(), nodes = tree ? treeMetrics(tree).nodes : new Map();
+  for (const group of panel.groups) {
+    if (!group || typeof group.uid !== "string" || !group.uid.trim() || ids.has(group.uid)) fail("groups require unique, non-empty uid strings.");
+    ids.add(group.uid);
+    if (group.label !== undefined && typeof group.label !== "string") fail("group label must be text.");
+    if (group.colour !== undefined && (typeof group.colour !== "string" || !color(group.colour))) fail("group colour must be a CSS colour.");
+    if ((group.nodeUid !== undefined) === (group.clusterIds !== undefined)) fail("each group requires either nodeUid or clusterIds.");
+    if (group.nodeUid !== undefined) {
+      if (!nodes.has(group.nodeUid)) fail(`unknown tree node '${group.nodeUid}'.`);
+    } else if (!Array.isArray(group.clusterIds) || !group.clusterIds.length ||
+        new Set(group.clusterIds).size !== group.clusterIds.length || group.clusterIds.some((uid) => !clusterIds.has(uid))) {
+      fail("group clusterIds must contain unique, existing cluster IDs.");
+    }
+  }
+}
+
+/** Resolve membership and allocate lanes once; placement remains independent of tree geometry. */
+function layoutGroupPanel(source, clusters, { tree, measureBounds }) {
+  const nodes = tree ? treeMetrics(tree).nodes : new Map();
+  const descendants = new Map();
+  const collect = (uid) => {
+    if (!descendants.has(uid)) {
+      const node = nodes.get(uid);
+      descendants.set(uid, node?.children?.length ? node.children.flatMap(collect) : node ? [node.cluster] : []);
+    }
+    return descendants.get(uid);
+  };
+  const markerWidth = source.markerWidth ?? 3, laneGap = source.laneGap ?? 12;
+  const lanes = [];
+  const markerGroups = source.groups.map((group) => {
+    const clusterIds = group.clusterIds ?? collect(group.nodeUid);
+    let laneIndex = lanes.findIndex((lane) => clusterIds.every((uid) => !lane.members.has(uid)));
+    if (laneIndex < 0) { laneIndex = lanes.length; lanes.push({ members: new Set(), width: 0 }); }
+    const lane = lanes[laneIndex], label = group.label ?? group.uid;
+    const labelBounds = measureBounds(label);
+    for (const uid of clusterIds) lane.members.add(uid);
+    lane.width = Math.max(lane.width, markerWidth + (label ? 6 + labelBounds.maxX - labelBounds.minX : 0));
+    return { uid: group.uid, label, clusterIds: new Set(clusterIds), laneIndex, labelBounds,
+      colour: group.colour ?? source.colour ?? "#267c9e" };
+  });
+  let width = 0;
+  for (const lane of lanes) { lane.x = width; width += lane.width + laneGap; }
+  width -= laneGap;
+  for (const group of markerGroups) group.x = lanes[group.laneIndex].x;
+  return { width, markerWidth, markerGroups,
+    rows: [...clusters.keys()].map((uid) => ({ uid, cells: [] })) };
+}
+
+/** Split non-contiguous memberships using the current row order, including drag previews. */
+function groupPanelMarks(panel, rows) {
+  const sorted = [...rows].sort((a, b) => a.y - b.y);
+  const rects = [], texts = [];
+  for (const group of panel.markerGroups) {
+    let start = -1;
+    const segment = (end) => {
+      const top = sorted[start].y - panel.cellHeight / 2, bottom = sorted[end].y + panel.cellHeight / 2;
+      const uid = `${group.uid}:${sorted[start].uid}`;
+      rects.push({ uid, x: group.x, y: top, width: panel.markerWidth, height: bottom - top,
+        fill: group.colour, keyIndex: rects.length });
+      if (group.label) texts.push({ uid, text: group.label, x: group.x + panel.markerWidth + 6 - group.labelBounds.minX,
+        y: (top + bottom - group.labelBounds.minY - group.labelBounds.maxY) / 2,
+        anchor: "start", fontSize: panel.labelFontSize, bounds: group.labelBounds });
+    };
+    for (let i = 0; i <= sorted.length; i++) {
+      const member = i < sorted.length && group.clusterIds.has(sorted[i].uid);
+      if (member && start < 0) start = i;
+      if (!member && start >= 0) { segment(i - 1); start = -1; }
+    }
+  }
+  return { rects, texts };
+}
+
+function ascending$1(a, b) {
+  return a == null || b == null ? NaN : a < b ? -1 : a > b ? 1 : a >= b ? 0 : NaN;
+}
+
+function descending(a, b) {
+  return a == null || b == null ? NaN
+    : b < a ? -1
+    : b > a ? 1
+    : b >= a ? 0
+    : NaN;
+}
+
+function bisector(f) {
+  let compare1, compare2, delta;
+
+  // If an accessor is specified, promote it to a comparator. In this case we
+  // can test whether the search value is (self-) comparable. We can’t do this
+  // for a comparator (except for specific, known comparators) because we can’t
+  // tell if the comparator is symmetric, and an asymmetric comparator can’t be
+  // used to test whether a single value is comparable.
+  if (f.length !== 2) {
+    compare1 = ascending$1;
+    compare2 = (d, x) => ascending$1(f(d), x);
+    delta = (d, x) => f(d) - x;
+  } else {
+    compare1 = f === ascending$1 || f === descending ? f : zero$1;
+    compare2 = f;
+    delta = f;
+  }
+
+  function left(a, x, lo = 0, hi = a.length) {
+    if (lo < hi) {
+      if (compare1(x, x) !== 0) return hi;
+      do {
+        const mid = (lo + hi) >>> 1;
+        if (compare2(a[mid], x) < 0) lo = mid + 1;
+        else hi = mid;
+      } while (lo < hi);
+    }
+    return lo;
+  }
+
+  function right(a, x, lo = 0, hi = a.length) {
+    if (lo < hi) {
+      if (compare1(x, x) !== 0) return hi;
+      do {
+        const mid = (lo + hi) >>> 1;
+        if (compare2(a[mid], x) <= 0) lo = mid + 1;
+        else hi = mid;
+      } while (lo < hi);
+    }
+    return lo;
+  }
+
+  function center(a, x, lo = 0, hi = a.length) {
+    const i = left(a, x, lo, hi - 1);
+    return i > lo && delta(a[i - 1], x) > -delta(a[i], x) ? i - 1 : i;
+  }
+
+  return {left, center, right};
+}
+
+function zero$1() {
+  return 0;
+}
+
+function number$1(x) {
+  return x === null ? NaN : +x;
+}
+
+const ascendingBisect = bisector(ascending$1);
+const bisectRight = ascendingBisect.right;
+bisector(number$1).center;
+var bisect = bisectRight;
+
+class InternMap extends Map {
+  constructor(entries, key = keyof) {
+    super();
+    Object.defineProperties(this, {_intern: {value: new Map()}, _key: {value: key}});
+    if (entries != null) for (const [key, value] of entries) this.set(key, value);
+  }
+  get(key) {
+    return super.get(intern_get(this, key));
+  }
+  has(key) {
+    return super.has(intern_get(this, key));
+  }
+  set(key, value) {
+    return super.set(intern_set(this, key), value);
+  }
+  delete(key) {
+    return super.delete(intern_delete(this, key));
+  }
+}
+
+function intern_get({_intern, _key}, value) {
+  const key = _key(value);
+  return _intern.has(key) ? _intern.get(key) : value;
+}
+
+function intern_set({_intern, _key}, value) {
+  const key = _key(value);
+  if (_intern.has(key)) return _intern.get(key);
+  _intern.set(key, value);
+  return value;
+}
+
+function intern_delete({_intern, _key}, value) {
+  const key = _key(value);
+  if (_intern.has(key)) {
+    value = _intern.get(key);
+    _intern.delete(key);
+  }
+  return value;
+}
+
+function keyof(value) {
+  return value !== null && typeof value === "object" ? value.valueOf() : value;
+}
+
+const e10 = Math.sqrt(50),
+    e5 = Math.sqrt(10),
+    e2 = Math.sqrt(2);
+
+function tickSpec(start, stop, count) {
+  const step = (stop - start) / Math.max(0, count),
+      power = Math.floor(Math.log10(step)),
+      error = step / Math.pow(10, power),
+      factor = error >= e10 ? 10 : error >= e5 ? 5 : error >= e2 ? 2 : 1;
+  let i1, i2, inc;
+  if (power < 0) {
+    inc = Math.pow(10, -power) / factor;
+    i1 = Math.round(start * inc);
+    i2 = Math.round(stop * inc);
+    if (i1 / inc < start) ++i1;
+    if (i2 / inc > stop) --i2;
+    inc = -inc;
+  } else {
+    inc = Math.pow(10, power) * factor;
+    i1 = Math.round(start / inc);
+    i2 = Math.round(stop / inc);
+    if (i1 * inc < start) ++i1;
+    if (i2 * inc > stop) --i2;
+  }
+  if (i2 < i1 && 0.5 <= count && count < 2) return tickSpec(start, stop, count * 2);
+  return [i1, i2, inc];
+}
+
+function ticks(start, stop, count) {
+  stop = +stop, start = +start, count = +count;
+  if (!(count > 0)) return [];
+  if (start === stop) return [start];
+  const reverse = stop < start, [i1, i2, inc] = reverse ? tickSpec(stop, start, count) : tickSpec(start, stop, count);
+  if (!(i2 >= i1)) return [];
+  const n = i2 - i1 + 1, ticks = new Array(n);
+  if (reverse) {
+    if (inc < 0) for (let i = 0; i < n; ++i) ticks[i] = (i2 - i) / -inc;
+    else for (let i = 0; i < n; ++i) ticks[i] = (i2 - i) * inc;
+  } else {
+    if (inc < 0) for (let i = 0; i < n; ++i) ticks[i] = (i1 + i) / -inc;
+    else for (let i = 0; i < n; ++i) ticks[i] = (i1 + i) * inc;
+  }
+  return ticks;
+}
+
+function tickIncrement(start, stop, count) {
+  stop = +stop, start = +start, count = +count;
+  return tickSpec(start, stop, count)[2];
+}
+
+function tickStep(start, stop, count) {
+  stop = +stop, start = +start, count = +count;
+  const reverse = stop < start, inc = reverse ? tickIncrement(stop, start, count) : tickIncrement(start, stop, count);
+  return (reverse ? -1 : 1) * (inc < 0 ? 1 / -inc : inc);
+}
+
+function initRange(domain, range) {
+  switch (arguments.length) {
+    case 0: break;
+    case 1: this.range(domain); break;
+    default: this.range(range).domain(domain); break;
+  }
+  return this;
+}
+
+function initInterpolator(domain, interpolator) {
+  switch (arguments.length) {
+    case 0: break;
+    case 1: {
+      if (typeof domain === "function") this.interpolator(domain);
+      else this.range(domain);
+      break;
+    }
+    default: {
+      this.domain(domain);
+      if (typeof interpolator === "function") this.interpolator(interpolator);
+      else this.range(interpolator);
+      break;
+    }
+  }
+  return this;
+}
+
+const implicit = Symbol("implicit");
+
+function ordinal() {
+  var index = new InternMap(),
+      domain = [],
+      range = [],
+      unknown = implicit;
+
+  function scale(d) {
+    let i = index.get(d);
+    if (i === undefined) {
+      if (unknown !== implicit) return unknown;
+      index.set(d, i = domain.push(d) - 1);
+    }
+    return range[i % range.length];
+  }
+
+  scale.domain = function(_) {
+    if (!arguments.length) return domain.slice();
+    domain = [], index = new InternMap();
+    for (const value of _) {
+      if (index.has(value)) continue;
+      index.set(value, domain.push(value) - 1);
+    }
+    return scale;
+  };
+
+  scale.range = function(_) {
+    return arguments.length ? (range = Array.from(_), scale) : range.slice();
+  };
+
+  scale.unknown = function(_) {
+    return arguments.length ? (unknown = _, scale) : unknown;
+  };
+
+  scale.copy = function() {
+    return ordinal(domain, range).unknown(unknown);
+  };
+
+  initRange.apply(scale, arguments);
+
+  return scale;
+}
+
+function basis(t1, v0, v1, v2, v3) {
+  var t2 = t1 * t1, t3 = t2 * t1;
+  return ((1 - 3 * t1 + 3 * t2 - t3) * v0
+      + (4 - 6 * t2 + 3 * t3) * v1
+      + (1 + 3 * t1 + 3 * t2 - 3 * t3) * v2
+      + t3 * v3) / 6;
+}
+
+function basis$1(values) {
+  var n = values.length - 1;
+  return function(t) {
+    var i = t <= 0 ? (t = 0) : t >= 1 ? (t = 1, n - 1) : Math.floor(t * n),
+        v1 = values[i],
+        v2 = values[i + 1],
+        v0 = i > 0 ? values[i - 1] : 2 * v1 - v2,
+        v3 = i < n - 1 ? values[i + 2] : 2 * v2 - v1;
+    return basis((t - i / n) * n, v0, v1, v2, v3);
+  };
+}
+
+var constant$3 = x => () => x;
+
+function linear$1(a, d) {
+  return function(t) {
+    return a + t * d;
+  };
+}
+
+function exponential(a, b, y) {
+  return a = Math.pow(a, y), b = Math.pow(b, y) - a, y = 1 / y, function(t) {
+    return Math.pow(a + t * b, y);
+  };
+}
+
+function hue(a, b) {
+  var d = b - a;
+  return d ? linear$1(a, d > 180 || d < -180 ? d - 360 * Math.round(d / 360) : d) : constant$3(isNaN(a) ? b : a);
+}
+
+function gamma(y) {
+  return (y = +y) === 1 ? nogamma : function(a, b) {
+    return b - a ? exponential(a, b, y) : constant$3(isNaN(a) ? b : a);
+  };
+}
+
+function nogamma(a, b) {
+  var d = b - a;
+  return d ? linear$1(a, d) : constant$3(isNaN(a) ? b : a);
+}
+
+var interpolateRgb = (function rgbGamma(y) {
+  var color = gamma(y);
+
+  function rgb$1(start, end) {
+    var r = color((start = rgb(start)).r, (end = rgb(end)).r),
+        g = color(start.g, end.g),
+        b = color(start.b, end.b),
+        opacity = nogamma(start.opacity, end.opacity);
+    return function(t) {
+      start.r = r(t);
+      start.g = g(t);
+      start.b = b(t);
+      start.opacity = opacity(t);
+      return start + "";
+    };
+  }
+
+  rgb$1.gamma = rgbGamma;
+
+  return rgb$1;
+})(1);
+
+function rgbSpline(spline) {
+  return function(colors) {
+    var n = colors.length,
+        r = new Array(n),
+        g = new Array(n),
+        b = new Array(n),
+        i, color;
+    for (i = 0; i < n; ++i) {
+      color = rgb(colors[i]);
+      r[i] = color.r || 0;
+      g[i] = color.g || 0;
+      b[i] = color.b || 0;
+    }
+    r = spline(r);
+    g = spline(g);
+    b = spline(b);
+    color.opacity = 1;
+    return function(t) {
+      color.r = r(t);
+      color.g = g(t);
+      color.b = b(t);
+      return color + "";
+    };
+  };
+}
+
+var rgbBasis = rgbSpline(basis$1);
+
+function numberArray(a, b) {
+  if (!b) b = [];
+  var n = a ? Math.min(b.length, a.length) : 0,
+      c = b.slice(),
+      i;
+  return function(t) {
+    for (i = 0; i < n; ++i) c[i] = a[i] * (1 - t) + b[i] * t;
+    return c;
+  };
+}
+
+function isNumberArray(x) {
+  return ArrayBuffer.isView(x) && !(x instanceof DataView);
+}
+
+function genericArray(a, b) {
+  var nb = b ? b.length : 0,
+      na = a ? Math.min(nb, a.length) : 0,
+      x = new Array(na),
+      c = new Array(nb),
+      i;
+
+  for (i = 0; i < na; ++i) x[i] = interpolate$1(a[i], b[i]);
+  for (; i < nb; ++i) c[i] = b[i];
+
+  return function(t) {
+    for (i = 0; i < na; ++i) c[i] = x[i](t);
+    return c;
+  };
+}
+
+function date(a, b) {
+  var d = new Date;
+  return a = +a, b = +b, function(t) {
+    return d.setTime(a * (1 - t) + b * t), d;
+  };
+}
+
+function interpolateNumber$1(a, b) {
+  return a = +a, b = +b, function(t) {
+    return a * (1 - t) + b * t;
+  };
+}
+
+function object$1(a, b) {
+  var i = {},
+      c = {},
+      k;
+
+  if (a === null || typeof a !== "object") a = {};
+  if (b === null || typeof b !== "object") b = {};
+
+  for (k in b) {
+    if (k in a) {
+      i[k] = interpolate$1(a[k], b[k]);
+    } else {
+      c[k] = b[k];
+    }
+  }
+
+  return function(t) {
+    for (k in i) c[k] = i[k](t);
+    return c;
+  };
+}
+
+var reA = /[-+]?(?:\d+\.?\d*|\.?\d+)(?:[eE][-+]?\d+)?/g,
+    reB = new RegExp(reA.source, "g");
+
+function zero(b) {
+  return function() {
+    return b;
+  };
+}
+
+function one(b) {
+  return function(t) {
+    return b(t) + "";
+  };
+}
+
+function interpolateString(a, b) {
+  var bi = reA.lastIndex = reB.lastIndex = 0, // scan index for next number in b
+      am, // current match in a
+      bm, // current match in b
+      bs, // string preceding current number in b, if any
+      i = -1, // index in s
+      s = [], // string constants and placeholders
+      q = []; // number interpolators
+
+  // Coerce inputs to strings.
+  a = a + "", b = b + "";
+
+  // Interpolate pairs of numbers in a & b.
+  while ((am = reA.exec(a))
+      && (bm = reB.exec(b))) {
+    if ((bs = bm.index) > bi) { // a string precedes the next number in b
+      bs = b.slice(bi, bs);
+      if (s[i]) s[i] += bs; // coalesce with previous string
+      else s[++i] = bs;
+    }
+    if ((am = am[0]) === (bm = bm[0])) { // numbers in a & b match
+      if (s[i]) s[i] += bm; // coalesce with previous string
+      else s[++i] = bm;
+    } else { // interpolate non-matching numbers
+      s[++i] = null;
+      q.push({i: i, x: interpolateNumber$1(am, bm)});
+    }
+    bi = reB.lastIndex;
+  }
+
+  // Add remains of b.
+  if (bi < b.length) {
+    bs = b.slice(bi);
+    if (s[i]) s[i] += bs; // coalesce with previous string
+    else s[++i] = bs;
+  }
+
+  // Special optimization for only a single match.
+  // Otherwise, interpolate each of the numbers and rejoin the string.
+  return s.length < 2 ? (q[0]
+      ? one(q[0].x)
+      : zero(b))
+      : (b = q.length, function(t) {
+          for (var i = 0, o; i < b; ++i) s[(o = q[i]).i] = o.x(t);
+          return s.join("");
+        });
+}
+
+function interpolate$1(a, b) {
+  var t = typeof b, c;
+  return b == null || t === "boolean" ? constant$3(b)
+      : (t === "number" ? interpolateNumber$1
+      : t === "string" ? ((c = color(b)) ? (b = c, interpolateRgb) : interpolateString)
+      : b instanceof color ? interpolateRgb
+      : b instanceof Date ? date
+      : isNumberArray(b) ? numberArray
+      : Array.isArray(b) ? genericArray
+      : typeof b.valueOf !== "function" && typeof b.toString !== "function" || isNaN(b) ? object$1
+      : interpolateNumber$1)(a, b);
+}
+
+function interpolateRound(a, b) {
+  return a = +a, b = +b, function(t) {
+    return Math.round(a * (1 - t) + b * t);
+  };
+}
+
+var degrees = 180 / Math.PI;
+
+var identity$3 = {
+  translateX: 0,
+  translateY: 0,
+  rotate: 0,
+  skewX: 0,
+  scaleX: 1,
+  scaleY: 1
+};
+
+function decompose(a, b, c, d, e, f) {
+  var scaleX, scaleY, skewX;
+  if (scaleX = Math.sqrt(a * a + b * b)) a /= scaleX, b /= scaleX;
+  if (skewX = a * c + b * d) c -= a * skewX, d -= b * skewX;
+  if (scaleY = Math.sqrt(c * c + d * d)) c /= scaleY, d /= scaleY, skewX /= scaleY;
+  if (a * d < b * c) a = -a, b = -b, skewX = -skewX, scaleX = -scaleX;
+  return {
+    translateX: e,
+    translateY: f,
+    rotate: Math.atan2(b, a) * degrees,
+    skewX: Math.atan(skewX) * degrees,
+    scaleX: scaleX,
+    scaleY: scaleY
+  };
+}
+
+var svgNode;
+
+/* eslint-disable no-undef */
+function parseCss(value) {
+  const m = new (typeof DOMMatrix === "function" ? DOMMatrix : WebKitCSSMatrix)(value + "");
+  return m.isIdentity ? identity$3 : decompose(m.a, m.b, m.c, m.d, m.e, m.f);
+}
+
+function parseSvg(value) {
+  if (value == null) return identity$3;
+  if (!svgNode) svgNode = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  svgNode.setAttribute("transform", value);
+  if (!(value = svgNode.transform.baseVal.consolidate())) return identity$3;
+  value = value.matrix;
+  return decompose(value.a, value.b, value.c, value.d, value.e, value.f);
+}
+
+function interpolateTransform(parse, pxComma, pxParen, degParen) {
+
+  function pop(s) {
+    return s.length ? s.pop() + " " : "";
+  }
+
+  function translate(xa, ya, xb, yb, s, q) {
+    if (xa !== xb || ya !== yb) {
+      var i = s.push("translate(", null, pxComma, null, pxParen);
+      q.push({i: i - 4, x: interpolateNumber$1(xa, xb)}, {i: i - 2, x: interpolateNumber$1(ya, yb)});
+    } else if (xb || yb) {
+      s.push("translate(" + xb + pxComma + yb + pxParen);
+    }
+  }
+
+  function rotate(a, b, s, q) {
+    if (a !== b) {
+      if (a - b > 180) b += 360; else if (b - a > 180) a += 360; // shortest path
+      q.push({i: s.push(pop(s) + "rotate(", null, degParen) - 2, x: interpolateNumber$1(a, b)});
+    } else if (b) {
+      s.push(pop(s) + "rotate(" + b + degParen);
+    }
+  }
+
+  function skewX(a, b, s, q) {
+    if (a !== b) {
+      q.push({i: s.push(pop(s) + "skewX(", null, degParen) - 2, x: interpolateNumber$1(a, b)});
+    } else if (b) {
+      s.push(pop(s) + "skewX(" + b + degParen);
+    }
+  }
+
+  function scale(xa, ya, xb, yb, s, q) {
+    if (xa !== xb || ya !== yb) {
+      var i = s.push(pop(s) + "scale(", null, ",", null, ")");
+      q.push({i: i - 4, x: interpolateNumber$1(xa, xb)}, {i: i - 2, x: interpolateNumber$1(ya, yb)});
+    } else if (xb !== 1 || yb !== 1) {
+      s.push(pop(s) + "scale(" + xb + "," + yb + ")");
+    }
+  }
+
+  return function(a, b) {
+    var s = [], // string constants and placeholders
+        q = []; // number interpolators
+    a = parse(a), b = parse(b);
+    translate(a.translateX, a.translateY, b.translateX, b.translateY, s, q);
+    rotate(a.rotate, b.rotate, s, q);
+    skewX(a.skewX, b.skewX, s, q);
+    scale(a.scaleX, a.scaleY, b.scaleX, b.scaleY, s, q);
+    a = b = null; // gc
+    return function(t) {
+      var i = -1, n = q.length, o;
+      while (++i < n) s[(o = q[i]).i] = o.x(t);
+      return s.join("");
+    };
+  };
+}
+
+var interpolateTransformCss = interpolateTransform(parseCss, "px, ", "px)", "deg)");
+var interpolateTransformSvg = interpolateTransform(parseSvg, ", ", ")", ")");
+
+var epsilon2 = 1e-12;
+
+function cosh(x) {
+  return ((x = Math.exp(x)) + 1 / x) / 2;
+}
+
+function sinh(x) {
+  return ((x = Math.exp(x)) - 1 / x) / 2;
+}
+
+function tanh(x) {
+  return ((x = Math.exp(2 * x)) - 1) / (x + 1);
+}
+
+var interpolateZoom = (function zoomRho(rho, rho2, rho4) {
+
+  // p0 = [ux0, uy0, w0]
+  // p1 = [ux1, uy1, w1]
+  function zoom(p0, p1) {
+    var ux0 = p0[0], uy0 = p0[1], w0 = p0[2],
+        ux1 = p1[0], uy1 = p1[1], w1 = p1[2],
+        dx = ux1 - ux0,
+        dy = uy1 - uy0,
+        d2 = dx * dx + dy * dy,
+        i,
+        S;
+
+    // Special case for u0 ≅ u1.
+    if (d2 < epsilon2) {
+      S = Math.log(w1 / w0) / rho;
+      i = function(t) {
+        return [
+          ux0 + t * dx,
+          uy0 + t * dy,
+          w0 * Math.exp(rho * t * S)
+        ];
+      };
+    }
+
+    // General case.
+    else {
+      var d1 = Math.sqrt(d2),
+          b0 = (w1 * w1 - w0 * w0 + rho4 * d2) / (2 * w0 * rho2 * d1),
+          b1 = (w1 * w1 - w0 * w0 - rho4 * d2) / (2 * w1 * rho2 * d1),
+          r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0),
+          r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
+      S = (r1 - r0) / rho;
+      i = function(t) {
+        var s = t * S,
+            coshr0 = cosh(r0),
+            u = w0 / (rho2 * d1) * (coshr0 * tanh(rho * s + r0) - sinh(r0));
+        return [
+          ux0 + u * dx,
+          uy0 + u * dy,
+          w0 * coshr0 / cosh(rho * s + r0)
+        ];
+      };
+    }
+
+    i.duration = S * 1000 * rho / Math.SQRT2;
+
+    return i;
+  }
+
+  zoom.rho = function(_) {
+    var _1 = Math.max(1e-3, +_), _2 = _1 * _1, _4 = _2 * _2;
+    return zoomRho(_1, _2, _4);
+  };
+
+  return zoom;
+})(Math.SQRT2, 2, 4);
+
+function cubehelix(hue) {
+  return (function cubehelixGamma(y) {
+    y = +y;
+
+    function cubehelix(start, end) {
+      var h = hue((start = cubehelix$1(start)).h, (end = cubehelix$1(end)).h),
+          s = nogamma(start.s, end.s),
+          l = nogamma(start.l, end.l),
+          opacity = nogamma(start.opacity, end.opacity);
+      return function(t) {
+        start.h = h(t);
+        start.s = s(t);
+        start.l = l(Math.pow(t, y));
+        start.opacity = opacity(t);
+        return start + "";
+      };
+    }
+
+    cubehelix.gamma = cubehelixGamma;
+
+    return cubehelix;
+  })(1);
+}
+
+cubehelix(hue);
+var cubehelixLong = cubehelix(nogamma);
+
+function quantize(interpolator, n) {
+  var samples = new Array(n);
+  for (var i = 0; i < n; ++i) samples[i] = interpolator(i / (n - 1));
+  return samples;
+}
+
+function constants(x) {
+  return function() {
+    return x;
+  };
+}
+
+function number(x) {
+  return +x;
+}
+
+var unit = [0, 1];
+
+function identity$2(x) {
+  return x;
+}
+
+function normalize(a, b) {
+  return (b -= (a = +a))
+      ? function(x) { return (x - a) / b; }
+      : constants(isNaN(b) ? NaN : 0.5);
+}
+
+function clamper(a, b) {
+  var t;
+  if (a > b) t = a, a = b, b = t;
+  return function(x) { return Math.max(a, Math.min(b, x)); };
+}
+
+// normalize(a, b)(x) takes a domain value x in [a,b] and returns the corresponding parameter t in [0,1].
+// interpolate(a, b)(t) takes a parameter t in [0,1] and returns the corresponding range value x in [a,b].
+function bimap(domain, range, interpolate) {
+  var d0 = domain[0], d1 = domain[1], r0 = range[0], r1 = range[1];
+  if (d1 < d0) d0 = normalize(d1, d0), r0 = interpolate(r1, r0);
+  else d0 = normalize(d0, d1), r0 = interpolate(r0, r1);
+  return function(x) { return r0(d0(x)); };
+}
+
+function polymap(domain, range, interpolate) {
+  var j = Math.min(domain.length, range.length) - 1,
+      d = new Array(j),
+      r = new Array(j),
+      i = -1;
+
+  // Reverse descending domains.
+  if (domain[j] < domain[0]) {
+    domain = domain.slice().reverse();
+    range = range.slice().reverse();
+  }
+
+  while (++i < j) {
+    d[i] = normalize(domain[i], domain[i + 1]);
+    r[i] = interpolate(range[i], range[i + 1]);
+  }
+
+  return function(x) {
+    var i = bisect(domain, x, 1, j) - 1;
+    return r[i](d[i](x));
+  };
+}
+
+function copy$1(source, target) {
+  return target
+      .domain(source.domain())
+      .range(source.range())
+      .interpolate(source.interpolate())
+      .clamp(source.clamp())
+      .unknown(source.unknown());
+}
+
+function transformer$1() {
+  var domain = unit,
+      range = unit,
+      interpolate = interpolate$1,
+      transform,
+      untransform,
+      unknown,
+      clamp = identity$2,
+      piecewise,
+      output,
+      input;
+
+  function rescale() {
+    var n = Math.min(domain.length, range.length);
+    if (clamp !== identity$2) clamp = clamper(domain[0], domain[n - 1]);
+    piecewise = n > 2 ? polymap : bimap;
+    output = input = null;
+    return scale;
+  }
+
+  function scale(x) {
+    return x == null || isNaN(x = +x) ? unknown : (output || (output = piecewise(domain.map(transform), range, interpolate)))(transform(clamp(x)));
+  }
+
+  scale.invert = function(y) {
+    return clamp(untransform((input || (input = piecewise(range, domain.map(transform), interpolateNumber$1)))(y)));
+  };
+
+  scale.domain = function(_) {
+    return arguments.length ? (domain = Array.from(_, number), rescale()) : domain.slice();
+  };
+
+  scale.range = function(_) {
+    return arguments.length ? (range = Array.from(_), rescale()) : range.slice();
+  };
+
+  scale.rangeRound = function(_) {
+    return range = Array.from(_), interpolate = interpolateRound, rescale();
+  };
+
+  scale.clamp = function(_) {
+    return arguments.length ? (clamp = _ ? true : identity$2, rescale()) : clamp !== identity$2;
+  };
+
+  scale.interpolate = function(_) {
+    return arguments.length ? (interpolate = _, rescale()) : interpolate;
+  };
+
+  scale.unknown = function(_) {
+    return arguments.length ? (unknown = _, scale) : unknown;
+  };
+
+  return function(t, u) {
+    transform = t, untransform = u;
+    return rescale();
+  };
+}
+
+function continuous() {
+  return transformer$1()(identity$2, identity$2);
+}
+
+function formatDecimal(x) {
+  return Math.abs(x = Math.round(x)) >= 1e21
+      ? x.toLocaleString("en").replace(/,/g, "")
+      : x.toString(10);
+}
+
+// Computes the decimal coefficient and exponent of the specified number x with
+// significant digits p, where x is positive and p is in [1, 21] or undefined.
+// For example, formatDecimalParts(1.23) returns ["123", 0].
+function formatDecimalParts(x, p) {
+  if (!isFinite(x) || x === 0) return null; // NaN, ±Infinity, ±0
+  var i = (x = p ? x.toExponential(p - 1) : x.toExponential()).indexOf("e"), coefficient = x.slice(0, i);
+
+  // The string returned by toExponential either has the form \d\.\d+e[-+]\d+
+  // (e.g., 1.2e+3) or the form \de[-+]\d+ (e.g., 1e+3).
+  return [
+    coefficient.length > 1 ? coefficient[0] + coefficient.slice(2) : coefficient,
+    +x.slice(i + 1)
+  ];
+}
+
+function exponent(x) {
+  return x = formatDecimalParts(Math.abs(x)), x ? x[1] : NaN;
+}
+
+function formatGroup(grouping, thousands) {
+  return function(value, width) {
+    var i = value.length,
+        t = [],
+        j = 0,
+        g = grouping[0],
+        length = 0;
+
+    while (i > 0 && g > 0) {
+      if (length + g + 1 > width) g = Math.max(1, width - length);
+      t.push(value.substring(i -= g, i + g));
+      if ((length += g + 1) > width) break;
+      g = grouping[j = (j + 1) % grouping.length];
+    }
+
+    return t.reverse().join(thousands);
+  };
+}
+
+function formatNumerals(numerals) {
+  return function(value) {
+    return value.replace(/[0-9]/g, function(i) {
+      return numerals[+i];
+    });
+  };
+}
+
+// [[fill]align][sign][symbol][0][width][,][.precision][~][type]
+var re = /^(?:(.)?([<>=^]))?([+\-( ])?([$#])?(0)?(\d+)?(,)?(\.\d+)?(~)?([a-z%])?$/i;
+
+function formatSpecifier(specifier) {
+  if (!(match = re.exec(specifier))) throw new Error("invalid format: " + specifier);
+  var match;
+  return new FormatSpecifier({
+    fill: match[1],
+    align: match[2],
+    sign: match[3],
+    symbol: match[4],
+    zero: match[5],
+    width: match[6],
+    comma: match[7],
+    precision: match[8] && match[8].slice(1),
+    trim: match[9],
+    type: match[10]
+  });
+}
+
+formatSpecifier.prototype = FormatSpecifier.prototype; // instanceof
+
+function FormatSpecifier(specifier) {
+  this.fill = specifier.fill === undefined ? " " : specifier.fill + "";
+  this.align = specifier.align === undefined ? ">" : specifier.align + "";
+  this.sign = specifier.sign === undefined ? "-" : specifier.sign + "";
+  this.symbol = specifier.symbol === undefined ? "" : specifier.symbol + "";
+  this.zero = !!specifier.zero;
+  this.width = specifier.width === undefined ? undefined : +specifier.width;
+  this.comma = !!specifier.comma;
+  this.precision = specifier.precision === undefined ? undefined : +specifier.precision;
+  this.trim = !!specifier.trim;
+  this.type = specifier.type === undefined ? "" : specifier.type + "";
+}
+
+FormatSpecifier.prototype.toString = function() {
+  return this.fill
+      + this.align
+      + this.sign
+      + this.symbol
+      + (this.zero ? "0" : "")
+      + (this.width === undefined ? "" : Math.max(1, this.width | 0))
+      + (this.comma ? "," : "")
+      + (this.precision === undefined ? "" : "." + Math.max(0, this.precision | 0))
+      + (this.trim ? "~" : "")
+      + this.type;
+};
+
+// Trims insignificant zeros, e.g., replaces 1.2000k with 1.2k.
+function formatTrim(s) {
+  out: for (var n = s.length, i = 1, i0 = -1, i1; i < n; ++i) {
+    switch (s[i]) {
+      case ".": i0 = i1 = i; break;
+      case "0": if (i0 === 0) i0 = i; i1 = i; break;
+      default: if (!+s[i]) break out; if (i0 > 0) i0 = 0; break;
+    }
+  }
+  return i0 > 0 ? s.slice(0, i0) + s.slice(i1 + 1) : s;
+}
+
+var prefixExponent;
+
+function formatPrefixAuto(x, p) {
+  var d = formatDecimalParts(x, p);
+  if (!d) return prefixExponent = undefined, x.toPrecision(p);
+  var coefficient = d[0],
+      exponent = d[1],
+      i = exponent - (prefixExponent = Math.max(-8, Math.min(8, Math.floor(exponent / 3))) * 3) + 1,
+      n = coefficient.length;
+  return i === n ? coefficient
+      : i > n ? coefficient + new Array(i - n + 1).join("0")
+      : i > 0 ? coefficient.slice(0, i) + "." + coefficient.slice(i)
+      : "0." + new Array(1 - i).join("0") + formatDecimalParts(x, Math.max(0, p + i - 1))[0]; // less than 1y!
+}
+
+function formatRounded(x, p) {
+  var d = formatDecimalParts(x, p);
+  if (!d) return x + "";
+  var coefficient = d[0],
+      exponent = d[1];
+  return exponent < 0 ? "0." + new Array(-exponent).join("0") + coefficient
+      : coefficient.length > exponent + 1 ? coefficient.slice(0, exponent + 1) + "." + coefficient.slice(exponent + 1)
+      : coefficient + new Array(exponent - coefficient.length + 2).join("0");
+}
+
+var formatTypes = {
+  "%": (x, p) => (x * 100).toFixed(p),
+  "b": (x) => Math.round(x).toString(2),
+  "c": (x) => x + "",
+  "d": formatDecimal,
+  "e": (x, p) => x.toExponential(p),
+  "f": (x, p) => x.toFixed(p),
+  "g": (x, p) => x.toPrecision(p),
+  "o": (x) => Math.round(x).toString(8),
+  "p": (x, p) => formatRounded(x * 100, p),
+  "r": formatRounded,
+  "s": formatPrefixAuto,
+  "X": (x) => Math.round(x).toString(16).toUpperCase(),
+  "x": (x) => Math.round(x).toString(16)
+};
+
+function identity$1(x) {
+  return x;
+}
+
+var map = Array.prototype.map,
+    prefixes = ["y","z","a","f","p","n","µ","m","","k","M","G","T","P","E","Z","Y"];
+
+function formatLocale(locale) {
+  var group = locale.grouping === undefined || locale.thousands === undefined ? identity$1 : formatGroup(map.call(locale.grouping, Number), locale.thousands + ""),
+      currencyPrefix = locale.currency === undefined ? "" : locale.currency[0] + "",
+      currencySuffix = locale.currency === undefined ? "" : locale.currency[1] + "",
+      decimal = locale.decimal === undefined ? "." : locale.decimal + "",
+      numerals = locale.numerals === undefined ? identity$1 : formatNumerals(map.call(locale.numerals, String)),
+      percent = locale.percent === undefined ? "%" : locale.percent + "",
+      minus = locale.minus === undefined ? "−" : locale.minus + "",
+      nan = locale.nan === undefined ? "NaN" : locale.nan + "";
+
+  function newFormat(specifier, options) {
+    specifier = formatSpecifier(specifier);
+
+    var fill = specifier.fill,
+        align = specifier.align,
+        sign = specifier.sign,
+        symbol = specifier.symbol,
+        zero = specifier.zero,
+        width = specifier.width,
+        comma = specifier.comma,
+        precision = specifier.precision,
+        trim = specifier.trim,
+        type = specifier.type;
+
+    // The "n" type is an alias for ",g".
+    if (type === "n") comma = true, type = "g";
+
+    // The "" type, and any invalid type, is an alias for ".12~g".
+    else if (!formatTypes[type]) precision === undefined && (precision = 12), trim = true, type = "g";
+
+    // If zero fill is specified, padding goes after sign and before digits.
+    if (zero || (fill === "0" && align === "=")) zero = true, fill = "0", align = "=";
+
+    // Compute the prefix and suffix.
+    // For SI-prefix, the suffix is lazily computed.
+    var prefix = (options && options.prefix !== undefined ? options.prefix : "") + (symbol === "$" ? currencyPrefix : symbol === "#" && /[boxX]/.test(type) ? "0" + type.toLowerCase() : ""),
+        suffix = (symbol === "$" ? currencySuffix : /[%p]/.test(type) ? percent : "") + (options && options.suffix !== undefined ? options.suffix : "");
+
+    // What format function should we use?
+    // Is this an integer type?
+    // Can this type generate exponential notation?
+    var formatType = formatTypes[type],
+        maybeSuffix = /[defgprs%]/.test(type);
+
+    // Set the default precision if not specified,
+    // or clamp the specified precision to the supported range.
+    // For significant precision, it must be in [1, 21].
+    // For fixed precision, it must be in [0, 20].
+    precision = precision === undefined ? 6
+        : /[gprs]/.test(type) ? Math.max(1, Math.min(21, precision))
+        : Math.max(0, Math.min(20, precision));
+
+    function format(value) {
+      var valuePrefix = prefix,
+          valueSuffix = suffix,
+          i, n, c;
+
+      if (type === "c") {
+        valueSuffix = formatType(value) + valueSuffix;
+        value = "";
+      } else {
+        value = +value;
+
+        // Determine the sign. -0 is not less than 0, but 1 / -0 is!
+        var valueNegative = value < 0 || 1 / value < 0;
+
+        // Perform the initial formatting.
+        value = isNaN(value) ? nan : formatType(Math.abs(value), precision);
+
+        // Trim insignificant zeros.
+        if (trim) value = formatTrim(value);
+
+        // If a negative value rounds to zero after formatting, and no explicit positive sign is requested, hide the sign.
+        if (valueNegative && +value === 0 && sign !== "+") valueNegative = false;
+
+        // Compute the prefix and suffix.
+        valuePrefix = (valueNegative ? (sign === "(" ? sign : minus) : sign === "-" || sign === "(" ? "" : sign) + valuePrefix;
+        valueSuffix = (type === "s" && !isNaN(value) && prefixExponent !== undefined ? prefixes[8 + prefixExponent / 3] : "") + valueSuffix + (valueNegative && sign === "(" ? ")" : "");
+
+        // Break the formatted value into the integer “value” part that can be
+        // grouped, and fractional or exponential “suffix” part that is not.
+        if (maybeSuffix) {
+          i = -1, n = value.length;
+          while (++i < n) {
+            if (c = value.charCodeAt(i), 48 > c || c > 57) {
+              valueSuffix = (c === 46 ? decimal + value.slice(i + 1) : value.slice(i)) + valueSuffix;
+              value = value.slice(0, i);
+              break;
+            }
+          }
+        }
+      }
+
+      // If the fill character is not "0", grouping is applied before padding.
+      if (comma && !zero) value = group(value, Infinity);
+
+      // Compute the padding.
+      var length = valuePrefix.length + value.length + valueSuffix.length,
+          padding = length < width ? new Array(width - length + 1).join(fill) : "";
+
+      // If the fill character is "0", grouping is applied after padding.
+      if (comma && zero) value = group(padding + value, padding.length ? width - valueSuffix.length : Infinity), padding = "";
+
+      // Reconstruct the final output based on the desired alignment.
+      switch (align) {
+        case "<": value = valuePrefix + value + valueSuffix + padding; break;
+        case "=": value = valuePrefix + padding + value + valueSuffix; break;
+        case "^": value = padding.slice(0, length = padding.length >> 1) + valuePrefix + value + valueSuffix + padding.slice(length); break;
+        default: value = padding + valuePrefix + value + valueSuffix; break;
+      }
+
+      return numerals(value);
+    }
+
+    format.toString = function() {
+      return specifier + "";
+    };
+
+    return format;
+  }
+
+  function formatPrefix(specifier, value) {
+    var e = Math.max(-8, Math.min(8, Math.floor(exponent(value) / 3))) * 3,
+        k = Math.pow(10, -e),
+        f = newFormat((specifier = formatSpecifier(specifier), specifier.type = "f", specifier), {suffix: prefixes[8 + e / 3]});
+    return function(value) {
+      return f(k * value);
+    };
+  }
+
+  return {
+    format: newFormat,
+    formatPrefix: formatPrefix
+  };
+}
+
+var locale;
+var format;
+var formatPrefix;
+
+defaultLocale({
+  thousands: ",",
+  grouping: [3],
+  currency: ["$", ""]
+});
+
+function defaultLocale(definition) {
+  locale = formatLocale(definition);
+  format = locale.format;
+  formatPrefix = locale.formatPrefix;
+  return locale;
+}
+
+function precisionFixed(step) {
+  return Math.max(0, -exponent(Math.abs(step)));
+}
+
+function precisionPrefix(step, value) {
+  return Math.max(0, Math.max(-8, Math.min(8, Math.floor(exponent(value) / 3))) * 3 - exponent(Math.abs(step)));
+}
+
+function precisionRound(step, max) {
+  step = Math.abs(step), max = Math.abs(max) - step;
+  return Math.max(0, exponent(max) - exponent(step)) + 1;
+}
+
+function tickFormat(start, stop, count, specifier) {
+  var step = tickStep(start, stop, count),
+      precision;
+  specifier = formatSpecifier(specifier == null ? ",f" : specifier);
+  switch (specifier.type) {
+    case "s": {
+      var value = Math.max(Math.abs(start), Math.abs(stop));
+      if (specifier.precision == null && !isNaN(precision = precisionPrefix(step, value))) specifier.precision = precision;
+      return formatPrefix(specifier, value);
+    }
+    case "":
+    case "e":
+    case "g":
+    case "p":
+    case "r": {
+      if (specifier.precision == null && !isNaN(precision = precisionRound(step, Math.max(Math.abs(start), Math.abs(stop))))) specifier.precision = precision - (specifier.type === "e");
+      break;
+    }
+    case "f":
+    case "%": {
+      if (specifier.precision == null && !isNaN(precision = precisionFixed(step))) specifier.precision = precision - (specifier.type === "%") * 2;
+      break;
+    }
+  }
+  return format(specifier);
+}
+
+function linearish(scale) {
+  var domain = scale.domain;
+
+  scale.ticks = function(count) {
+    var d = domain();
+    return ticks(d[0], d[d.length - 1], count == null ? 10 : count);
+  };
+
+  scale.tickFormat = function(count, specifier) {
+    var d = domain();
+    return tickFormat(d[0], d[d.length - 1], count == null ? 10 : count, specifier);
+  };
+
+  scale.nice = function(count) {
+    if (count == null) count = 10;
+
+    var d = domain();
+    var i0 = 0;
+    var i1 = d.length - 1;
+    var start = d[i0];
+    var stop = d[i1];
+    var prestep;
+    var step;
+    var maxIter = 10;
+
+    if (stop < start) {
+      step = start, start = stop, stop = step;
+      step = i0, i0 = i1, i1 = step;
+    }
+
+    while (maxIter-- > 0) {
+      step = tickIncrement(start, stop, count);
+      if (step === prestep) {
+        d[i0] = start;
+        d[i1] = stop;
+        return domain(d);
+      } else if (step > 0) {
+        start = Math.floor(start / step) * step;
+        stop = Math.ceil(stop / step) * step;
+      } else if (step < 0) {
+        start = Math.ceil(start * step) / step;
+        stop = Math.floor(stop * step) / step;
+      } else {
+        break;
+      }
+      prestep = step;
+    }
+
+    return scale;
+  };
+
+  return scale;
+}
+
+function linear() {
+  var scale = continuous();
+
+  scale.copy = function() {
+    return copy$1(scale, linear());
+  };
+
+  initRange.apply(scale, arguments);
+
+  return linearish(scale);
+}
+
+function transformer() {
+  var x0 = 0,
+      x1 = 1,
+      t0,
+      t1,
+      k10,
+      transform,
+      interpolator = identity$2,
+      clamp = false,
+      unknown;
+
+  function scale(x) {
+    return x == null || isNaN(x = +x) ? unknown : interpolator(k10 === 0 ? 0.5 : (x = (transform(x) - t0) * k10, clamp ? Math.max(0, Math.min(1, x)) : x));
+  }
+
+  scale.domain = function(_) {
+    return arguments.length ? ([x0, x1] = _, t0 = transform(x0 = +x0), t1 = transform(x1 = +x1), k10 = t0 === t1 ? 0 : 1 / (t1 - t0), scale) : [x0, x1];
+  };
+
+  scale.clamp = function(_) {
+    return arguments.length ? (clamp = !!_, scale) : clamp;
+  };
+
+  scale.interpolator = function(_) {
+    return arguments.length ? (interpolator = _, scale) : interpolator;
+  };
+
+  function range(interpolate) {
+    return function(_) {
+      var r0, r1;
+      return arguments.length ? ([r0, r1] = _, interpolator = interpolate(r0, r1), scale) : [interpolator(0), interpolator(1)];
+    };
+  }
+
+  scale.range = range(interpolate$1);
+
+  scale.rangeRound = range(interpolateRound);
+
+  scale.unknown = function(_) {
+    return arguments.length ? (unknown = _, scale) : unknown;
+  };
+
+  return function(t) {
+    transform = t, t0 = t(x0), t1 = t(x1), k10 = t0 === t1 ? 0 : 1 / (t1 - t0);
+    return scale;
+  };
+}
+
+function copy(source, target) {
+  return target
+      .domain(source.domain())
+      .interpolator(source.interpolator())
+      .clamp(source.clamp())
+      .unknown(source.unknown());
+}
+
+function sequential$1() {
+  var scale = linearish(transformer()(identity$2));
+
+  scale.copy = function() {
+    return copy(scale, sequential$1());
+  };
+
+  return initInterpolator.apply(scale, arguments);
 }
 
 function formatLength(length) {
@@ -3279,18 +4604,18 @@ function clusterPreviewInViewport(scene, preview, viewport, { includeLinks = tru
   return { clusters, pairs };
 }
 
-const interpolateNumber$1 = (from, to, amount) => from + (to - from) * amount;
+const interpolateNumber = (from, to, amount) => from + (to - from) * amount;
 
 function interpolateFields(from, to, amount, fields = ["x", "y"]) {
   if (!from || !to || from === to) return to;
   const result = { ...to };
-  for (const field of fields) result[field] = interpolateNumber$1(from[field] ?? to[field], to[field], amount);
+  for (const field of fields) result[field] = interpolateNumber(from[field] ?? to[field], to[field], amount);
   return result;
 }
 
 function interpolateArray(from, to, amount) {
   if (!from || !to || from.length !== to.length) return to;
-  return to.map((value, index) => interpolateNumber$1(from[index], value, amount));
+  return to.map((value, index) => interpolateNumber(from[index], value, amount));
 }
 
 function interpolateLocus(from, to, amount) {
@@ -3302,9 +4627,9 @@ function interpolateLocus(from, to, amount) {
     ...interpolateFields(from, to, amount, ["x", "y", "worldStart", "worldEnd"]),
     track: {
       ...to.track,
-      x1: interpolateNumber$1(trackX(from, "x1"), trackX(to, "x1"), amount),
-      x2: interpolateNumber$1(trackX(from, "x2"), trackX(to, "x2"), amount),
-      y: interpolateNumber$1(from.track.y, to.track.y, amount),
+      x1: interpolateNumber(trackX(from, "x1"), trackX(to, "x1"), amount),
+      x2: interpolateNumber(trackX(from, "x2"), trackX(to, "x2"), amount),
+      y: interpolateNumber(from.track.y, to.track.y, amount),
     },
     hover: interpolateFields(from.hover, to.hover, amount,
       ["x", "y", "width", "height", "leftHandleX", "rightHandleX"]),
@@ -3380,8 +4705,1979 @@ function interpolateScene(previous, scene, amount) {
 
   const priorPanels = new Map((previous.annotationPanels || []).map((panel) => [panel.uid, panel]));
   const annotationPanels = (scene.annotationPanels || []).map((panel) => ({ ...panel,
-    x: interpolateNumber$1(priorPanels.get(panel.uid)?.x ?? panel.x, panel.x, amount) }));
+    x: interpolateNumber(priorPanels.get(panel.uid)?.x ?? panel.x, panel.x, amount) }));
   return { ...scene, clusters, loci, genes, links, annotationPanels, animationLinkIds };
+}
+
+const sequential = ["#f7fbff", "#08306b"];
+const categorical = ["#4477aa", "#ee6677", "#228833", "#ccbb44", "#66ccee", "#aa3377", "#bbbbbb"];
+const ANNOTATION_DEFAULTS = Object.freeze({ cellWidth: 32, cellHeight: 20, gap: 24,
+  titleFontSize: 10, columnFontSize: 10, labelFontSize: 10, headingRotation: -60, missingColour: "#eeeeee",
+  cellGap: 0, cellBorderWidth: 0, cellBorderColour: "#ffffff", width: 120, colour: "#267c9e" });
+const ANNOTATION_PALETTES = {
+  Blue: sequential,
+  "Blue–red": ["#2166ac", "#f7f7f7", "#b2182b"],
+  Viridis: ["#440154", "#21918c", "#fde725"],
+  Qualitative: categorical,
+};
+
+// Validate at the JSON boundary; renderers only consume projected records.
+function validateAnnotationPanels(panels, clusters, { previousPanels = null, tree = null } = {}) {
+  if (panels == null) return;
+  const fail = (message) => { throw new TypeError(`Invalid annotationPanels: ${message}`); };
+  if (!Array.isArray(panels)) fail("expected an array.");
+  const ids = new Set(), previous = new Map(previousPanels?.map((panel) => [panel.uid, panel]));
+  let clusterIds;
+  for (const panel of panels) {
+    if (!panel || typeof panel !== "object") fail("each panel must be an object.");
+    if (typeof panel.uid !== "string" || !panel.uid.trim() || ids.has(panel.uid)) fail("panels require unique, non-empty uid strings.");
+    ids.add(panel.uid);
+    const before = previous.get(panel.uid);
+    if (before === panel) continue;
+    if (!["heatmap", "bar", "groups"].includes(panel.type)) fail(`unsupported type for '${panel.uid}'; expected heatmap, bar or groups.`);
+    if (panel.title != null && typeof panel.title !== "string") fail("title must be text.");
+    for (const key of ["show", "showKey", "showColumnLabels", "showYAxisLine", "showXGridLines"]) {
+      if (panel[key] !== undefined && typeof panel[key] !== "boolean") fail(`${key} must be a boolean.`);
+    }
+    if (panel.tickStep != null && (!Number.isFinite(panel.tickStep) || panel.tickStep <= 0)) fail("tickStep must be positive, or null for automatic ticks.");
+    if (panel.headingRotation !== undefined && (!Number.isFinite(panel.headingRotation) || panel.headingRotation < -90 || panel.headingRotation > 0)) fail("headingRotation must be between -90 and 0 degrees.");
+    for (const key of ["cellWidth", "cellHeight", "titleFontSize", "columnFontSize", "labelFontSize", "width"]) {
+      if (panel[key] !== undefined && (!Number.isFinite(panel[key]) || panel[key] <= 0)) fail(`${key} must be positive.`);
+    }
+    if (panel.gap !== undefined && (!Number.isFinite(panel.gap) || panel.gap < 0)) fail("gap must be non-negative.");
+    for (const key of ["cellGap", "cellBorderWidth"]) {
+      if (panel[key] !== undefined && (!Number.isFinite(panel[key]) || panel[key] < 0)) fail(`${key} must be non-negative.`);
+    }
+    if ((panel.cellGap ?? 0) >= Math.min(panel.cellWidth ?? ANNOTATION_DEFAULTS.cellWidth,
+      panel.cellHeight ?? ANNOTATION_DEFAULTS.cellHeight)) fail("cellGap must be smaller than cellWidth and cellHeight.");
+    if (panel.cellBorderColour !== undefined && (typeof panel.cellBorderColour !== "string" || !color(panel.cellBorderColour))) fail("cellBorderColour must be a CSS colour.");
+    if (panel.colour !== undefined && (typeof panel.colour !== "string" || !color(panel.colour))) fail("colour must be a CSS colour.");
+    if (panel.type === "groups") {
+      clusterIds ??= new Set(clusters.map((cluster) => cluster.uid));
+      validateGroupPanel(panel, clusterIds, tree, fail);
+      continue;
+    }
+    if (!Array.isArray(panel.columns) || !panel.columns.length ||
+        panel.columns.some((column) => typeof column !== "string" || !column.trim()) ||
+        new Set(panel.columns).size !== panel.columns.length) fail("columns must be unique, non-empty strings.");
+    if (panel.type === "bar" && panel.columns.length !== 1) fail("bar panels require exactly one column.");
+    if (!panel.values || typeof panel.values !== "object" || Array.isArray(panel.values)) fail("values must map cluster IDs to row arrays.");
+    const scale = panel.scale ?? {};
+    if (!scale || typeof scale !== "object" || Array.isArray(scale)) fail("scale must be an object.");
+    const type = scale.type ?? "continuous";
+    if (panel.type === "bar" && type !== "continuous") fail("bar panels require a continuous scale.");
+    if (!["continuous", "categorical"].includes(type)) fail("scale.type must be continuous or categorical.");
+    if (scale.colours !== undefined && (!Array.isArray(scale.colours) || !scale.colours.length ||
+        scale.colours.some((value) => typeof value !== "string" || !color(value)))) fail("scale.colours must contain valid CSS colours.");
+    if (type === "continuous" && scale.colours?.length < 2) fail("continuous scales need at least two colours.");
+    if (panel.missingColour !== undefined && (typeof panel.missingColour !== "string" || !color(panel.missingColour))) fail("missingColour must be a CSS colour.");
+    if (scale.domain !== undefined) {
+      if (!Array.isArray(scale.domain)) fail("scale.domain must be an array.");
+      if (type === "continuous" && (scale.domain.length !== 2 || !scale.domain.every(Number.isFinite) || scale.domain[0] >= scale.domain[1])) fail("continuous domain must be [min, max] with min < max.");
+      if (panel.type === "bar" && (scale.domain[0] > 0 || scale.domain[1] < 0)) fail("bar domains must include zero.");
+      if (type === "categorical" && (scale.domain.some((value) => typeof value !== "string") || new Set(scale.domain).size !== scale.domain.length)) fail("categorical domain must contain unique strings.");
+    }
+    // Presentation changes leave the matrix valid unless they change its
+    // shape, value type or allowed categories. JSON loading always checks it.
+    const oldScale = before?.scale ?? {};
+    const sameCategories = sameArray(oldScale.domain, scale.domain);
+    const sameValueRules = before?.columns?.length === panel.columns.length &&
+      (oldScale.type ?? "continuous") === type && (type !== "categorical" || sameCategories);
+    if (!(before?.values === panel.values && sameValueRules)) {
+      clusterIds ??= new Set(clusters.map((cluster) => cluster.uid));
+      const categories = type === "categorical" && scale.domain ? new Set(scale.domain) : null;
+      for (const [uid, values] of Object.entries(panel.values)) {
+        if (!clusterIds.has(uid)) fail(`unknown cluster '${uid}'.`);
+        if (sameValueRules && before.values[uid] === values) continue;
+        if (!Array.isArray(values) || values.length !== panel.columns.length) fail(`row '${uid}' must have one value per column.`);
+        for (const value of values) {
+          if (value === null) continue;
+          if (type === "continuous" ? !Number.isFinite(value) : typeof value !== "string") fail(`invalid ${type} value in row '${uid}'.`);
+          if (categories && !categories.has(value)) fail(`category '${value}' is absent from scale.domain.`);
+        }
+      }
+    }
+    if (panel.type === "bar" && panel.tickStep != null) barTicks(resolveAnnotationScale(panel).domain, panel.width ?? ANNOTATION_DEFAULTS.width, panel.tickStep);
+  }
+}
+
+function barTicks(domain, width, step) {
+  if (step == null) return linear().domain(domain).ticks(Math.max(2, Math.min(6, Math.floor(width / 40))));
+  const [min, max] = domain.map((value) => value / step);
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(min), Math.abs(max)) * 4;
+  const first = Math.ceil(min - tolerance), count = Math.floor(max + tolerance) - first + 1;
+  if (!Number.isSafeInteger(count) || count > 1000) throw new TypeError("Invalid annotationPanels: tickStep is too small for this range (maximum 1000 ticks).");
+  return Array.from({ length: count }, (_, i) => Number(((first + i) * step).toPrecision(15)));
+}
+
+const numberLabel = (value) => Number(value.toPrecision(3)).toString();
+const text = (value, x, y, extra = {}) => ({ text: String(value), x, y, anchor: "start", ...extra });
+
+/** Right edge of scale/identity decorations; gene legends are placed separately. */
+function annotationChromeRightEdge(chrome, measureText = null) {
+  let right = -Infinity;
+  const bar = chrome?.scaleBar, identity = chrome?.colourBar;
+  if (bar?.visible) {
+    const label = textBounds(bar.label, { fontSize: bar.fontSize, fontFamily: bar.fontFamily, anchor: "middle" }, measureText);
+    right = Math.max(right, bar.position.x + bar.length + (bar.strokeWidth || 0) / 2,
+      bar.position.x + bar.length / 2 + label.maxX);
+  }
+  if (identity?.visible) {
+    const label = textBounds(identity.label, { fontSize: identity.fontSize, fontFamily: identity.fontFamily, anchor: "middle" }, measureText);
+    const start = textBounds(identity.startLabel, { fontSize: identity.fontSize, fontFamily: identity.fontFamily }, measureText);
+    right = Math.max(right, identity.position.x + identity.width + 0.5,
+      identity.position.x + identity.width / 2 + label.maxX, identity.position.x + start.maxX);
+  }
+  return right;
+}
+
+/** Visible legend footprint; column spacing is not trailing figure padding. */
+function legendContentBounds(legend, measureText = null) {
+  const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  const include = (minX, maxX, minY, maxY) => {
+    bounds.minX = Math.min(bounds.minX, minX); bounds.maxX = Math.max(bounds.maxX, maxX);
+    bounds.minY = Math.min(bounds.minY, minY); bounds.maxY = Math.max(bounds.maxY, maxY);
+  };
+  if (!legend.visible || !legend.items.length) return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  for (const heading of legend.headings || []) {
+    const box = textBounds(heading.label, { fontSize: legend.fontSize, fontFamily: legend.fontFamily, baseline: "middle" }, measureText);
+    include(heading.x + box.minX, heading.x + box.maxX, heading.y + box.minY, heading.y + box.maxY);
+  }
+  for (const item of legend.items) {
+    const symbol = (item.symbol || legend.symbol).bounds;
+    include(item.x + symbol.minX, item.x + symbol.maxX, item.y + symbol.minY, item.y + symbol.maxY);
+    const addText = (value, fontSize, y) => {
+      if (!value) return;
+      const text = textBounds(value, { fontSize, fontFamily: legend.fontFamily, baseline: "middle" }, measureText);
+      include(item.x + item.textX + text.minX, item.x + item.textX + text.maxX,
+        item.y + y + text.minY, item.y + y + text.maxY);
+    };
+    addText(item.label, item.fontSize || legend.fontSize, item.textY);
+    addText(item.subtitle, legend.subtitleFontSize, item.subtitleY);
+  }
+  return bounds;
+}
+
+/** Top ink extent relative to a legend's origin, including tall text/subtitles. */
+function legendTopExtent(legend, measureText = null) {
+  return Math.min(0, legendContentBounds(legend, measureText).minY);
+}
+
+// Values are replaced at data boundaries and shared by presentation edits.
+// Retain only their inferred domain, not a second flattened copy of the matrix.
+const domainCache = new WeakMap();
+function inferredDomain(values, type, isBar) {
+  let cached = domainCache.get(values);
+  if (!cached) { cached = {}; domainCache.set(values, cached); }
+  const key = type === "categorical" ? "categories" : isBar ? "bars" : "numeric";
+  if (cached[key]) return cached[key];
+  const categories = new Set();
+  let min = Infinity, max = -Infinity, count = 0;
+  for (const row of Object.values(values)) for (const value of row) {
+    if (value === null) continue;
+    count++;
+    if (type === "categorical") categories.add(value);
+    else { min = Math.min(min, value); max = Math.max(max, value); }
+  }
+  if (isBar) { min = Math.min(0, min); max = Math.max(0, max); }
+  return cached[key] = type === "categorical" ? [...categories]
+    : !count || isBar && min === max ? [0, 1]
+    : min === max ? [min - 0.5, max + 0.5] : [min, max];
+}
+
+/** Resolve scales identically for layout and the appearance editor. */
+function resolveAnnotationScale(source) {
+  const scale = source.scale ?? {}, type = scale.type ?? "continuous";
+  const domain = scale.domain ?? inferredDomain(source.values, type, source.type === "bar");
+  const colours = scale.colours ?? (type === "continuous" ? sequential : categorical);
+  const colour = type === "categorical"
+    ? ordinal(domain, colours).unknown(source.missingColour ?? "#eeeeee")
+    : linear().domain(colours.map((_, i) => domain[0] + (domain[1] - domain[0]) * i / (colours.length - 1))).range(colours).clamp(true);
+  return { type, domain, colours, colour };
+}
+
+// Draw the fill and a non-overlapping inset border ring using ordinary rects.
+// All backends consume the same primitives, including instanced WebGPU cells.
+function cellRectangles(rect, borderWidth, borderColour) {
+  const result = [rect];
+  const width = Math.min(borderWidth, rect.width / 2, rect.height / 2);
+  if (!width) return result;
+  const { x, y, width: w, height: h } = rect;
+  result.push(
+    { x, y, width: w, height: width, fill: borderColour },
+    { x, y: y + h - width, width: w, height: width, fill: borderColour },
+  );
+  if (h > width * 2) result.push(
+    { x, y: y + width, width, height: h - width * 2, fill: borderColour },
+    { x: x + w - width, y: y + width, width, height: h - width * 2, fill: borderColour },
+  );
+  return result;
+}
+
+function barRectangles(value, position, width, height, fill, missingColour, borderWidth, borderColour) {
+  const zero = position(0);
+  if (value === null) {
+    const markerWidth = Math.min(6, width);
+    return [{ x: Math.max(0, Math.min(width - markerWidth, zero - markerWidth / 2)),
+      y: -height / 2, width: markerWidth, height, fill: missingColour }];
+  }
+  const end = position(value);
+  // The baseline remains visible for zero values and when bars are narrower
+  // than a pixel. It is a rectangle, so all renderers share its geometry.
+  const rects = [{ x: Math.max(0, Math.min(width - Math.min(1, width), zero - 0.5)),
+    y: -height / 2, width: Math.min(1, width), height, fill: "#999999" }];
+  if (end !== zero) rects.push(...cellRectangles({ x: Math.min(zero, end), y: -height / 2,
+    width: Math.abs(end - zero), height, fill }, borderWidth, borderColour));
+  return rects;
+}
+
+function sameCellStyle(before, after) {
+  return before && sameArray(before.columns, after.columns) &&
+    ["type", "width", "cellWidth", "cellHeight", "cellGap", "cellBorderWidth", "cellBorderColour", "colour", "missingColour"]
+      .every((field) => before[field] === after[field]) &&
+    before.scale?.type === after.scale?.type &&
+    sameArray(before.scale?.colours, after.scale?.colours);
+}
+
+function samePanelRows(panel, clusters) {
+  return panel?.rows.length === clusters.size && panel.rows.every((row) => clusters.has(row.uid));
+}
+
+function layoutMatrixPanel(source, clusters, { before, labelFontSize, columnFontSize, cellHeight, theme }) {
+  const isBar = source.type === "bar";
+  const cellWidth = isBar ? source.width ?? ANNOTATION_DEFAULTS.width : source.cellWidth ?? ANNOTATION_DEFAULTS.cellWidth;
+  const width = cellWidth * source.columns.length;
+  const { type, domain, colour } = resolveAnnotationScale(source);
+  const cellGap = isBar ? 0 : source.cellGap ?? ANNOTATION_DEFAULTS.cellGap;
+  const borderWidth = source.cellBorderWidth ?? ANNOTATION_DEFAULTS.cellBorderWidth;
+  const borderColour = source.cellBorderColour ?? ANNOTATION_DEFAULTS.cellBorderColour;
+  const missingColour = source.missingColour ?? theme?.missing ?? ANNOTATION_DEFAULTS.missingColour;
+  const position = isBar ? linear().domain(domain).range([0, width]).clamp(true) : null;
+  const reuseRows = sameCellStyle(before?.definition, source) && sameArray(before.domain, domain) &&
+    before.missingColour === missingColour;
+  const sameRows = samePanelRows(before, clusters);
+  const previousRows = reuseRows && (before.definition.values !== source.values || !sameRows)
+    ? new Map(before.rows.map((row) => [row.uid, row])) : null;
+  const rows = reuseRows && sameRows && before.definition.values === source.values ? before.rows : [...clusters.keys()].map((uid) => {
+    if (previousRows?.has(uid) && before.definition.values[uid] === source.values[uid]) return previousRows.get(uid);
+    return { uid, cells: source.columns.map((_, i) => {
+      const value = Object.hasOwn(source.values, uid) ? source.values[uid][i] : null;
+      const rect = { x: i * cellWidth + cellGap / 2, y: -cellHeight / 2 + cellGap / 2,
+        width: cellWidth - cellGap, height: cellHeight - cellGap,
+        fill: value === null ? missingColour : colour(value) };
+      return { ...rect, value, column: source.columns[i], columnIndex: i,
+        rects: isBar ? barRectangles(value, position, width, cellHeight,
+          source.colour ?? ANNOTATION_DEFAULTS.colour, missingColour,
+          borderWidth, borderColour) : cellRectangles(rect, borderWidth, borderColour) };
+    }) };
+  });
+  const rotation = source.headingRotation ?? (isBar ? 0 : ANNOTATION_DEFAULTS.headingRotation);
+  const header = source.showColumnLabels === false ? [] : source.columns.map((column, i) => text(column, isBar ? 0 : (i + 0.5) * cellWidth, 0, { rotation, fontSize: columnFontSize }));
+  const tickPositions = isBar ? barTicks(domain, width, source.tickStep) : [];
+  if (isBar && !tickPositions.includes(0)) tickPositions.push(0);
+  tickPositions.sort((a, b) => a - b);
+  const gridX = isBar ? tickPositions.map((value) => Math.max(0, Math.min(width - 1, position(value) - 0.5)))
+    : [];
+  const footer = [], key = [];
+  if (source.showKey !== false && isBar) {
+    key.push({ x: 0, y: 0, width, height: 1, fill: theme?.muted ?? "#555555" });
+    for (const [i, value] of tickPositions.entries()) {
+      const tickX = position(value);
+      key.push({ x: gridX[i], y: 0,
+        width: Math.min(1, width), height: 5, fill: theme?.muted ?? "#555555" });
+      footer.push(text(source.tickStep == null ? numberLabel(value) : String(value), tickX, labelFontSize + 9,
+        { anchor: tickX === 0 ? "start" : tickX === width ? "end" : "middle" }));
+    }
+  } else if (source.showKey !== false && type === "continuous") {
+    for (let i = 0; i < 32; i++) key.push({ x: i * width / 32, y: 0, width: width / 32 + 0.1, height: 8,
+      fill: colour(domain[0] + (domain[1] - domain[0]) * i / 31) });
+    footer.push(text(numberLabel(domain[0]), 0, 8 + labelFontSize + 3),
+      text(numberLabel(domain[1]), width, 8 + labelFontSize + 3, { anchor: "end" }));
+  } else if (source.showKey !== false) domain.forEach((category, i) => {
+    key.push({ x: 0, y: i * (labelFontSize + 6), width: 10, height: 10, fill: colour(category) });
+    footer.push(text(category, 15, i * (labelFontSize + 6) + 9));
+  });
+  for (const item of footer) item.fontSize = labelFontSize;
+  return { width, rows, header, footer, key, domain, missingColour, gridX };
+}
+
+const panelLayoutInputs = new WeakMap();
+
+/** Project JSON annotations once, using the same row coordinates as loci. */
+function layoutAnnotationPanels(definitions, clusters, bounds,
+  { fontFamily = "sans-serif", rowOffset = 0, anchorX = bounds?.maxX, measureText = null,
+    textMetricsRevision = 0, previousPanels = null, theme = null, tree = null } = {}) {
+  if (!definitions?.length || !bounds || !clusters.size) return [];
+  const previous = new Map(previousPanels?.map((panel) => [panel.uid, panel]));
+  let right = anchorX;
+  const panels = definitions.filter((source) => source.show !== false).map((source) => {
+    const before = previous.get(source.uid);
+    const inputs = panelLayoutInputs.get(before);
+    const place = (panel) => {
+      // x remains the origin of the data marks; gap separates full footprints.
+      const x = right + (source.gap ?? ANNOTATION_DEFAULTS.gap) - panel.horizontalBounds.minX;
+      const placed = panel.x === x ? panel : { ...panel, x };
+      right = x + panel.horizontalBounds.maxX;
+      panelLayoutInputs.set(placed, { measureText, textMetricsRevision, theme, tree });
+      return placed;
+    };
+    if (inputs && before.definition === source && before.fontFamily === fontFamily && before.rowOffset === rowOffset &&
+        inputs.measureText === measureText && inputs.textMetricsRevision === textMetricsRevision &&
+        inputs.theme === theme && (source.type !== "groups" || inputs.tree === tree) &&
+        samePanelRows(before, clusters)) return place(before);
+    const titleFontSize = source.titleFontSize ?? ANNOTATION_DEFAULTS.titleFontSize;
+    const columnFontSize = source.columnFontSize ?? ANNOTATION_DEFAULTS.columnFontSize;
+    const labelFontSize = source.labelFontSize ?? ANNOTATION_DEFAULTS.labelFontSize;
+    const cellHeight = source.cellHeight ?? ANNOTATION_DEFAULTS.cellHeight;
+    const measureBounds = (value, options = {}) => textBounds(value,
+      { ...options, fontSize: options.fontSize ?? labelFontSize, fontFamily, fontWeight: options.weight ?? 400 }, measureText);
+    const geometry = source.type === "groups"
+      ? layoutGroupPanel(source, clusters, { tree, measureBounds })
+      : layoutMatrixPanel(source, clusters, { before, labelFontSize, columnFontSize, cellHeight, theme });
+    const { header = [], footer = [], key = [] } = geometry;
+    for (const item of [...header, ...footer]) item.bounds = measureBounds(item.text, item);
+    const headingHeight = Math.max(0, ...header.map((item) => -item.bounds.minY));
+    const title = source.title ?? source.uid;
+    let titleDescent = 0;
+    if (title) {
+      const item = text(title, 0, 0, { weight: 700, kind: "title", fontSize: titleFontSize });
+      item.bounds = measureBounds(title, item);
+      titleDescent = Math.max(0, item.bounds.maxY);
+      header.push(item);
+    }
+    const panel = { ...geometry, uid: source.uid, definition: source, title, cellHeight, rowOffset,
+      labelFontSize, fontFamily, textColour: theme?.foreground ?? "#333333", header, footer, key,
+      axisColour: theme?.muted ?? "#555555", gridColour: color(theme?.muted ?? "#555555").copy({ opacity: 0.25 }).formatRgb(),
+      headingHeight, titleDescent };
+    const texts = [...header, ...footer];
+    panel.horizontalBounds = {
+      minX: Math.min(0, ...texts.map((item) => item.x + item.bounds.minX), ...key.map((item) => item.x)),
+      maxX: Math.max(panel.width, ...texts.map((item) => item.x + item.bounds.maxX),
+        ...key.map((item) => item.x + item.width)),
+    };
+    return place(panel);
+  });
+  return sameArray(panels, previousPanels) ? previousPanels : panels;
+}
+
+// Keep the static projection and only the latest preview per scene. Weak keys
+// let retired scenes go; a long drag cannot accumulate preview snapshots.
+const frameCache = new WeakMap();
+const emptyFrames = Object.freeze([]);
+const rowIndexes = new WeakMap();
+
+function rowBoundary(rows, y, upper = false) {
+  let low = 0, high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (rows[mid].y < y || upper && rows[mid].y === y) low = mid + 1; else high = mid;
+  }
+  return low;
+}
+
+function rowsInRange(panel, minY, maxY) {
+  let sorted = rowIndexes.get(panel);
+  if (!sorted) { sorted = [...panel.rows].sort((a, b) => a.y - b.y); rowIndexes.set(panel, sorted); }
+  return sorted.slice(rowBoundary(sorted, minY - panel.cellHeight / 2),
+    rowBoundary(sorted, maxY + panel.cellHeight / 2, true));
+}
+
+/** Cull shared records, retaining source cells and their contiguous column range. */
+function annotationPanelsInViewport(scene, preview, viewport, { geometry = true, labels = true } = {}) {
+  const panels = annotationPanelsForFrame(scene, preview);
+  if (!viewport) return panels;
+  const visible = [];
+  for (const panel of panels) {
+    const texts = labels ? panel.texts.filter((item) => boundsInViewport({
+      minX: panel.x + item.x + item.bounds.minX, maxX: panel.x + item.x + item.bounds.maxX,
+      minY: item.y + item.bounds.minY, maxY: item.y + item.bounds.maxY }, viewport)) : emptyFrames;
+    const rects = geometry ? panel.rects.filter((rect) => boundsInViewport({
+      minX: panel.x + rect.x, maxX: panel.x + rect.x + rect.width,
+      minY: rect.y, maxY: rect.y + rect.height }, viewport)) : emptyFrames;
+    let rows = emptyFrames;
+    if (geometry && panel.x <= viewport.maxX && panel.x + panel.width >= viewport.minX) {
+      const count = panel.rows[0]?.cells.length || 1, cellWidth = panel.width / count;
+      const firstCell = Math.max(0, Math.floor((viewport.minX - panel.x) / cellWidth));
+      const lastCell = Math.min(count, Math.floor((viewport.maxX - panel.x) / cellWidth) + 1);
+      rows = rowsInRange(panel, viewport.minY, viewport.maxY).map((row) => ({ ...row, firstCell, lastCell }));
+    }
+    if (rows.length || rects.length || texts.length) visible.push({ ...panel, rows, rects, texts });
+  }
+  return visible;
+}
+
+/** Read-only frame records shared by rendering, bounds and hit testing. */
+function annotationPanelsForFrame(scene, preview = null) {
+  if (!scene.annotationPanels?.length) return emptyFrames;
+  let cached = frameCache.get(scene);
+  if (!cached) { cached = {}; frameCache.set(scene, cached); }
+  if (!preview && cached.static) return cached.static;
+  if (preview && cached.preview === preview) return cached.frame;
+  const frames = projectAnnotationFrame(scene, preview);
+  if (!preview) cached.static = frames;
+  else { cached.preview = preview; cached.frame = frames; }
+  return frames;
+}
+
+function projectAnnotationFrame(scene, preview) {
+  const dx = annotationOffsetForPreview(scene, preview);
+  // Shared header and key baselines keep every panel aligned, including when
+  // their labels, font sizes or cell heights differ.
+  const cellHeight = Math.max(...scene.annotationPanels.map((panel) => panel.cellHeight));
+  const headingHeight = Math.max(...scene.annotationPanels.map((panel) => panel.headingHeight));
+  const titleDescent = Math.max(...scene.annotationPanels.map((panel) => panel.titleDescent));
+  const titleOffset = headingHeight > 0 ? headingHeight + 6 + titleDescent : 0;
+  const frames = scene.annotationPanels.map((panel) => {
+    const rows = panel.rows.map((row) => ({ ...row,
+      y: scene.clusters.get(row.uid).y + panel.rowOffset + clusterOffsetForPreview(preview, row.uid) }));
+    let minY = Infinity, maxY = -Infinity;
+    for (const row of rows) { minY = Math.min(minY, row.y); maxY = Math.max(maxY, row.y); }
+    const top = minY - cellHeight / 2 - 10, bottom = maxY + cellHeight / 2 + 20;
+    const groupMarks = panel.markerGroups ? groupPanelMarks(panel, rows) : null;
+    const decorations = [];
+    const axisTop = minY - panel.cellHeight / 2;
+    const axisBottom = panel.definition.type === "bar" && panel.definition.showKey !== false
+      ? bottom + 1 : maxY + panel.cellHeight / 2;
+    if (rows.length && panel.definition.showXGridLines) for (const x of panel.gridX ?? []) {
+      decorations.push({ x, y: axisTop, width: 1, height: axisBottom - axisTop,
+        fill: panel.gridColour, background: true, kind: "x-grid" });
+    }
+    if (panel.definition.type === "bar" && panel.definition.showYAxisLine && rows.length) decorations.push({ x: 0, y: axisTop,
+      width: 1, height: axisBottom - axisTop, fill: panel.axisColour, kind: "y-axis" });
+    return { ...panel, x: panel.x + dx, rows: groupMarks ? [] : rows,
+      texts: [...(groupMarks?.texts ?? []), ...panel.header.map((item) => ({ ...item, y: (item.kind === "title" ? -titleOffset : item.y) + top })),
+        ...panel.footer.map((item) => ({ ...item, y: item.y + bottom }))],
+      rects: [...decorations, ...(groupMarks?.rects ?? panel.key.map((item) => ({ ...item, y: item.y + bottom })))]
+        .map((item, keyIndex) => ({ ...item, keyIndex })) };
+  });
+  let minY = Infinity, maxY = -Infinity;
+  for (const frame of frames) {
+    const bounds = annotationPanelBounds(frame);
+    minY = Math.min(minY, bounds.minY); maxY = Math.max(maxY, bounds.maxY);
+  }
+  return frames.map((frame) => ({ ...frame, verticalBounds: { minY, maxY } }));
+}
+
+function annotationFigureBounds(bounds, panels, clusters, frames = null) {
+  if (!bounds || !panels.length) return bounds;
+  const result = { ...bounds };
+  for (const panel of frames || annotationPanelsForFrame({ annotationPanels: panels, clusters })) {
+    includeBounds(result, annotationPanelBounds(panel));
+  }
+  return result;
+}
+
+/** Panel area includes whitespace between rows, headings and the colour key. */
+function annotationPanelBounds(panel) {
+  const bounds = { minX: panel.x + panel.horizontalBounds.minX,
+    maxX: panel.x + panel.horizontalBounds.maxX, minY: Infinity, maxY: -Infinity };
+  if (panel.verticalBounds) return { ...bounds, ...panel.verticalBounds };
+  for (const item of panel.texts) {
+    bounds.minY = Math.min(bounds.minY, item.y + item.bounds.minY);
+    bounds.maxY = Math.max(bounds.maxY, item.y + item.bounds.maxY);
+  }
+  for (const rect of panel.rects) {
+    bounds.minY = Math.min(bounds.minY, rect.y);
+    bounds.maxY = Math.max(bounds.maxY, rect.y + rect.height);
+  }
+  for (const row of panel.rows) {
+    bounds.minY = Math.min(bounds.minY, row.y - panel.cellHeight / 2);
+    bounds.maxY = Math.max(bounds.maxY, row.y + panel.cellHeight / 2);
+  }
+  return bounds;
+}
+
+/** Shared cell hit testing, independent of DOM elements or raster backends. */
+function hitTestAnnotationCell(scene, point, preview = null) {
+  if (!scene?.annotationPanels?.length) return null;
+  const panels = annotationPanelsForFrame(scene, preview);
+  for (let index = panels.length - 1; index >= 0; index--) {
+    const panel = panels[index];
+    if (point.x < panel.x || point.x > panel.x + panel.width) continue;
+    for (const row of rowsInRange(panel, point.y, point.y)) {
+      const cell = row.cells.find((cell) => point.x >= panel.x + cell.x && point.x <= panel.x + cell.x + cell.width &&
+        point.y >= row.y + cell.y && point.y <= row.y + cell.y + cell.height);
+      if (cell) return { panelUid: panel.uid, title: panel.title, clusterUid: row.uid,
+        clusterName: scene.clusters.get(row.uid).source.name || row.uid,
+        column: cell.column, value: cell.value };
+    }
+  }
+  return null;
+}
+
+const fail$3 = (message) => { throw new TypeError(`Invalid tree rooting: ${message}`); };
+
+function canRerootTree(tree) {
+  return Boolean(tree && tree.distance?.kind !== "mergeHeight" &&
+    (tree.rooting || tree.nodes.find((node) => node.uid === tree.root)?.children?.length > 1));
+}
+
+function joinedEdge(first, second) {
+  const joined = { ...second, ...first };
+  delete joined.branchLength;
+  if (first.branchLength !== undefined && second.branchLength !== undefined) joined.branchLength = first.branchLength + second.branchLength;
+  return joined;
+}
+
+function suppressNode(graph, uid, primary) {
+  const neighbours = [...graph.edges.get(uid)];
+  if (neighbours.length !== 2) fail$3("only a degree-two display root can be suppressed.");
+  const record = { node: structuredClone(graph.nodes.get(uid)), index: [...graph.nodes.keys()].indexOf(uid), edges: structuredClone(neighbours) };
+  if (neighbours[1][0] === primary) neighbours.reverse();
+  const [[a, first], [b, second]] = neighbours, joined = joinedEdge(first, second);
+  for (const [node, other] of [[a, b], [b, a]]) {
+    graph.edges.set(node, new Map([...graph.edges.get(node)].map(([key, edge]) => key === uid ? [other, joined] : [key, edge])));
+  }
+  graph.nodes.delete(uid); graph.edges.delete(uid);
+  return record;
+}
+
+function graphFor(tree, restore = false) {
+  const nodes = new Map(tree.nodes.map((node) => [node.uid, node]));
+  const parents = new Map(), edges = new Map(tree.nodes.map((node) => [node.uid, new Map()]));
+  for (const node of tree.nodes) for (const child of node.children || []) {
+    const record = nodes.get(child), edge = {};
+    for (const key of ["branchLength", "support"]) if (record[key] !== undefined) edge[key] = structuredClone(record[key]);
+    const branch = tree.presentation?.nodes?.[child]?.branch;
+    if (branch) edge.branch = structuredClone(branch);
+    edges.get(node.uid).set(child, edge); edges.get(child).set(node.uid, edge);
+    parents.set(child, node.uid);
+  }
+  for (const node of tree.nodes) {
+    const order = [...node.children || [], ...parents.has(node.uid) ? [parents.get(node.uid)] : []];
+    edges.set(node.uid, new Map(order.map((uid) => [uid, edges.get(node.uid).get(uid)])));
+  }
+  if (tree.rooting !== undefined) {
+    const baseline = tree.rooting;
+    if (!isPlainObject(baseline) || Object.keys(baseline).some((key) => !["root", "node", "outgroup", "children", "suppressed"].includes(key)) ||
+        baseline.node !== tree.root || typeof baseline.root !== "string" || baseline.root === baseline.node ||
+        !Array.isArray(baseline.children) || nodes.get(tree.root).children?.length !== 2 ||
+        !nodes.get(tree.root).children.includes(baseline.outgroup)) fail$3("invalid saved rooting baseline.");
+    const suppressed = baseline.suppressed, known = new Set(nodes.keys());
+    if (suppressed !== undefined) {
+      if (!isPlainObject(suppressed) || Object.keys(suppressed).some((key) => !["node", "index", "edges"].includes(key)) ||
+          !isPlainObject(suppressed.node) || suppressed.node.uid !== baseline.root || nodes.has(baseline.root) ||
+          suppressed.node.cluster !== undefined || suppressed.node.branchLength !== undefined || suppressed.node.support !== undefined ||
+          !Number.isInteger(suppressed.index) || suppressed.index < 0 || suppressed.index >= nodes.size ||
+          !Array.isArray(suppressed.edges) || suppressed.edges.length !== 2 || !Array.isArray(suppressed.node.children) ||
+          suppressed.node.children.length !== 2 || new Set(suppressed.node.children).size !== 2 ||
+          suppressed.edges.some((entry) => !Array.isArray(entry) || entry.length !== 2 || !nodes.has(entry[0]) || entry[0] === tree.root ||
+            !suppressed.node.children.includes(entry[0]) || !isPlainObject(entry[1]) ||
+            Object.keys(entry[1]).some((key) => !["branchLength", "support", "branch"].includes(key))) ||
+          new Set(suppressed.edges.map(([uid]) => uid)).size !== 2) fail$3("invalid suppressed display root.");
+      known.add(baseline.root);
+    }
+    if (!known.has(baseline.root)) fail$3("the original root is missing.");
+    const seen = new Set();
+    for (const entry of baseline.children) {
+      if (!Array.isArray(entry) || entry.length !== 2 || !known.has(entry[0]) || entry[0] === baseline.node || seen.has(entry[0]) ||
+          !Array.isArray(entry[1]) || !entry[1].length || entry[1].some((uid) => typeof uid !== "string" || uid === baseline.node || !known.has(uid))) {
+        fail$3("invalid original child ordering.");
+      }
+      seen.add(entry[0]);
+    }
+    suppressNode({ nodes, edges }, tree.root, baseline.outgroup);
+    if (restore && suppressed) {
+      const [[a, first], [b, second]] = structuredClone(suppressed.edges), current = edges.get(a).get(b);
+      if (!current) fail$3("the suppressed root branch is missing.");
+      const original = joinedEdge(first, second);
+      if (current.branch?.colour !== original.branch?.colour || current.branch?.width !== original.branch?.width) {
+        for (const edge of [first, second]) {
+          if (current.branch) edge.branch = structuredClone(current.branch);
+          else delete edge.branch;
+        }
+      }
+      for (const [uid, other, edge] of [[a, b, first], [b, a, second]]) {
+        edges.set(uid, new Map([...edges.get(uid)].map(([key, value]) => key === other ? [baseline.root, edge] : [key, value])));
+      }
+      const entries = [...nodes]; entries.splice(suppressed.index, 0, [baseline.root, suppressed.node]);
+      nodes.clear(); for (const [uid, node] of entries) nodes.set(uid, node);
+      edges.set(baseline.root, new Map([[a, first], [b, second]]));
+    }
+  }
+  return { nodes, edges };
+}
+
+function orient(tree, graph, root, ordering = null) {
+  const nodes = new Map([...graph.nodes].map(([uid, node]) => {
+    const copy = structuredClone(node);
+    delete copy.children; delete copy.branchLength; delete copy.support;
+    return [uid, copy];
+  }));
+  const records = new Map(Object.entries(tree.presentation?.nodes || {}).filter(([uid]) => nodes.has(uid))
+    .map(([uid, record]) => {
+      const copy = structuredClone(record); delete copy.branch;
+      return [uid, copy];
+    }));
+  const visited = new Set();
+  const visit = (uid, parent = null) => {
+    if (visited.has(uid)) fail$3("invalid original topology.");
+    visited.add(uid);
+    const node = nodes.get(uid), neighbours = [...graph.edges.get(uid).keys()].filter((key) => key !== parent);
+    const children = ordering ? ordering.get(uid) || [] : neighbours;
+    if (children.length !== neighbours.length || new Set(children).size !== children.length || children.some((key) => !neighbours.includes(key))) {
+      fail$3("saved rooting does not match the tree topology.");
+    }
+    if (children.length) {
+      if (node.cluster !== undefined) fail$3("a leaf cannot become an internal node.");
+      node.children = [...children];
+    } else if (node.cluster === undefined) fail$3("cannot reroot a tree with a unary display root.");
+    for (const child of children) {
+      const edge = graph.edges.get(uid).get(child), target = nodes.get(child);
+      for (const key of ["branchLength", "support"]) if (edge[key] !== undefined) target[key] = structuredClone(edge[key]);
+      if (edge.branch) records.set(child, { ...records.get(child), branch: structuredClone(edge.branch) });
+      visit(child, uid);
+    }
+  };
+  visit(root);
+  if (visited.size !== nodes.size) fail$3("the saved topology is incomplete.");
+  const result = { ...structuredClone(tree), root, nodes: [...nodes.values()] };
+  if (result.presentation) {
+    const entries = [...records].filter(([, record]) => Object.keys(record).length);
+    if (entries.length) result.presentation.nodes = Object.fromEntries(entries);
+    else delete result.presentation.nodes;
+    const previous = new Map(tree.nodes.map((node) => [node.uid, node]));
+    const leaves = (map, uid) => {
+      const node = map.get(uid);
+      return node?.children ? node.children.flatMap((child) => leaves(map, child)) : [uid];
+    };
+    for (const [uid, record] of Object.entries(result.presentation.subtrees || {})) {
+      if (!nodes.has(uid)) { delete result.presentation.subtrees[uid]; continue; }
+      if (!record.collapsed && !record.rowsCollapsed && record.rowRepresentative === undefined) continue;
+      const before = new Set(leaves(previous, uid)), after = leaves(nodes, uid);
+      if (before.size !== after.length || after.some((leaf) => !before.has(leaf))) {
+        delete record.collapsed;
+        delete record.rowsCollapsed;
+        delete record.rowRepresentative;
+        if (!Object.keys(record).length) delete result.presentation.subtrees[uid];
+      }
+    }
+    if (result.presentation.subtrees && !Object.keys(result.presentation.subtrees).length) delete result.presentation.subtrees;
+    if (!Object.keys(result.presentation).length) delete result.presentation;
+  }
+  return result;
+}
+
+function resetTreeRoot(tree) {
+  if (tree.rooting === undefined) return structuredClone(tree);
+  const graph = graphFor(tree, true);
+  const result = orient(tree, graph, tree.rooting.root, new Map(tree.rooting.children));
+  delete result.rooting;
+  return result;
+}
+
+function rerootTree(tree, nodeId) {
+  if (tree.distance?.kind === "mergeHeight") fail$3("merge-height trees cannot be rerooted.");
+  if (nodeId === tree.root) fail$3("the selected node is already the root.");
+  const selected = tree.nodes.find((node) => node.uid === nodeId);
+  if (!selected) fail$3(`unknown node '${nodeId}'.`);
+  const parent = tree.nodes.find((node) => node.children?.includes(nodeId))?.uid;
+  const parentSide = parent === tree.rooting?.node
+    ? tree.nodes.find((node) => node.uid === tree.root).children.find((uid) => uid !== nodeId) : parent;
+  const graph = graphFor(tree);
+  const originalRoot = tree.rooting?.root || tree.root, oldRoot = graph.nodes.get(originalRoot);
+  const originalChildren = tree.rooting ? new Map(tree.rooting.children).get(originalRoot) : oldRoot?.children;
+  const suppress = oldRoot && graph.edges.get(originalRoot).size === 2 && !oldRoot.label &&
+    !tree.presentation?.nodes?.[originalRoot]?.label && !tree.presentation?.subtrees?.[originalRoot];
+  const suppressed = tree.rooting?.suppressed || (suppress ? suppressNode(graph, originalRoot, originalChildren[0]) : undefined);
+  if (suppressed && oldRoot) {
+    suppressed.node.children = [...originalChildren];
+    delete suppressed.node.branchLength; delete suppressed.node.support;
+    suppressed.edges.sort(([a], [b]) => originalChildren.indexOf(a) - originalChildren.indexOf(b));
+  }
+  const targetId = nodeId === suppressed?.node.uid ? suppressed.edges.find(([uid]) => uid !== parentSide)[0] : nodeId;
+  let root = tree.rooting?.node || "clustermap-root";
+  if (!tree.rooting) while (tree.nodes.some((node) => node.uid === root)) root += "-";
+  const other = parentSide === suppressed?.node.uid ? suppressed.edges.find(([uid]) => uid !== targetId)?.[0] : parentSide;
+  const edge = graph.edges.get(targetId)?.get(other);
+  if (!edge) fail$3("the selected branch does not exist.");
+  const first = structuredClone(edge), second = structuredClone(edge);
+  delete second.support;
+  if (edge.branchLength !== undefined) {
+    first.branchLength = edge.branchLength / 2;
+    second.branchLength = edge.branchLength - first.branchLength;
+  }
+  graph.edges.get(targetId).delete(other); graph.edges.get(other).delete(targetId);
+  graph.edges.get(targetId).set(root, first); graph.edges.get(other).set(root, second);
+  graph.nodes.set(root, tree.rooting ? tree.nodes.find((node) => node.uid === root) : { uid: root });
+  graph.edges.set(root, new Map([[targetId, first], [other, second]]));
+  const result = orient(tree, graph, root);
+  result.rooting = { root: tree.rooting?.root || tree.root, node: root, outgroup: targetId,
+    children: tree.rooting ? structuredClone(tree.rooting.children) : tree.nodes.filter((node) => node.children).map((node) => [node.uid, [...node.children]]),
+    ...(suppressed ? { suppressed: structuredClone(suppressed) } : {}) };
+  return result;
+}
+
+const linkStore$1 = (value) => value instanceof CompactLinkStore || value instanceof FactorisedMatches || value instanceof MixedLinkStore;
+
+// Chart data is JSON-like: it is also the format used for data/project export.
+// Clone plain values at the boundary so chart edits never mutate caller-owned
+// records, including nested link endpoints and user metadata.
+function normalizeGene(gene, locusUid, clusterUid) {
+  return {
+    ...gene,
+    locusUid,
+    clusterUid,
+    bio: gene.bio || {
+      start: gene.start,
+      end: gene.end,
+      strand: gene.strand,
+    },
+  };
+}
+
+function normalizeLocus(locus, clusterUid) {
+  const bio = locus.bio || { start: locus.start, end: locus.end };
+  return {
+    ...locus,
+    clusterUid,
+    bio,
+    start: 0,
+    end: bio.end - bio.start,
+    genes: locus.genes.map((gene) =>
+      normalizeGene(gene, locus.uid, clusterUid)
+    ),
+  };
+}
+
+function validateRecordIds(data) {
+  const ids = new Map();
+  const records = (kind, values) => {
+    if (!Array.isArray(values)) throw new TypeError(`Invalid chart data: ${kind} must be an array.`);
+    const known = ids.get(kind) || new Set();
+    ids.set(kind, known);
+    for (const record of values) {
+      if (!isPlainObject(record) || !isRecordId(record.uid)) throw new TypeError(`Invalid chart data: ${kind} require records with non-empty string or finite numeric IDs.`);
+      validateRecordFields(record, (message) => { throw new TypeError(`Invalid chart data: ${kind} '${record.uid}' ${message}.`); });
+      if (known.has(record.uid)) throw new TypeError(`Invalid chart data: duplicate ${kind} ID '${record.uid}'.`);
+      known.add(record.uid);
+    }
+  };
+  if (!isPlainObject(data)) throw new TypeError("Chart data must be an object.");
+  records("clusters", data.clusters);
+  for (const cluster of data.clusters) {
+    records("loci", cluster.loci);
+    for (const locus of cluster.loci) {
+      records("genes", locus.genes);
+      if (locus.features !== undefined) records("features", locus.features);
+    }
+  }
+  if (!linkStore$1(data.links)) records("links", data.links);
+  records("groups", data.groups ?? []);
+}
+
+function validateRecords(data) {
+  const fail = (message) => { throw new TypeError(`Invalid chart data: ${message}.`); };
+  const range = (record, description, gene = false) => {
+    if (!isPlainObject(record) || !Number.isFinite(record.start) || !Number.isFinite(record.end) || record.end < record.start) {
+      fail(`${description} requires finite start <= end`);
+    }
+    if (gene && ![-1, 0, 1].includes(record.strand)) fail(`${description} strand must be -1, 0 or 1`);
+  };
+  for (const cluster of data.clusters) for (const locus of cluster.loci) {
+    range(locus, `locus '${locus.uid}'`);
+    if (locus.offset !== undefined && !Number.isFinite(locus.offset)) fail(`locus '${locus.uid}' offset must be finite`);
+    if (locus.bio !== undefined) range(locus.bio, `locus '${locus.uid}' bio`);
+    for (const feature of locus.features || []) {
+      range(feature, `feature '${feature.uid}'`);
+      validateMarkerFields(feature, (message) => fail(`feature '${feature.uid}' ${message}`));
+      const role = sbolRole(feature.role);
+      if (!role) fail(`feature '${feature.uid}' requires a supported SBOL role`);
+      if (![-1, 0, 1].includes(feature.strand)) fail(`feature '${feature.uid}' strand must be -1, 0 or 1`);
+      if ((role === "promoter" || role === "transcription_start_site") && feature.strand === 0) {
+        fail(`feature '${feature.uid}' requires a direction`);
+      }
+    }
+    for (const gene of locus.genes) {
+      range(gene, `gene '${gene.uid}'`, true);
+      if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
+      if (gene.domains !== undefined) {
+        if (!Array.isArray(gene.domains)) fail(`gene '${gene.uid}' domains must be an array`);
+        const bio = gene.bio || gene, length = bio.end - bio.start;
+        if (gene.domains.length && ![-1, 1].includes(bio.strand)) fail(`gene '${gene.uid}' domains require a directional strand`);
+        for (const domain of gene.domains) {
+          if (!isPlainObject(domain) || !Number.isSafeInteger(domain.start) || !Number.isSafeInteger(domain.end) ||
+              domain.start < 0 || domain.start >= domain.end || domain.end > length ||
+              (domain.accession != null && typeof domain.accession !== "string") ||
+              (domain.source != null && (typeof domain.source !== "string" || !domain.source.trim()))) {
+            fail(`gene '${gene.uid}' contains an invalid domain`);
+          }
+          validateRecordFields(domain, (message) => fail(`gene '${gene.uid}' domain ${message}`));
+        }
+      }
+    }
+  }
+  for (const link of linkStore$1(data.links) ? [] : data.links) {
+    for (const side of ["query", "target"]) {
+      const endpoint = link[side];
+      if (!isPlainObject(endpoint)) fail(`link '${link.uid}' ${side} requires an endpoint`);
+      if (endpoint.kind === "span") {
+        if (!isRecordId(endpoint.locusId) || !Number.isSafeInteger(endpoint.start) ||
+            !Number.isSafeInteger(endpoint.end) || endpoint.start < 0 || endpoint.end <= endpoint.start) {
+          fail(`link '${link.uid}' ${side} requires a locus ID and a non-empty zero-based half-open span`);
+        }
+      } else if ((endpoint.kind !== undefined && endpoint.kind !== "gene") || !isRecordId(endpointGeneId(endpoint))) {
+        fail(`link '${link.uid}' ${side} requires a gene ID`);
+      }
+    }
+    if (link.orientation !== undefined && link.orientation !== 1 && link.orientation !== -1) {
+      fail(`link '${link.uid}' orientation must be 1 or -1`);
+    }
+  }
+  const members = new Set();
+  for (const group of data.groups ?? []) {
+    if (!Array.isArray(group.genes)) fail(`group '${group.uid}' genes must be an array`);
+    for (const uid of group.genes) {
+      if (!isRecordId(uid)) fail(`group '${group.uid}' requires gene IDs`);
+      if (members.has(uid)) fail(`duplicate group membership for gene '${uid}'`);
+      members.add(uid);
+    }
+  }
+  if (data.config !== undefined) {
+    if (!isPlainObject(data.config)) fail("config must be an object");
+    if (data.config.updateGroups !== undefined && typeof data.config.updateGroups !== "boolean") fail("config.updateGroups must be boolean");
+  }
+}
+
+function normalizeChartData(data, treeConfig = {}) {
+  if (isPlainObject(data)) data = { ...data, links: linkQuerySource(data.links) };
+  validateRecordIds(data);
+  validateRecords(data);
+  const source = clonePlainValue({ ...data, links: [] });
+  const links = linkStore$1(data.links) ? data.links : linkStoreFromRecords(data.links);
+  if (source.tree != null) {
+    validateTree(source.tree, source.clusters);
+    validateTreePresentation(source.tree, treeConfig);
+  }
+  validateAnnotationPanels(source.annotationPanels, source.clusters, { tree: source.tree });
+  return {
+    ...source,
+    clusters: source.clusters.map((cluster) => ({
+      ...cluster,
+      loci: cluster.loci.map((locus) => normalizeLocus(locus, cluster.uid)),
+    })),
+    links,
+    groups: source.groups?.map((group) => ({
+      ...group,
+      genes: group.genes ? [...group.genes] : group.genes,
+    })),
+  };
+}
+
+function validateTree(tree, clusters) {
+  const fail = (message) => { throw new TypeError(`Invalid tree: ${message}`); };
+  if (!tree || typeof tree !== "object" || !Array.isArray(tree.nodes)) fail("expected an object with nodes.");
+  if (tree.rooted != null && typeof tree.rooted !== "boolean") fail("rooted must be a boolean or null.");
+  const nodes = new Map();
+  for (const node of tree.nodes) {
+    if (!node || typeof node.uid !== "string" || !node.uid.trim()) fail("node IDs must be non-empty strings.");
+    if (nodes.has(node.uid)) fail(`duplicate node ID '${node.uid}'.`);
+    nodes.set(node.uid, node);
+  }
+  if (!nodes.has(tree.root)) fail(`root '${tree.root}' does not exist.`);
+  const clusterIds = new Set(clusters.map(({ uid }) => uid));
+  const seenClusters = new Set();
+  const visited = new Set();
+  const visiting = new Set();
+  const visit = (uid, root = false) => {
+    if (visiting.has(uid)) fail(`cycle at node '${uid}'.`);
+    if (visited.has(uid)) fail(`node '${uid}' has more than one parent.`);
+    const node = nodes.get(uid);
+    if (!node) fail(`child '${uid}' does not exist.`);
+    if (node.label !== undefined && typeof node.label !== "string") fail(`label for '${uid}' must be text.`);
+    if (root && (node.branchLength !== undefined || node.support !== undefined)) fail("the root cannot have branchLength or support.");
+    if (node.branchLength !== undefined && (!Number.isFinite(node.branchLength) || node.branchLength < 0)) fail(`branchLength for '${uid}' must be finite and non-negative.`);
+    if (node.support !== undefined) {
+      const support = node.support;
+      if (!support || typeof support !== "object" || Array.isArray(support) || !Number.isFinite(support.value)) {
+        fail(`support for '${uid}' must be an object with a finite value.`);
+      }
+      if (support.scale !== undefined && !["percent", "proportion", "unspecified"].includes(support.scale)) {
+        fail(`support scale for '${uid}' must be percent, proportion or unspecified.`);
+      }
+      if ((support.scale === "percent" && (support.value < 0 || support.value > 100)) ||
+          (support.scale === "proportion" && (support.value < 0 || support.value > 1))) {
+        fail(`support for '${uid}' is outside its ${support.scale} scale.`);
+      }
+      if (support.type !== undefined && typeof support.type !== "string") fail(`support type for '${uid}' must be text.`);
+    }
+    visiting.add(uid);
+    if (node.children !== undefined) {
+      if (!Array.isArray(node.children) || !node.children.length || node.cluster !== undefined) fail(`internal node '${uid}' must have children and no cluster.`);
+      for (const child of node.children) visit(child);
+    } else {
+      if (!node.cluster || !clusterIds.has(node.cluster)) fail(`leaf '${uid}' must reference an existing cluster.`);
+      if (seenClusters.has(node.cluster)) fail(`cluster '${node.cluster}' is referenced more than once.`);
+      seenClusters.add(node.cluster);
+    }
+    visiting.delete(uid); visited.add(uid);
+  };
+  visit(tree.root, true);
+  if (visited.size !== nodes.size) fail("all nodes must be reachable from the root.");
+  if (seenClusters.size !== clusterIds.size) fail("every plotted cluster must be referenced by exactly one leaf.");
+  validateTreePresentation(tree);
+  if (tree.rooting !== undefined) validateTree(resetTreeRoot(tree), clusters);
+  return tree;
+}
+
+function removeMissing(records, allowed) {
+  for (const uid of records.keys()) if (!allowed.has(uid)) records.delete(uid);
+}
+
+function flipGeneState(state, length) {
+  [state.start, state.end] = [length - state.end, length - state.start];
+  if (state.strand !== 0) state.strand = -state.strand;
+}
+
+function biologicalGeneState(locus, gene, flipped) {
+  const bio = gene.bio || gene, origin = (locus.bio || locus).start;
+  const state = { start: bio.start - origin, end: bio.end - origin, strand: bio.strand };
+  if (flipped) flipGeneState(state, locus.end - locus.start);
+  return state;
+}
+
+function reconcileLocusTrims(state, locus, genes) {
+  if (!state.trimLeft && !state.trimRight) return state;
+  const byId = new Map(locus.genes.map((gene) => [gene.uid, gene]));
+  const missingLeft = state.trimLeft && !byId.has(state.trimLeft.uid);
+  const missingRight = state.trimRight && !byId.has(state.trimRight.uid);
+  let left = null, right = null;
+  if (missingLeft || missingRight) for (const gene of locus.genes) {
+    const display = genes.get(gene.uid);
+    if (display.start < state.start || display.end > state.end) continue;
+    if (!left || display.start < genes.get(left.uid).start) left = gene;
+    if (!right || display.end > genes.get(right.uid).end) right = gene;
+  }
+  return { ...state,
+    trimLeft: missingLeft ? left : byId.get(state.trimLeft?.uid) || null,
+    trimRight: missingRight ? right : byId.get(state.trimRight?.uid) || null,
+  };
+}
+
+function createChartState(data, previous = null) {
+  const loci = new Map(previous?.loci);
+  const genes = new Map(previous?.genes);
+  const clusterOffsets = new Map(previous?.clusterOffsets);
+  const locusOffsets = new Map(previous?.locusOffsets);
+  const camera = previous?.camera || { x: 0, y: 0, k: 1 };
+  const dragging = previous?.dragging || false;
+  const preview = {
+    clusterOrder: previous?.preview?.clusterOrder ? [...previous.preview.clusterOrder] : null,
+    clusterPositions: new Map(previous?.preview?.clusterPositions),
+    locusOffsets: new Map(previous?.preview?.locusOffsets),
+    loci: new Map(previous?.preview?.loci),
+  };
+  const clusterIds = data.clusters.map((cluster) => cluster.uid);
+  const clusterIdSet = new Set(clusterIds);
+  const excludedClusters = new Set([...previous?.excludedClusters || []].filter((uid) => clusterIdSet.has(uid)));
+  const excludedLoci = new Set([...previous?.excludedLoci || []]);
+  const previousOrder = previous?.clusterOrder || [];
+  const previousOrderSet = new Set(previousOrder);
+  const clusterOrder = data.tree ? treeClusterOrder(data.tree) : [
+    ...previousOrder.filter((uid) => clusterIdSet.has(uid)),
+    ...clusterIds.filter((uid) => !previousOrderSet.has(uid)),
+  ];
+  if (preview.clusterOrder) {
+    const previewOrderSet = new Set(preview.clusterOrder);
+    preview.clusterOrder = [
+      ...preview.clusterOrder.filter((uid) => clusterIdSet.has(uid)),
+      ...clusterIds.filter((uid) => !previewOrderSet.has(uid)),
+    ];
+  }
+  const locusIds = new Set();
+  const geneKeys = new Set();
+  for (const cluster of data.clusters) {
+    if (!clusterOffsets.has(cluster.uid)) clusterOffsets.set(cluster.uid, 0);
+    for (const locus of cluster.loci) {
+      locusIds.add(locus.uid);
+      if (!loci.has(locus.uid)) {
+        loci.set(locus.uid, {
+          start: locus.start,
+          end: locus.end,
+          flipped: false,
+          trimLeft: null,
+          trimRight: null,
+        });
+      }
+      for (const gene of locus.genes) {
+        const key = gene.uid;
+        geneKeys.add(key);
+        if (!genes.has(key)) {
+          genes.set(key, biologicalGeneState(locus, gene, loci.get(locus.uid).flipped));
+        }
+      }
+      loci.set(locus.uid, reconcileLocusTrims(loci.get(locus.uid), locus, genes));
+    }
+  }
+  removeMissing(loci, locusIds);
+  removeMissing(genes, geneKeys);
+  removeMissing(clusterOffsets, clusterIdSet);
+  removeMissing(locusOffsets, locusIds);
+  removeMissing(preview.locusOffsets, locusIds);
+  removeMissing(preview.clusterPositions, clusterIdSet);
+  removeMissing(preview.loci, locusIds);
+  for (const uid of excludedLoci) if (!locusIds.has(uid)) excludedLoci.delete(uid);
+  for (const cluster of data.clusters) {
+    if (cluster.loci.length && cluster.loci.every((locus) => excludedLoci.has(locus.uid))) excludedClusters.add(cluster.uid);
+  }
+  return { loci, genes, clusterOffsets, locusOffsets, clusterOrder, camera, dragging, preview, excludedClusters, excludedLoci, minimumGenes: previous?.minimumGenes ?? 0 };
+}
+
+function isDragging(chartState) {
+  return chartState.dragging;
+}
+
+function setDragging(chartState, dragging) {
+  chartState.dragging = dragging;
+}
+
+function getClusterOrder(chartState) {
+  return chartState.preview.clusterOrder || chartState.clusterOrder;
+}
+
+function setPreviewClusterOrder(chartState, order) {
+  chartState.preview.clusterOrder = [...order];
+}
+
+function getClusterPosition(chartState, uid, fallback) {
+  return chartState.preview.clusterPositions.get(uid) ?? fallback;
+}
+
+function setPreviewClusterPosition(chartState, uid, position) {
+  chartState.preview.clusterPositions.set(uid, position);
+}
+
+function commitPreviewClusterOrder(chartState) {
+  if (chartState.preview.clusterOrder) {
+    const order = chartState.preview.clusterOrder;
+    const included = new Set(order);
+    chartState.clusterOrder = [...order, ...chartState.clusterOrder.filter((uid) => !included.has(uid))];
+    chartState.preview.clusterOrder = null;
+  }
+  chartState.preview.clusterPositions.clear();
+  return chartState.clusterOrder;
+}
+
+function getClusterOffset(chartState, uid) {
+  return chartState.clusterOffsets.get(uid) ?? 0;
+}
+
+function setClusterOffset(chartState, uid, offset) {
+  chartState.clusterOffsets.set(uid, offset);
+}
+
+function getLocusOffset(chartState, uid) {
+  return chartState.preview.locusOffsets.get(uid) ?? getCommittedLocusOffset(chartState, uid);
+}
+
+function getCommittedLocusOffset(chartState, uid) {
+  return chartState.locusOffsets.get(uid) ?? 0;
+}
+
+function setLocusOffset(chartState, uid, offset) {
+  chartState.locusOffsets.set(uid, offset);
+}
+
+function setPreviewLocusOffset(chartState, uid, offset) {
+  chartState.preview.locusOffsets.set(uid, offset);
+}
+
+function commitPreviewLocusOffset(chartState, uid) {
+  const offset = chartState.preview.locusOffsets.get(uid);
+  if (offset !== undefined) {
+    chartState.locusOffsets.set(uid, offset);
+    chartState.preview.locusOffsets.delete(uid);
+  }
+  return getCommittedLocusOffset(chartState, uid);
+}
+
+function initializeLocusOffsets(chartState, defaults) {
+  for (const [uid, offset] of defaults) {
+    if (!chartState.locusOffsets.has(uid)) chartState.locusOffsets.set(uid, offset);
+  }
+}
+
+function getCamera(chartState) {
+  return chartState.camera;
+}
+
+function setCamera(chartState, { x, y, k }) {
+  chartState.camera = { x, y, k };
+}
+
+function getLocusState(chartState, locus) {
+  return chartState.preview.loci.get(locus.uid) || chartState.loci.get(locus.uid);
+}
+
+function getGeneState(chartState, gene) {
+  return chartState.genes.get(gene.uid);
+}
+
+function restoreScaledLocusGenes(chartState, locus) {
+  const { flipped } = getLocusState(chartState, locus);
+  for (const gene of locus.genes) Object.assign(getGeneState(chartState, gene), biologicalGeneState(locus, gene, flipped));
+}
+
+function getDisplayGenes(chartState, genes, { scaleGenes = true } = {}) {
+  // Restored genes can have biological coordinates among already packed genes.
+  const startFor = scaleGenes ? (gene) => getGeneState(chartState, gene).start : (gene) => (gene.bio || gene).start;
+  const ordered = [...genes].sort((left, right) => startFor(left) - startFor(right));
+  if (!scaleGenes && chartState.loci.get(genes[0]?.locusUid)?.flipped) ordered.reverse();
+  return ordered;
+}
+
+function formatLocusText(loci, chartState, hideCoordinates) {
+  return loci
+    .map((locus) => {
+      let start;
+      let end;
+
+      const state = getLocusState(chartState, locus);
+      if (locus.bio) {
+        let startDiff = state.start - locus.start;
+        let endDiff = locus.end - state.end;
+        if (state.flipped) [startDiff, endDiff] = [endDiff, startDiff];
+        start = locus.bio.start + startDiff + 1;
+        end = locus.bio.end - endDiff;
+      } else {
+        start = state.start + 1;
+        end = state.end;
+      }
+
+      if (state.flipped) [start, end] = [end, start];
+
+      const reversed = state.flipped ? " (reversed)" : "";
+      if (hideCoordinates || state.start == null || state.end == null)
+        return `${locus.name}${reversed}`;
+      return `${locus.name}${reversed}:${start.toFixed(0)}-${end.toFixed(0)}`;
+    })
+    .join(", ");
+}
+
+/**
+ * Synchronize derived display coordinates after a trim, flip, or a change to
+ * unscaled-gene mode. This is state work: it deliberately does not depend on
+ * a renderer or a D3 scale.
+ */
+function synchronizeLocusState(chartState, locus, scaleGenes) {
+  let fullEnd = locus.end;
+  if (!scaleGenes) {
+    fullEnd = 0;
+    for (const gene of getDisplayGenes(chartState, locus.genes, { scaleGenes: false })) {
+      const state = getGeneState(chartState, gene);
+      state.start = fullEnd;
+      fullEnd += 1000;
+      state.end = fullEnd;
+    }
+  }
+
+  const state = getLocusState(chartState, locus);
+  const oldStart = state.start;
+  state.start = state.trimLeft
+    ? getGeneState(chartState, state.trimLeft).start
+    : 0;
+  state.end = state.trimRight
+    ? getGeneState(chartState, state.trimRight).end
+    : fullEnd;
+
+  return { oldStart };
+}
+
+function boundaryIndex(values, target, edge) {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (values[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  if (edge === "left") return Math.min(low, values.length - 1);
+  if (low === 0) return 0;
+  if (low === values.length) return values.length - 1;
+  return target - values[low - 1] <= values[low] - target ? low - 1 : low;
+}
+
+/**
+ * Apply a trim at the display boundary under a resize handle. The left handle
+ * rounds forward to a gene start; the right handle selects the nearest gene
+ * end, matching the drawn gene geometry.
+ * `coordinateFor` is supplied by the caller, keeping the state transition
+ * independent of D3 scales and any particular renderer.
+ */
+function trimLocus(chartState, locus, {
+  edge,
+  position,
+  coordinateFor,
+  scaleGenes,
+}) {
+  const state = getLocusState(chartState, locus);
+  const genes = getDisplayGenes(chartState, locus.genes, { scaleGenes });
+
+  if (edge === "left") {
+    const visible = genes.filter(
+      (gene) => getGeneState(chartState, gene).end <= state.end
+    );
+    const boundaries = [
+      locus.start,
+      ...visible.map((gene) => getGeneState(chartState, gene).start),
+    ];
+    const index = boundaryIndex(boundaries.map(coordinateFor), position, edge);
+    state.start = boundaries[index];
+    state.trimLeft = index === 0 ? null : visible[index - 1];
+    return { state, coordinate: coordinateFor(state.start) };
+  }
+
+  if (edge === "right") {
+    const visible = genes.filter(
+      (gene) => getGeneState(chartState, gene).start >= state.start
+    );
+    const boundaries = [
+      ...visible.map((gene) => getGeneState(chartState, gene).end),
+      scaleGenes ? locus.end : state.end,
+    ];
+    const index = boundaryIndex(boundaries.map(coordinateFor), position, edge);
+    state.end = boundaries[index];
+    state.trimRight = visible[index] || null;
+    return { state, coordinate: coordinateFor(state.end) };
+  }
+
+  throw new Error(`Unknown locus trim edge: ${edge}`);
+}
+
+/** Trim both flanks of a locus to its displayed outermost genes. */
+function trimLocusToGeneBounds(chartState, locus) {
+  const state = chartState.loci.get(locus.uid);
+  const genes = getDisplayGenes(chartState, locus.genes.filter((gene) => {
+    const display = getGeneState(chartState, gene);
+    return display.start >= state.start && display.end <= state.end;
+  }));
+  if (!genes.length) return false;
+  const first = genes[0];
+  const last = genes.reduce((rightmost, gene) =>
+    getGeneState(chartState, gene).end > getGeneState(chartState, rightmost).end ? gene : rightmost);
+  const start = getGeneState(chartState, first).start;
+  const end = getGeneState(chartState, last).end;
+  const changed =
+    state.start !== start ||
+    state.end !== end ||
+    state.trimLeft !== first ||
+    state.trimRight !== last;
+  if (!changed) return false;
+  Object.assign(state, { start, end, trimLeft: first, trimRight: last });
+  return true;
+}
+
+/** Restore a locus's full extent without changing its orientation or offset. */
+function restoreLocusBounds(chartState, locus) {
+  const state = chartState.loci.get(locus.uid);
+  const changed =
+    state.start !== locus.start ||
+    state.end !== locus.end ||
+    state.trimLeft !== null ||
+    state.trimRight !== null;
+  if (!changed) return false;
+  Object.assign(state, {
+    start: locus.start,
+    end: locus.end,
+    trimLeft: null,
+    trimRight: null,
+  });
+  return true;
+}
+
+function finalizeLocusTrim(chartState, locus) {
+  const state = getLocusState(chartState, locus);
+  if (state.end === locus.end) state.trimRight = null;
+  if (state.start === locus.start) state.trimLeft = null;
+}
+
+function previewLocusTrim(chartState, locus, options) {
+  if (!chartState.preview.loci.has(locus.uid)) {
+    chartState.preview.loci.set(locus.uid, { ...chartState.loci.get(locus.uid) });
+  }
+  return trimLocus(chartState, locus, options);
+}
+
+function commitPreviewLocusState(chartState, locus) {
+  const state = chartState.preview.loci.get(locus.uid);
+  if (!state) return getLocusState(chartState, locus);
+  chartState.loci.set(locus.uid, state);
+  chartState.preview.loci.delete(locus.uid);
+  return state;
+}
+
+/**
+ * Align each represented cluster with an anchor gene. Coordinate projection is
+ * injected by the controller, so this state transition remains independent of
+ * D3 and of a particular renderer.
+ */
+function anchorGeneGroup(chartState, {
+  anchor,
+  genes,
+  locusForGene,
+  coordinateForGene,
+  matchCoordinateForGene = coordinateForGene,
+  flipMismatchedLoci = false,
+  onLocusFlipped = () => {},
+}) {
+  const anchorsByCluster = new Map();
+  const anchorState = getGeneState(chartState, anchor);
+  for (const gene of genes) {
+    const clusterGenes = anchorsByCluster.get(gene.clusterUid) || [];
+    clusterGenes.push(gene); anchorsByCluster.set(gene.clusterUid, clusterGenes);
+  }
+  const target = coordinateForGene(anchor), matchTarget = matchCoordinateForGene(anchor);
+  const matches = [];
+  for (const [clusterUid, clusterGenes] of anchorsByCluster) {
+    if (clusterGenes.some((gene) => gene.uid === anchor.uid)) continue;
+    const closest = clusterGenes.reduce((best, gene) =>
+      Math.abs(matchCoordinateForGene(gene) - matchTarget) < Math.abs(matchCoordinateForGene(best) - matchTarget) ? gene : best);
+    matches.push({ clusterUid, gene: closest });
+  }
+  const flipped = new Set();
+  for (const { gene } of matches) {
+    if (flipMismatchedLoci && !flipped.has(gene.locusUid) && getGeneState(chartState, gene).strand !== anchorState.strand) {
+      const locus = locusForGene(gene); flipLocus(chartState, locus); onLocusFlipped(locus); flipped.add(gene.locusUid);
+    }
+  }
+  const changes = [];
+  for (const { clusterUid, gene } of matches) {
+    const offset = target - coordinateForGene(gene);
+    setClusterOffset(chartState, clusterUid, getClusterOffset(chartState, clusterUid) + offset);
+    changes.push({ clusterUid, offset, gene });
+  }
+  return changes;
+}
+
+function flipLocus(chartState, locus) {
+  const state = getLocusState(chartState, locus);
+  state.flipped = !state.flipped;
+  const length = locus.end - locus.start;
+
+  [state.trimLeft, state.trimRight] = [
+    state.trimRight,
+    state.trimLeft,
+  ];
+
+  for (const gene of locus.genes) flipGeneState(getGeneState(chartState, gene), length);
+  return true;
+}
+
+const finiteNumber = (value) => Number.isFinite(value) ? value : null;
+const stateEntries = (value) => value ?? [];
+const snapshotVersion = 2;
+
+function offsetEntries(entries) {
+  return [...entries].filter(([, value]) => Number.isFinite(value) && value !== 0);
+}
+
+function locusSnapshot(state) {
+  return {
+    start: state.start,
+    end: state.end,
+    flipped: Boolean(state.flipped),
+    trimLeft: state.trimLeft?.uid ?? null,
+    trimRight: state.trimRight?.uid ?? null,
+  };
+}
+
+function geneSnapshot(state) {
+  return { start: state.start, end: state.end, strand: state.strand };
+}
+
+function createSnapshotBaseline(data) {
+  const genes = new Map();
+  const loci = new Map();
+  const clusterOrder = [];
+  for (const cluster of data.clusters) {
+    clusterOrder.push(cluster.uid);
+    for (const locus of cluster.loci) {
+      loci.set(locus.uid, { start: locus.start, end: locus.end });
+      const locusBio = locus.bio || locus;
+      for (const gene of locus.genes) {
+        const geneBio = gene.bio || gene;
+        genes.set(gene.uid, {
+          start: geneBio.start - locusBio.start,
+          end: geneBio.end - locusBio.start,
+          strand: geneBio.strand,
+        });
+      }
+    }
+  }
+  return { genes, loci, clusterOrder };
+}
+
+function sameState(left, right) {
+  return left && right && left.start === right.start && left.end === right.end && left.strand === right.strand;
+}
+
+function changedLocusEntries(state, loci) {
+  return [...state.loci]
+    .filter(([uid, value]) => {
+      const locus = loci.get(uid);
+      return locus && (
+        value.start !== locus.start ||
+        value.end !== locus.end ||
+        value.flipped ||
+        value.trimLeft ||
+        value.trimRight
+      );
+    })
+    .map(([uid, value]) => [uid, locusSnapshot(value)]);
+}
+
+function snapshotFromBaseline(state, data, baseline) {
+  const defaultOrder = baseline.clusterOrder;
+  const genes = [];
+  for (const [uid, value] of state.genes) {
+    if (!sameState(value, baseline.genes.get(uid))) genes.push([uid, geneSnapshot(value)]);
+  }
+  return {
+    version: snapshotVersion,
+    ...(state.excludedClusters.size ? { excludedClusters: [...state.excludedClusters] } : {}),
+    ...(state.excludedLoci.size ? { excludedLoci: [...state.excludedLoci] } : {}),
+    ...(state.minimumGenes ? { minimumGenes: state.minimumGenes } : {}),
+    // Tree child order changes with edits. Keep its leaf order explicit so an
+    // undo snapshot can restore it even if it matched source cluster order.
+    clusterOrder: !data.tree && state.clusterOrder.length === defaultOrder.length && state.clusterOrder.every((uid, index) => uid === defaultOrder[index])
+      ? []
+      : [...state.clusterOrder],
+    clusterOffsets: offsetEntries(state.clusterOffsets),
+    locusOffsets: offsetEntries(state.locusOffsets),
+    loci: changedLocusEntries(state, baseline.loci),
+    genes,
+    camera: { ...state.camera },
+  };
+}
+
+/**
+ * One baseline per chart, shared by history, state reads, and project exports.
+ * reset(data) rebuilds eagerly, including for in-place source edits; reset()
+ * releases the cache. Geometry/state-only edits do not invalidate the baseline.
+ * Returned snapshots own their values and never retain the baseline Maps.
+ */
+function createChartStateSerializer() {
+  let source = null;
+  let baseline = null;
+  function reset(data = null) {
+    source = data;
+    baseline = data ? createSnapshotBaseline(data) : null;
+  }
+  return {
+    reset,
+    serialize(state, data) {
+      if (source !== data || !baseline) reset(data);
+      return snapshotFromBaseline(state, data, baseline);
+    },
+  };
+}
+
+function validateSnapshot(snapshot) {
+  const fail = (message) => { throw new TypeError(`Invalid chart state: ${message}`); };
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) fail("expected an object.");
+  if (snapshot.version !== snapshotVersion) fail(`unsupported version; expected version ${snapshotVersion}.`);
+  if (snapshot.minimumGenes !== undefined && (!Number.isSafeInteger(snapshot.minimumGenes) || snapshot.minimumGenes < 0)) fail("minimumGenes must be a non-negative integer.");
+  const record = (value) => value && typeof value === "object" && !Array.isArray(value);
+  for (const field of ["excludedClusters", "excludedLoci", "clusterOrder"]) {
+    const values = snapshot[field];
+    if (values !== undefined && (!Array.isArray(values) || values.some((uid) => !isRecordId(uid)) || new Set(values).size !== values.length)) {
+      fail(`${field} must contain unique record IDs.`);
+    }
+  }
+  for (const field of ["clusterOffsets", "locusOffsets", "loci", "genes"]) {
+    const values = snapshot[field];
+    if (values === undefined) continue;
+    if (!Array.isArray(values)) fail(`${field} must be an array.`);
+    const ids = new Set();
+    for (const entry of values) {
+      if (!Array.isArray(entry) || entry.length !== 2 || !isRecordId(entry[0]) || ids.has(entry[0])) fail(`${field} requires unique [ID, value] entries.`);
+      ids.add(entry[0]);
+      const value = entry[1];
+      if (field.endsWith("Offsets")) {
+        if (!Number.isFinite(value)) fail(`${field} values must be finite numbers.`);
+        continue;
+      }
+      if (!record(value)) fail(`${field} values must be objects.`);
+      for (const key of ["start", "end"]) if (value[key] !== undefined && !Number.isFinite(value[key])) fail(`${field}.${key} must be finite.`);
+      if (value.start !== undefined && value.end !== undefined && value.start > value.end) fail(`${field} start must not exceed end.`);
+      if (field === "loci") {
+        if (value.flipped !== undefined && typeof value.flipped !== "boolean") fail("flipped must be a boolean.");
+        for (const key of ["trimLeft", "trimRight"]) if (value[key] != null && !isRecordId(value[key])) fail(`${key} must be a gene ID or null.`);
+      } else if (value.strand !== undefined && ![-1, 0, 1].includes(value.strand)) fail("strand must be -1, 0 or 1.");
+    }
+  }
+  if (snapshot.camera !== undefined && (!record(snapshot.camera) ||
+      ![snapshot.camera.x, snapshot.camera.y, snapshot.camera.k].every(Number.isFinite) || snapshot.camera.k <= 0)) fail("camera requires finite x/y and a positive scale.");
+}
+
+/** Restore a durable chart snapshot, ignoring records absent from this data. */
+function chartStateFromSnapshot(data, snapshot) {
+  validateSnapshot(snapshot);
+  const loci = data.clusters.flatMap((cluster) => cluster.loci);
+  const genesByLocus = new Map(loci.map((locus) => [
+    locus.uid,
+    new Map(locus.genes.map((gene) => [gene.uid, gene])),
+  ]));
+  const restored = createChartState(data, {
+    excludedClusters: Array.isArray(snapshot.excludedClusters) ? snapshot.excludedClusters : [],
+    excludedLoci: Array.isArray(snapshot.excludedLoci) ? snapshot.excludedLoci : [],
+    minimumGenes: snapshot.minimumGenes ?? 0,
+  });
+  const applyOffsets = (entries, allowed, target) => stateEntries(entries).forEach(([uid, value]) => {
+    if (allowed.has(uid) && finiteNumber(value) !== null) target.set(uid, value);
+  });
+  applyOffsets(snapshot.clusterOffsets, restored.clusterOffsets, restored.clusterOffsets);
+  applyOffsets(snapshot.locusOffsets, restored.loci, restored.locusOffsets);
+  stateEntries(snapshot.loci).forEach(([uid, value]) => {
+    const target = restored.loci.get(uid);
+    if (!target) return;
+    ["start", "end"].forEach((key) => {
+      if (finiteNumber(value[key]) !== null) target[key] = value[key];
+    });
+    if (target.start > target.end) throw new TypeError("Invalid chart state: locus start must not exceed end.");
+    target.trimLeft = genesByLocus.get(uid).get(value.trimLeft) || null;
+    target.trimRight = genesByLocus.get(uid).get(value.trimRight) || null;
+    if (value.flipped !== undefined) target.flipped = value.flipped;
+  });
+  stateEntries(snapshot.genes).forEach(([key, value]) => {
+    const target = restored.genes.get(key);
+    if (!target) return;
+    ["start", "end", "strand"].forEach((property) => {
+      if (finiteNumber(value[property]) !== null) target[property] = value[property];
+    });
+  });
+  for (const gene of restored.genes.values()) {
+    if (gene.start > gene.end) throw new TypeError("Invalid chart state: gene start must not exceed end.");
+  }
+  const camera = snapshot.camera || {};
+  if (Array.isArray(snapshot.clusterOrder)) {
+    const order = snapshot.clusterOrder.filter((uid) => restored.clusterOffsets.has(uid));
+    restored.clusterOrder = [...new Set([...order, ...restored.clusterOrder])];
+    setTreeClusterOrder(data.tree, restored.clusterOrder);
+  }
+  if (finiteNumber(camera.x) !== null && finiteNumber(camera.y) !== null && finiteNumber(camera.k) !== null && camera.k > 0) {
+    restored.camera = { x: camera.x, y: camera.y, k: camera.k };
+  }
+  return restored;
+}
+
+const rendererModes = new Set(["svg", "canvas", "webgpu"]);
+
+function isRendererMode(renderer) {
+  return rendererModes.has(renderer);
+}
+
+function isCanvasRenderer(renderer) {
+  return renderer === "canvas";
+}
+
+function isWebGpuRenderer(renderer) {
+  return renderer === "webgpu";
+}
+
+// Canvas and WebGPU share the retained scene, pointer interaction, minimap,
+// and preview paths. SVG is intentionally separate because D3 owns its DOM.
+function isRasterRenderer(renderer) {
+  return isCanvasRenderer(renderer) || isWebGpuRenderer(renderer);
+}
+
+// Each leaf declares the earliest stage affected by changes to that setting.
+const field = (value, effect, validation = {}) => ({ value, effect, ...validation });
+const configSchema = {
+  // Optional row-aligned metadata panels. Synteny remains the default view.
+  annotations: { enabled: field(false, "geometry"), rowCountBar: field(false, "geometry") },
+  tree: {
+    show: field(true, "presentation"),
+    colouring: {
+      mode: field(TREE_COLOURING_DEFAULTS.mode, "presentation", { external: true }),
+      cutHeight: field(TREE_COLOURING_DEFAULTS.cutHeight, "presentation", { external: true }),
+      palette: field(TREE_COLOURING_DEFAULTS.palette, "presentation", { external: true }),
+      showCutLine: field(TREE_COLOURING_DEFAULTS.showCutLine, "presentation", { external: true }),
+    },
+    width: field(100, "presentation", { positive: true }),
+    useBranchLengths: field(true, "presentation"),
+    node: { show: field(true, "presentation") },
+    rootStem: { show: field(false, "presentation") },
+    branch: { width: field(1.5, "presentation", { positive: true }), colour: field(null, "presentation") },
+    support: { show: field(true, "presentation"), fontSize: field(9, "presentation", { positive: true }), precision: field(1, "presentation", { integer: true, range: [0, 100] }) },
+    scaleBar: { show: field(true, "presentation"), label: field("", "presentation", { empty: true }) },
+    leafGuide: { show: field(false, "presentation"), colour: field(null, "presentation"), width: field(1, "presentation", { positive: true }), dash: field("4 3", "presentation", { kind: "dash" }) },
+  },
+  plot: {
+    // Figure appearance is stable across interface and system themes.
+    background: field("#ffffff", "geometry", { kind: "colour" }),
+    showFigureFrame: field(true, "geometry"),
+    transitionDuration: field(250, "geometry"),
+    renderer: field("svg", "geometry", { kind: "renderer" }),
+    // Canvas may reduce resolution during motion and at small zoom scales.
+    // Disable for fixed-resolution output or renderer comparisons.
+    adaptiveResolution: field(true, "geometry"),
+    minZoom: field(0, "geometry"),
+    maxZoom: field(8, "geometry", { positive: true }),
+    minimap: {
+      show: field(false, "presentation"),
+      width: field(220, "presentation", { positive: true }),
+      height: field(160, "presentation", { positive: true }),
+      margin: field(12, "presentation"),
+      showLinks: field(false, "presentation"),
+    },
+    scaleFactor: field(15, "geometry", { positive: true }),
+    scaleGenes: field(true, "geometry"),
+    fontFamily:
+      field('system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Oxygen, Cantarell, sans-serif', "geometry"),
+  },
+  legend: {
+    symbol: field("arrow", "geometry", { choices: ["circle", "square", "arrow"] }),
+    symbolScale: field(1, "geometry", { positive: true }),
+    symbolBorderWidth: field(1, "geometry"),
+    symbolBorderColour: field(null, "geometry"),
+    columns: field(1, "geometry", { positive: true, integer: true }),
+    columnWidth: field(160, "geometry", { positive: true }),
+    entryHeight: field(18, "geometry", { positive: true }),
+    fontSize: field(14, "geometry", { positive: true }),
+    subtitleFontSize: field(10, "geometry", { positive: true }),
+    groupSettings: { show: field(true, "geometry") },
+    domains: {
+      show: field(true, "geometry"),
+      showSource: field(true, "geometry"),
+      columns: field(1, "geometry", { positive: true, integer: true }),
+      columnWidth: field(160, "geometry", { positive: true }),
+      entryHeight: field(18, "geometry", { positive: true }),
+      fontSize: field(14, "geometry", { positive: true }),
+      symbol: field("rectangle", "geometry", { choices: ["circle", "square", "rectangle", "arrow"] }),
+      symbolScale: field(1, "geometry", { positive: true }),
+      symbolBorderWidth: field(1, "geometry"),
+      symbolBorderColour: field(null, "geometry"),
+    },
+    onClickSymbol: field(null, "geometry", { kind: "callback" }),
+    onClickText: field(null, "geometry", { kind: "callback" }),
+    // Optional hook exposed as a deliberate action in the group context menu.
+    // Consumers can use it to reveal a group in an adjacent inspector.
+    onReveal: field(null, "geometry", { kind: "callback" }),
+    // "right" keeps the historical layout. "bottom" places the legend
+    // below the chart's content bounds, aligned with its left edge.
+    position: field("right", "geometry", { choices: ["right", "bottom"] }),
+    show: field(true, "geometry"),
+    marginLeft: field(20, "geometry", { signed: true }),
+    marginTop: field(20, "geometry", { signed: true }),
+  },
+  colourBar: {
+    fontSize: field(10, "geometry", { positive: true }),
+    height: field(12, "geometry", { positive: true }),
+    show: field(true, "geometry"),
+    width: field(150, "geometry", { positive: true }),
+    marginTop: field(20, "geometry", { signed: true }),
+    minColour: field("#ffffff", "geometry", { kind: "colour" }),
+    maxColour: field("#000000", "geometry", { kind: "colour" }),
+    // Bounds describe the colour mapping only; link.threshold remains the
+    // separate visibility filter. "data" resolves against all link records.
+    domain: {
+      min: field(0, "geometry", { range: [0, 1] }),
+      max: field(1, "geometry", { range: [0, 1] }),
+      minMode: field("fixed", "geometry", { choices: ["fixed", "data"] }),
+      maxMode: field("fixed", "geometry", { choices: ["fixed", "data"] }),
+    },
+  },
+  scaleBar: {
+    colour: field(null, "geometry"),
+    fontSize: field(10, "geometry", { positive: true }),
+    height: field(12, "geometry", { positive: true }),
+    basePair: field(2500, "geometry", { positive: true }),
+    show: field(true, "geometry"),
+    stroke: field(1, "geometry"),
+    marginTop: field(20, "geometry", { signed: true }),
+  },
+  link: {
+    show: field(true, "geometry"),
+    asLine: field(false, "geometry"),
+    anchor: field("centre", "geometry", { choices: ["centre", "edge"] }),
+    padding: field(0, "geometry"),
+    straight: field(false, "geometry"),
+    threshold: field(0, "linkFilter", { range: [0, 1] }),
+    strokeWidth: field(0.5, "geometry"),
+    groupColour: field(false, "geometry"),
+    bestOnly: field(false, "linkFilter"),
+    label: {
+      show: field(false, "geometry"),
+      fontSize: field(10, "geometry", { positive: true }),
+      background: field(true, "geometry"),
+      position: field(0.5, "geometry", { range: [0, 1] }),
+    },
+  },
+  cluster: {
+    nameFontSize: field(12, "geometry", { positive: true }),
+    lociFontSize: field(10, "geometry", { positive: true }),
+    hideLocusLabels: field(false, "geometry"),
+    hideLocusCoordinates: field(false, "geometry"),
+    spacing: field(40, "geometry"),
+    alignLabels: field(true, "clusterLabels"),
+    labelAlignment: field("right", "clusterLabels", { choices: ["left", "right"] }),
+  },
+  locus: {
+    trimIndicators: {
+      show: field(TRIM_INDICATOR_DEFAULTS.show, "geometry"),
+      fontSize: field(TRIM_INDICATOR_DEFAULTS.fontSize, "geometry", { positive: true, range: [6, 48] }),
+      fontWeight: field(TRIM_INDICATOR_DEFAULTS.fontWeight, "geometry", { range: [100, 900] }),
+      borderWidth: field(TRIM_INDICATOR_DEFAULTS.borderWidth, "geometry", { range: [0, 12] }),
+      borderOpacity: field(TRIM_INDICATOR_DEFAULTS.borderOpacity, "geometry", { range: [0, 1] }),
+    },
+    trackBar: {
+      colour: field(null, "geometry"),
+      stroke: field(1, "geometry"),
+    },
+    spacing: field(50, "geometry"),
+  },
+  feature: { size: field(1, "geometry", { positive: true }) },
+  gene: {
+    domains: { show: field(false, "geometry"), hiddenSources: field([], "geometry", { kind: "domainSources" }), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("neutral", "geometry", { choices: ["group", "neutral", "mixed"] }) },
+    shape: {
+      bodyHeight: field(12, "geometry"),
+      tipHeight: field(5, "geometry"),
+      tipLength: field(12, "geometry"),
+      onClick: field(null, "geometry", { kind: "callback" }),
+      // Optional hook exposed as a deliberate action in the gene context menu.
+      // It intentionally does not replace the normal click-to-anchor behaviour.
+      onReveal: field(null, "geometry", { kind: "callback" }),
+      stroke: field(null, "geometry"),
+      strokeWidth: field(1, "geometry"),
+    },
+    label: {
+      anchor: field("start", "geometry", { choices: ["start", "middle", "end"] }),
+      fontSize: field(10, "geometry", { positive: true }),
+      rotation: field(25, "geometry", { signed: true }),
+      position: field("top", "geometry", { choices: ["top", "middle", "bottom"] }),
+      spacing: field(2, "geometry", { signed: true }),
+      show: field(false, "geometry"),
+      start: field(0.5, "geometry", { range: [0, 1] }),
+      name: field("uid", "geometry"),
+      scope: { mode: field("all", "geometry", { choices: ["all", "selected"] }),
+        clusters: field([], "geometry", { kind: "recordIds" }), loci: field([], "geometry", { kind: "recordIds" }), genes: field([], "geometry", { kind: "recordIds" }) },
+    },
+  },
+};
+
+function schemaDefaults(schema) {
+  return Object.fromEntries(Object.entries(schema).map(([key, entry]) => [key,
+    Object.hasOwn(entry, "effect") ? clonePlainValue(entry.value) : schemaDefaults(entry),
+  ]));
+}
+const defaultConfig = schemaDefaults(configSchema);
+
+/** Compare settings using the effects declared alongside their defaults. */
+function configurationEffects(before, after) {
+  let presentationOnly = true, clusterLabels = false, refilterLinks = false;
+  const visit = (left, right, schema) => {
+    if (Object.is(left, right)) return;
+    if (schema && !Object.hasOwn(schema, "effect") && isPlainObject(left) && isPlainObject(right)) {
+      for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+        visit(left[key], right[key], schema[key]);
+      }
+      return;
+    }
+    if (Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
+        left.every((value, index) => Object.is(value, right[index]))) return;
+    switch (schema?.effect) {
+      case "presentation": break;
+      case "clusterLabels": clusterLabels = true; break;
+      case "geometry": presentationOnly = false; break;
+      default: presentationOnly = false; refilterLinks = true; break;
+    }
+  };
+  visit(before, after, configSchema);
+  return { presentationOnly, clusterLabels, refilterLinks };
+}
+
+/** Return independent, recursively cloned defaults for one chart instance. */
+function createDefaultConfig() {
+  return clonePlainValue(defaultConfig);
+}
+
+const fail$2 = (path, message) => { throw new TypeError(`Invalid configuration: ${path} ${message}`); };
+
+function validateValue(value, schema, path) {
+  const fallback = schema.value;
+  // The tree model owns the colouring contract, including palette entries.
+  if (schema.external) return;
+  if (fallback === null) {
+    if (schema.kind === "callback") {
+      if (value !== null && typeof value !== "function") fail$2(path, "must be a function or null.");
+    } else if (value !== null && (typeof value !== "string" || !color(value))) fail$2(path, "must be a valid colour or null.");
+    return;
+  }
+  if (schema.kind === "recordIds") {
+    if (!Array.isArray(value) || value.some((item) => !isRecordId(item)) || new Set(value).size !== value.length) fail$2(path, "must be an array of unique record IDs.");
+    return;
+  }
+  if (schema.kind === "domainSources") {
+    if (!Array.isArray(value) || value.some((item) => typeof item !== "string") || new Set(value).size !== value.length) fail$2(path, "must be an array of unique source strings.");
+    return;
+  }
+  if (typeof value !== typeof fallback) fail$2(path, `must be ${typeof fallback}.`);
+  if (typeof fallback === "number") {
+    if (!Number.isFinite(value)) fail$2(path, "must be finite.");
+    if (!schema.signed && value < 0) fail$2(path, "must be non-negative.");
+    if (schema.positive && value <= 0) fail$2(path, "must be positive.");
+    if (schema.integer && !Number.isInteger(value)) fail$2(path, "must be an integer.");
+    const range = schema.range;
+    if (range && (value < range[0] || value > range[1])) fail$2(path, `must be between ${range[0]} and ${range[1]}.`);
+  } else if (typeof fallback === "string") {
+    if (!schema.empty && !value.trim()) fail$2(path, "must not be empty.");
+    if (schema.choices && !schema.choices.includes(value)) fail$2(path, `must be one of ${schema.choices.join(", ")}.`);
+    if (schema.kind === "renderer" && !isRendererMode(value)) fail$2(path, "must be svg, canvas or webgpu.");
+    if (schema.kind === "colour" && !color(value)) fail$2(path, "must be a valid colour.");
+    if (schema.kind === "dash" && value.trim().split(/[\s,]+/).some((part) => !part || !Number.isFinite(Number(part)) || Number(part) < 0)) fail$2(path, "must contain non-negative dash lengths.");
+  }
+}
+
+function merge(target, patch, schema, path = "config") {
+  if (!isPlainObject(patch)) fail$2(path, "must be a plain object.");
+  const result = { ...target };
+  for (const [key, value] of Object.entries(patch)) {
+    const name = path === "config" ? key : `${path}.${key}`;
+    if (!Object.hasOwn(schema, key)) fail$2(name, "is not a supported setting.");
+    const entry = schema[key];
+    if (!Object.hasOwn(entry, "effect")) result[key] = merge(target[key], value, entry, name);
+    else {
+      validateValue(value, entry, name);
+      result[key] = clonePlainValue(value);
+    }
+  }
+  return result;
+}
+
+/** Prepare an owned, validated configuration before replacing live settings. */
+function mergeConfig(current, patch) {
+  const candidate = merge(current, patch, configSchema);
+  validateTreeColouring(candidate.tree.colouring);
+  if (candidate.plot.minZoom > candidate.plot.maxZoom) fail$2("plot.minZoom", "must not exceed plot.maxZoom.");
+  const domain = candidate.colourBar.domain;
+  if (domain.minMode === "fixed" && domain.maxMode === "fixed" && domain.min > domain.max) fail$2("colourBar.domain.min", "must not exceed colourBar.domain.max.");
+  if (candidate.gene.shape.bodyHeight + candidate.gene.shape.tipHeight * 2 <= 0) fail$2("gene.shape", "must have positive total height.");
+  return candidate;
+}
+
+const projectFormat = "clinker-project", projectVersion = 1;
+const linkStore = (value) => value instanceof CompactLinkStore || value instanceof FactorisedMatches || value instanceof MixedLinkStore;
+
+/** Prepare shared records for immediate serialization into owned bytes/objects. */
+function prepareProjectExport({ data, config, state = null, tree }, { base, extensions = {} } = {}) {
+  if (!data) throw new Error("Cannot export a project before the chart has rendered.");
+  if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
+  const fields = {};
+  for (const key of Object.keys(extensions)) {
+    const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
+    if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
+    if (key === "linkEdits") continue;
+    Object.defineProperty(fields, key, { value: descriptor.value, enumerable: true });
+  }
+  const links = data.links;
+  let linkEdits;
+  if (base !== undefined) {
+    if (!linkStore(base) || !base.isUnedited || !linkStore(links) || !links.sharesBase(base)) {
+      throw new TypeError("Project export requires its original unedited link base.");
+    }
+    const { links: omitted, ...rest } = data;
+    data = rest;
+    linkEdits = links.snapshotEdits();
+  } else if (links instanceof FactorisedMatches || links instanceof MixedLinkStore) {
+    throw new TypeError("Project export requires the original link base.");
+  }
+  if (tree !== undefined) data = { ...data, tree };
+  return { ...fields, format: projectFormat, version: projectVersion, data, config, state,
+    ...(linkEdits ? { linkEdits } : {}) };
+}
+
+/** Validate and prepare a project without changing the mounted chart or link base. */
+function prepareProjectImport(snapshot, currentConfig, { base } = {}) {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new TypeError("A project snapshot must be an object.");
+  if (snapshot.format !== projectFormat || snapshot.version !== projectVersion) throw new TypeError("Unsupported ClusterMap project snapshot.");
+  if (!snapshot.data || !snapshot.config) throw new TypeError("A project snapshot requires data and config.");
+  let source = snapshot.data;
+  if (Object.hasOwn(snapshot, "linkEdits")) {
+    if (!isPlainObject(source) || Object.hasOwn(source, "links") || !linkStore(base)) {
+      throw new TypeError("Project link edits require their original link base.");
+    }
+    source = { ...source, links: base.applyEdits(snapshot.linkEdits) };
+  } else if (base !== undefined) throw new TypeError("Project does not contain link edits for a base.");
+  const config = mergeConfig(currentConfig, snapshot.config);
+  // Normalization validates both the tree and its presentation against config.
+  const data = normalizeChartData(source, config.tree);
+  const state = snapshot.state ? chartStateFromSnapshot(data, snapshot.state) : createChartState(data);
+  return { data, config, state, hasState: Boolean(snapshot.state), preserveGroups: Array.isArray(source.groups) };
+}
+
+
+// Serialize synchronously so the chart cannot change between chunks. The Blob
+// owns its bytes; no chart-owned objects escape after this function returns.
+function projectChunks(project, chunkSize = 1024 * 1024) {
+  const chunks = [], ancestors = new Set();
+  let fragments = [], length = 0;
+  const flush = () => { if (length) chunks.push(fragments.join("")); fragments = []; length = 0; };
+  const append = (part) => {
+    fragments.push(part); length += part.length;
+    if (length >= chunkSize) flush();
+  };
+  const write = (value, inArray = false) => {
+    if (value === null || typeof value !== "object") {
+      if (typeof value === "undefined" || typeof value === "function" || typeof value === "symbol") {
+        if (inArray) append("null");
+        return;
+      }
+      append(JSON.stringify(value));
+      return;
+    }
+    if (value instanceof CompactLinkStore) {
+      append("[");
+      let first = true;
+      for (const link of value.values()) {
+        if (!first) append(",");
+        first = false;
+        write(link, true);
+      }
+      append("]");
+      return;
+    }
+    if (!Array.isArray(value) && !isPlainObject(value)) {
+      throw new TypeError("Project export requires JSON-like plain objects and arrays.");
+    }
+    if (ancestors.has(value)) throw new TypeError("Cannot serialize a circular project.");
+    ancestors.add(value);
+    if (Array.isArray(value)) {
+      append("[");
+      for (let i = 0; i < value.length; i++) {
+        if (i) append(",");
+        const descriptor = Object.getOwnPropertyDescriptor(value, i);
+        if (descriptor && !("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
+        write(descriptor?.value, true);
+      }
+      append("]");
+    } else {
+      append("{");
+      let first = true;
+      for (const key of Object.keys(value)) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
+        const child = descriptor.value;
+        if (child === undefined || typeof child === "function" || typeof child === "symbol") continue;
+        if (!first) append(",");
+        first = false;
+        append(JSON.stringify(key)); append(":"); write(child);
+      }
+      append("}");
+    }
+    ancestors.delete(value);
+  };
+  write(project);
+  flush();
+  return chunks;
+}
+
+function projectBlob(project, { chunkSize = 1024 * 1024 } = {}) {
+  return new Blob(projectChunks(project, chunkSize), { type: "application/json;charset=utf-8" });
+}
+
+function projectObject(project) {
+  return JSON.parse(projectChunks(project).join(""));
 }
 
 // A scene owns the group membership snapshot used by every renderer and bounds calculation.
@@ -4053,1900 +7349,6 @@ function getLocusScaleValues(clusters, { scaleX, locusOffset, spacing, locusStat
     }
   }
   return { domain, range };
-}
-
-function validateGroupPanel(panel, clusterIds, tree, fail) {
-  if (!Array.isArray(panel.groups) || !panel.groups.length) fail("group panels require a non-empty groups array.");
-  for (const key of ["markerWidth", "laneGap"]) {
-    if (panel[key] !== undefined && (!Number.isFinite(panel[key]) || panel[key] <= 0)) fail(`${key} must be positive.`);
-  }
-  const ids = new Set(), nodes = tree ? treeMetrics(tree).nodes : new Map();
-  for (const group of panel.groups) {
-    if (!group || typeof group.uid !== "string" || !group.uid.trim() || ids.has(group.uid)) fail("groups require unique, non-empty uid strings.");
-    ids.add(group.uid);
-    if (group.label !== undefined && typeof group.label !== "string") fail("group label must be text.");
-    if (group.colour !== undefined && (typeof group.colour !== "string" || !color(group.colour))) fail("group colour must be a CSS colour.");
-    if ((group.nodeUid !== undefined) === (group.clusterIds !== undefined)) fail("each group requires either nodeUid or clusterIds.");
-    if (group.nodeUid !== undefined) {
-      if (!nodes.has(group.nodeUid)) fail(`unknown tree node '${group.nodeUid}'.`);
-    } else if (!Array.isArray(group.clusterIds) || !group.clusterIds.length ||
-        new Set(group.clusterIds).size !== group.clusterIds.length || group.clusterIds.some((uid) => !clusterIds.has(uid))) {
-      fail("group clusterIds must contain unique, existing cluster IDs.");
-    }
-  }
-}
-
-/** Resolve membership and allocate lanes once; placement remains independent of tree geometry. */
-function layoutGroupPanel(source, clusters, { tree, measureBounds }) {
-  const nodes = tree ? treeMetrics(tree).nodes : new Map();
-  const descendants = new Map();
-  const collect = (uid) => {
-    if (!descendants.has(uid)) {
-      const node = nodes.get(uid);
-      descendants.set(uid, node?.children?.length ? node.children.flatMap(collect) : node ? [node.cluster] : []);
-    }
-    return descendants.get(uid);
-  };
-  const markerWidth = source.markerWidth ?? 3, laneGap = source.laneGap ?? 12;
-  const lanes = [];
-  const markerGroups = source.groups.map((group) => {
-    const clusterIds = group.clusterIds ?? collect(group.nodeUid);
-    let laneIndex = lanes.findIndex((lane) => clusterIds.every((uid) => !lane.members.has(uid)));
-    if (laneIndex < 0) { laneIndex = lanes.length; lanes.push({ members: new Set(), width: 0 }); }
-    const lane = lanes[laneIndex], label = group.label ?? group.uid;
-    const labelBounds = measureBounds(label);
-    for (const uid of clusterIds) lane.members.add(uid);
-    lane.width = Math.max(lane.width, markerWidth + (label ? 6 + labelBounds.maxX - labelBounds.minX : 0));
-    return { uid: group.uid, label, clusterIds: new Set(clusterIds), laneIndex, labelBounds,
-      colour: group.colour ?? source.colour ?? "#267c9e" };
-  });
-  let width = 0;
-  for (const lane of lanes) { lane.x = width; width += lane.width + laneGap; }
-  width -= laneGap;
-  for (const group of markerGroups) group.x = lanes[group.laneIndex].x;
-  return { width, markerWidth, markerGroups,
-    rows: [...clusters.keys()].map((uid) => ({ uid, cells: [] })) };
-}
-
-/** Split non-contiguous memberships using the current row order, including drag previews. */
-function groupPanelMarks(panel, rows) {
-  const sorted = [...rows].sort((a, b) => a.y - b.y);
-  const rects = [], texts = [];
-  for (const group of panel.markerGroups) {
-    let start = -1;
-    const segment = (end) => {
-      const top = sorted[start].y - panel.cellHeight / 2, bottom = sorted[end].y + panel.cellHeight / 2;
-      const uid = `${group.uid}:${sorted[start].uid}`;
-      rects.push({ uid, x: group.x, y: top, width: panel.markerWidth, height: bottom - top,
-        fill: group.colour, keyIndex: rects.length });
-      if (group.label) texts.push({ uid, text: group.label, x: group.x + panel.markerWidth + 6 - group.labelBounds.minX,
-        y: (top + bottom - group.labelBounds.minY - group.labelBounds.maxY) / 2,
-        anchor: "start", fontSize: panel.labelFontSize, bounds: group.labelBounds });
-    };
-    for (let i = 0; i <= sorted.length; i++) {
-      const member = i < sorted.length && group.clusterIds.has(sorted[i].uid);
-      if (member && start < 0) start = i;
-      if (!member && start >= 0) { segment(i - 1); start = -1; }
-    }
-  }
-  return { rects, texts };
-}
-
-function ascending$1(a, b) {
-  return a == null || b == null ? NaN : a < b ? -1 : a > b ? 1 : a >= b ? 0 : NaN;
-}
-
-function descending(a, b) {
-  return a == null || b == null ? NaN
-    : b < a ? -1
-    : b > a ? 1
-    : b >= a ? 0
-    : NaN;
-}
-
-function bisector(f) {
-  let compare1, compare2, delta;
-
-  // If an accessor is specified, promote it to a comparator. In this case we
-  // can test whether the search value is (self-) comparable. We can’t do this
-  // for a comparator (except for specific, known comparators) because we can’t
-  // tell if the comparator is symmetric, and an asymmetric comparator can’t be
-  // used to test whether a single value is comparable.
-  if (f.length !== 2) {
-    compare1 = ascending$1;
-    compare2 = (d, x) => ascending$1(f(d), x);
-    delta = (d, x) => f(d) - x;
-  } else {
-    compare1 = f === ascending$1 || f === descending ? f : zero$1;
-    compare2 = f;
-    delta = f;
-  }
-
-  function left(a, x, lo = 0, hi = a.length) {
-    if (lo < hi) {
-      if (compare1(x, x) !== 0) return hi;
-      do {
-        const mid = (lo + hi) >>> 1;
-        if (compare2(a[mid], x) < 0) lo = mid + 1;
-        else hi = mid;
-      } while (lo < hi);
-    }
-    return lo;
-  }
-
-  function right(a, x, lo = 0, hi = a.length) {
-    if (lo < hi) {
-      if (compare1(x, x) !== 0) return hi;
-      do {
-        const mid = (lo + hi) >>> 1;
-        if (compare2(a[mid], x) <= 0) lo = mid + 1;
-        else hi = mid;
-      } while (lo < hi);
-    }
-    return lo;
-  }
-
-  function center(a, x, lo = 0, hi = a.length) {
-    const i = left(a, x, lo, hi - 1);
-    return i > lo && delta(a[i - 1], x) > -delta(a[i], x) ? i - 1 : i;
-  }
-
-  return {left, center, right};
-}
-
-function zero$1() {
-  return 0;
-}
-
-function number$1(x) {
-  return x === null ? NaN : +x;
-}
-
-const ascendingBisect = bisector(ascending$1);
-const bisectRight = ascendingBisect.right;
-bisector(number$1).center;
-var bisect = bisectRight;
-
-class InternMap extends Map {
-  constructor(entries, key = keyof) {
-    super();
-    Object.defineProperties(this, {_intern: {value: new Map()}, _key: {value: key}});
-    if (entries != null) for (const [key, value] of entries) this.set(key, value);
-  }
-  get(key) {
-    return super.get(intern_get(this, key));
-  }
-  has(key) {
-    return super.has(intern_get(this, key));
-  }
-  set(key, value) {
-    return super.set(intern_set(this, key), value);
-  }
-  delete(key) {
-    return super.delete(intern_delete(this, key));
-  }
-}
-
-function intern_get({_intern, _key}, value) {
-  const key = _key(value);
-  return _intern.has(key) ? _intern.get(key) : value;
-}
-
-function intern_set({_intern, _key}, value) {
-  const key = _key(value);
-  if (_intern.has(key)) return _intern.get(key);
-  _intern.set(key, value);
-  return value;
-}
-
-function intern_delete({_intern, _key}, value) {
-  const key = _key(value);
-  if (_intern.has(key)) {
-    value = _intern.get(key);
-    _intern.delete(key);
-  }
-  return value;
-}
-
-function keyof(value) {
-  return value !== null && typeof value === "object" ? value.valueOf() : value;
-}
-
-const e10 = Math.sqrt(50),
-    e5 = Math.sqrt(10),
-    e2 = Math.sqrt(2);
-
-function tickSpec(start, stop, count) {
-  const step = (stop - start) / Math.max(0, count),
-      power = Math.floor(Math.log10(step)),
-      error = step / Math.pow(10, power),
-      factor = error >= e10 ? 10 : error >= e5 ? 5 : error >= e2 ? 2 : 1;
-  let i1, i2, inc;
-  if (power < 0) {
-    inc = Math.pow(10, -power) / factor;
-    i1 = Math.round(start * inc);
-    i2 = Math.round(stop * inc);
-    if (i1 / inc < start) ++i1;
-    if (i2 / inc > stop) --i2;
-    inc = -inc;
-  } else {
-    inc = Math.pow(10, power) * factor;
-    i1 = Math.round(start / inc);
-    i2 = Math.round(stop / inc);
-    if (i1 * inc < start) ++i1;
-    if (i2 * inc > stop) --i2;
-  }
-  if (i2 < i1 && 0.5 <= count && count < 2) return tickSpec(start, stop, count * 2);
-  return [i1, i2, inc];
-}
-
-function ticks(start, stop, count) {
-  stop = +stop, start = +start, count = +count;
-  if (!(count > 0)) return [];
-  if (start === stop) return [start];
-  const reverse = stop < start, [i1, i2, inc] = reverse ? tickSpec(stop, start, count) : tickSpec(start, stop, count);
-  if (!(i2 >= i1)) return [];
-  const n = i2 - i1 + 1, ticks = new Array(n);
-  if (reverse) {
-    if (inc < 0) for (let i = 0; i < n; ++i) ticks[i] = (i2 - i) / -inc;
-    else for (let i = 0; i < n; ++i) ticks[i] = (i2 - i) * inc;
-  } else {
-    if (inc < 0) for (let i = 0; i < n; ++i) ticks[i] = (i1 + i) / -inc;
-    else for (let i = 0; i < n; ++i) ticks[i] = (i1 + i) * inc;
-  }
-  return ticks;
-}
-
-function tickIncrement(start, stop, count) {
-  stop = +stop, start = +start, count = +count;
-  return tickSpec(start, stop, count)[2];
-}
-
-function tickStep(start, stop, count) {
-  stop = +stop, start = +start, count = +count;
-  const reverse = stop < start, inc = reverse ? tickIncrement(stop, start, count) : tickIncrement(start, stop, count);
-  return (reverse ? -1 : 1) * (inc < 0 ? 1 / -inc : inc);
-}
-
-function initRange(domain, range) {
-  switch (arguments.length) {
-    case 0: break;
-    case 1: this.range(domain); break;
-    default: this.range(range).domain(domain); break;
-  }
-  return this;
-}
-
-function initInterpolator(domain, interpolator) {
-  switch (arguments.length) {
-    case 0: break;
-    case 1: {
-      if (typeof domain === "function") this.interpolator(domain);
-      else this.range(domain);
-      break;
-    }
-    default: {
-      this.domain(domain);
-      if (typeof interpolator === "function") this.interpolator(interpolator);
-      else this.range(interpolator);
-      break;
-    }
-  }
-  return this;
-}
-
-const implicit = Symbol("implicit");
-
-function ordinal() {
-  var index = new InternMap(),
-      domain = [],
-      range = [],
-      unknown = implicit;
-
-  function scale(d) {
-    let i = index.get(d);
-    if (i === undefined) {
-      if (unknown !== implicit) return unknown;
-      index.set(d, i = domain.push(d) - 1);
-    }
-    return range[i % range.length];
-  }
-
-  scale.domain = function(_) {
-    if (!arguments.length) return domain.slice();
-    domain = [], index = new InternMap();
-    for (const value of _) {
-      if (index.has(value)) continue;
-      index.set(value, domain.push(value) - 1);
-    }
-    return scale;
-  };
-
-  scale.range = function(_) {
-    return arguments.length ? (range = Array.from(_), scale) : range.slice();
-  };
-
-  scale.unknown = function(_) {
-    return arguments.length ? (unknown = _, scale) : unknown;
-  };
-
-  scale.copy = function() {
-    return ordinal(domain, range).unknown(unknown);
-  };
-
-  initRange.apply(scale, arguments);
-
-  return scale;
-}
-
-function basis(t1, v0, v1, v2, v3) {
-  var t2 = t1 * t1, t3 = t2 * t1;
-  return ((1 - 3 * t1 + 3 * t2 - t3) * v0
-      + (4 - 6 * t2 + 3 * t3) * v1
-      + (1 + 3 * t1 + 3 * t2 - 3 * t3) * v2
-      + t3 * v3) / 6;
-}
-
-function basis$1(values) {
-  var n = values.length - 1;
-  return function(t) {
-    var i = t <= 0 ? (t = 0) : t >= 1 ? (t = 1, n - 1) : Math.floor(t * n),
-        v1 = values[i],
-        v2 = values[i + 1],
-        v0 = i > 0 ? values[i - 1] : 2 * v1 - v2,
-        v3 = i < n - 1 ? values[i + 2] : 2 * v2 - v1;
-    return basis((t - i / n) * n, v0, v1, v2, v3);
-  };
-}
-
-var constant$3 = x => () => x;
-
-function linear$1(a, d) {
-  return function(t) {
-    return a + t * d;
-  };
-}
-
-function exponential(a, b, y) {
-  return a = Math.pow(a, y), b = Math.pow(b, y) - a, y = 1 / y, function(t) {
-    return Math.pow(a + t * b, y);
-  };
-}
-
-function hue(a, b) {
-  var d = b - a;
-  return d ? linear$1(a, d > 180 || d < -180 ? d - 360 * Math.round(d / 360) : d) : constant$3(isNaN(a) ? b : a);
-}
-
-function gamma(y) {
-  return (y = +y) === 1 ? nogamma : function(a, b) {
-    return b - a ? exponential(a, b, y) : constant$3(isNaN(a) ? b : a);
-  };
-}
-
-function nogamma(a, b) {
-  var d = b - a;
-  return d ? linear$1(a, d) : constant$3(isNaN(a) ? b : a);
-}
-
-var interpolateRgb = (function rgbGamma(y) {
-  var color = gamma(y);
-
-  function rgb$1(start, end) {
-    var r = color((start = rgb(start)).r, (end = rgb(end)).r),
-        g = color(start.g, end.g),
-        b = color(start.b, end.b),
-        opacity = nogamma(start.opacity, end.opacity);
-    return function(t) {
-      start.r = r(t);
-      start.g = g(t);
-      start.b = b(t);
-      start.opacity = opacity(t);
-      return start + "";
-    };
-  }
-
-  rgb$1.gamma = rgbGamma;
-
-  return rgb$1;
-})(1);
-
-function rgbSpline(spline) {
-  return function(colors) {
-    var n = colors.length,
-        r = new Array(n),
-        g = new Array(n),
-        b = new Array(n),
-        i, color;
-    for (i = 0; i < n; ++i) {
-      color = rgb(colors[i]);
-      r[i] = color.r || 0;
-      g[i] = color.g || 0;
-      b[i] = color.b || 0;
-    }
-    r = spline(r);
-    g = spline(g);
-    b = spline(b);
-    color.opacity = 1;
-    return function(t) {
-      color.r = r(t);
-      color.g = g(t);
-      color.b = b(t);
-      return color + "";
-    };
-  };
-}
-
-var rgbBasis = rgbSpline(basis$1);
-
-function numberArray(a, b) {
-  if (!b) b = [];
-  var n = a ? Math.min(b.length, a.length) : 0,
-      c = b.slice(),
-      i;
-  return function(t) {
-    for (i = 0; i < n; ++i) c[i] = a[i] * (1 - t) + b[i] * t;
-    return c;
-  };
-}
-
-function isNumberArray(x) {
-  return ArrayBuffer.isView(x) && !(x instanceof DataView);
-}
-
-function genericArray(a, b) {
-  var nb = b ? b.length : 0,
-      na = a ? Math.min(nb, a.length) : 0,
-      x = new Array(na),
-      c = new Array(nb),
-      i;
-
-  for (i = 0; i < na; ++i) x[i] = interpolate$1(a[i], b[i]);
-  for (; i < nb; ++i) c[i] = b[i];
-
-  return function(t) {
-    for (i = 0; i < na; ++i) c[i] = x[i](t);
-    return c;
-  };
-}
-
-function date(a, b) {
-  var d = new Date;
-  return a = +a, b = +b, function(t) {
-    return d.setTime(a * (1 - t) + b * t), d;
-  };
-}
-
-function interpolateNumber(a, b) {
-  return a = +a, b = +b, function(t) {
-    return a * (1 - t) + b * t;
-  };
-}
-
-function object$1(a, b) {
-  var i = {},
-      c = {},
-      k;
-
-  if (a === null || typeof a !== "object") a = {};
-  if (b === null || typeof b !== "object") b = {};
-
-  for (k in b) {
-    if (k in a) {
-      i[k] = interpolate$1(a[k], b[k]);
-    } else {
-      c[k] = b[k];
-    }
-  }
-
-  return function(t) {
-    for (k in i) c[k] = i[k](t);
-    return c;
-  };
-}
-
-var reA = /[-+]?(?:\d+\.?\d*|\.?\d+)(?:[eE][-+]?\d+)?/g,
-    reB = new RegExp(reA.source, "g");
-
-function zero(b) {
-  return function() {
-    return b;
-  };
-}
-
-function one(b) {
-  return function(t) {
-    return b(t) + "";
-  };
-}
-
-function interpolateString(a, b) {
-  var bi = reA.lastIndex = reB.lastIndex = 0, // scan index for next number in b
-      am, // current match in a
-      bm, // current match in b
-      bs, // string preceding current number in b, if any
-      i = -1, // index in s
-      s = [], // string constants and placeholders
-      q = []; // number interpolators
-
-  // Coerce inputs to strings.
-  a = a + "", b = b + "";
-
-  // Interpolate pairs of numbers in a & b.
-  while ((am = reA.exec(a))
-      && (bm = reB.exec(b))) {
-    if ((bs = bm.index) > bi) { // a string precedes the next number in b
-      bs = b.slice(bi, bs);
-      if (s[i]) s[i] += bs; // coalesce with previous string
-      else s[++i] = bs;
-    }
-    if ((am = am[0]) === (bm = bm[0])) { // numbers in a & b match
-      if (s[i]) s[i] += bm; // coalesce with previous string
-      else s[++i] = bm;
-    } else { // interpolate non-matching numbers
-      s[++i] = null;
-      q.push({i: i, x: interpolateNumber(am, bm)});
-    }
-    bi = reB.lastIndex;
-  }
-
-  // Add remains of b.
-  if (bi < b.length) {
-    bs = b.slice(bi);
-    if (s[i]) s[i] += bs; // coalesce with previous string
-    else s[++i] = bs;
-  }
-
-  // Special optimization for only a single match.
-  // Otherwise, interpolate each of the numbers and rejoin the string.
-  return s.length < 2 ? (q[0]
-      ? one(q[0].x)
-      : zero(b))
-      : (b = q.length, function(t) {
-          for (var i = 0, o; i < b; ++i) s[(o = q[i]).i] = o.x(t);
-          return s.join("");
-        });
-}
-
-function interpolate$1(a, b) {
-  var t = typeof b, c;
-  return b == null || t === "boolean" ? constant$3(b)
-      : (t === "number" ? interpolateNumber
-      : t === "string" ? ((c = color(b)) ? (b = c, interpolateRgb) : interpolateString)
-      : b instanceof color ? interpolateRgb
-      : b instanceof Date ? date
-      : isNumberArray(b) ? numberArray
-      : Array.isArray(b) ? genericArray
-      : typeof b.valueOf !== "function" && typeof b.toString !== "function" || isNaN(b) ? object$1
-      : interpolateNumber)(a, b);
-}
-
-function interpolateRound(a, b) {
-  return a = +a, b = +b, function(t) {
-    return Math.round(a * (1 - t) + b * t);
-  };
-}
-
-var degrees = 180 / Math.PI;
-
-var identity$3 = {
-  translateX: 0,
-  translateY: 0,
-  rotate: 0,
-  skewX: 0,
-  scaleX: 1,
-  scaleY: 1
-};
-
-function decompose(a, b, c, d, e, f) {
-  var scaleX, scaleY, skewX;
-  if (scaleX = Math.sqrt(a * a + b * b)) a /= scaleX, b /= scaleX;
-  if (skewX = a * c + b * d) c -= a * skewX, d -= b * skewX;
-  if (scaleY = Math.sqrt(c * c + d * d)) c /= scaleY, d /= scaleY, skewX /= scaleY;
-  if (a * d < b * c) a = -a, b = -b, skewX = -skewX, scaleX = -scaleX;
-  return {
-    translateX: e,
-    translateY: f,
-    rotate: Math.atan2(b, a) * degrees,
-    skewX: Math.atan(skewX) * degrees,
-    scaleX: scaleX,
-    scaleY: scaleY
-  };
-}
-
-var svgNode;
-
-/* eslint-disable no-undef */
-function parseCss(value) {
-  const m = new (typeof DOMMatrix === "function" ? DOMMatrix : WebKitCSSMatrix)(value + "");
-  return m.isIdentity ? identity$3 : decompose(m.a, m.b, m.c, m.d, m.e, m.f);
-}
-
-function parseSvg(value) {
-  if (value == null) return identity$3;
-  if (!svgNode) svgNode = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  svgNode.setAttribute("transform", value);
-  if (!(value = svgNode.transform.baseVal.consolidate())) return identity$3;
-  value = value.matrix;
-  return decompose(value.a, value.b, value.c, value.d, value.e, value.f);
-}
-
-function interpolateTransform(parse, pxComma, pxParen, degParen) {
-
-  function pop(s) {
-    return s.length ? s.pop() + " " : "";
-  }
-
-  function translate(xa, ya, xb, yb, s, q) {
-    if (xa !== xb || ya !== yb) {
-      var i = s.push("translate(", null, pxComma, null, pxParen);
-      q.push({i: i - 4, x: interpolateNumber(xa, xb)}, {i: i - 2, x: interpolateNumber(ya, yb)});
-    } else if (xb || yb) {
-      s.push("translate(" + xb + pxComma + yb + pxParen);
-    }
-  }
-
-  function rotate(a, b, s, q) {
-    if (a !== b) {
-      if (a - b > 180) b += 360; else if (b - a > 180) a += 360; // shortest path
-      q.push({i: s.push(pop(s) + "rotate(", null, degParen) - 2, x: interpolateNumber(a, b)});
-    } else if (b) {
-      s.push(pop(s) + "rotate(" + b + degParen);
-    }
-  }
-
-  function skewX(a, b, s, q) {
-    if (a !== b) {
-      q.push({i: s.push(pop(s) + "skewX(", null, degParen) - 2, x: interpolateNumber(a, b)});
-    } else if (b) {
-      s.push(pop(s) + "skewX(" + b + degParen);
-    }
-  }
-
-  function scale(xa, ya, xb, yb, s, q) {
-    if (xa !== xb || ya !== yb) {
-      var i = s.push(pop(s) + "scale(", null, ",", null, ")");
-      q.push({i: i - 4, x: interpolateNumber(xa, xb)}, {i: i - 2, x: interpolateNumber(ya, yb)});
-    } else if (xb !== 1 || yb !== 1) {
-      s.push(pop(s) + "scale(" + xb + "," + yb + ")");
-    }
-  }
-
-  return function(a, b) {
-    var s = [], // string constants and placeholders
-        q = []; // number interpolators
-    a = parse(a), b = parse(b);
-    translate(a.translateX, a.translateY, b.translateX, b.translateY, s, q);
-    rotate(a.rotate, b.rotate, s, q);
-    skewX(a.skewX, b.skewX, s, q);
-    scale(a.scaleX, a.scaleY, b.scaleX, b.scaleY, s, q);
-    a = b = null; // gc
-    return function(t) {
-      var i = -1, n = q.length, o;
-      while (++i < n) s[(o = q[i]).i] = o.x(t);
-      return s.join("");
-    };
-  };
-}
-
-var interpolateTransformCss = interpolateTransform(parseCss, "px, ", "px)", "deg)");
-var interpolateTransformSvg = interpolateTransform(parseSvg, ", ", ")", ")");
-
-var epsilon2 = 1e-12;
-
-function cosh(x) {
-  return ((x = Math.exp(x)) + 1 / x) / 2;
-}
-
-function sinh(x) {
-  return ((x = Math.exp(x)) - 1 / x) / 2;
-}
-
-function tanh(x) {
-  return ((x = Math.exp(2 * x)) - 1) / (x + 1);
-}
-
-var interpolateZoom = (function zoomRho(rho, rho2, rho4) {
-
-  // p0 = [ux0, uy0, w0]
-  // p1 = [ux1, uy1, w1]
-  function zoom(p0, p1) {
-    var ux0 = p0[0], uy0 = p0[1], w0 = p0[2],
-        ux1 = p1[0], uy1 = p1[1], w1 = p1[2],
-        dx = ux1 - ux0,
-        dy = uy1 - uy0,
-        d2 = dx * dx + dy * dy,
-        i,
-        S;
-
-    // Special case for u0 ≅ u1.
-    if (d2 < epsilon2) {
-      S = Math.log(w1 / w0) / rho;
-      i = function(t) {
-        return [
-          ux0 + t * dx,
-          uy0 + t * dy,
-          w0 * Math.exp(rho * t * S)
-        ];
-      };
-    }
-
-    // General case.
-    else {
-      var d1 = Math.sqrt(d2),
-          b0 = (w1 * w1 - w0 * w0 + rho4 * d2) / (2 * w0 * rho2 * d1),
-          b1 = (w1 * w1 - w0 * w0 - rho4 * d2) / (2 * w1 * rho2 * d1),
-          r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0),
-          r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
-      S = (r1 - r0) / rho;
-      i = function(t) {
-        var s = t * S,
-            coshr0 = cosh(r0),
-            u = w0 / (rho2 * d1) * (coshr0 * tanh(rho * s + r0) - sinh(r0));
-        return [
-          ux0 + u * dx,
-          uy0 + u * dy,
-          w0 * coshr0 / cosh(rho * s + r0)
-        ];
-      };
-    }
-
-    i.duration = S * 1000 * rho / Math.SQRT2;
-
-    return i;
-  }
-
-  zoom.rho = function(_) {
-    var _1 = Math.max(1e-3, +_), _2 = _1 * _1, _4 = _2 * _2;
-    return zoomRho(_1, _2, _4);
-  };
-
-  return zoom;
-})(Math.SQRT2, 2, 4);
-
-function cubehelix(hue) {
-  return (function cubehelixGamma(y) {
-    y = +y;
-
-    function cubehelix(start, end) {
-      var h = hue((start = cubehelix$1(start)).h, (end = cubehelix$1(end)).h),
-          s = nogamma(start.s, end.s),
-          l = nogamma(start.l, end.l),
-          opacity = nogamma(start.opacity, end.opacity);
-      return function(t) {
-        start.h = h(t);
-        start.s = s(t);
-        start.l = l(Math.pow(t, y));
-        start.opacity = opacity(t);
-        return start + "";
-      };
-    }
-
-    cubehelix.gamma = cubehelixGamma;
-
-    return cubehelix;
-  })(1);
-}
-
-cubehelix(hue);
-var cubehelixLong = cubehelix(nogamma);
-
-function quantize(interpolator, n) {
-  var samples = new Array(n);
-  for (var i = 0; i < n; ++i) samples[i] = interpolator(i / (n - 1));
-  return samples;
-}
-
-function constants(x) {
-  return function() {
-    return x;
-  };
-}
-
-function number(x) {
-  return +x;
-}
-
-var unit = [0, 1];
-
-function identity$2(x) {
-  return x;
-}
-
-function normalize(a, b) {
-  return (b -= (a = +a))
-      ? function(x) { return (x - a) / b; }
-      : constants(isNaN(b) ? NaN : 0.5);
-}
-
-function clamper(a, b) {
-  var t;
-  if (a > b) t = a, a = b, b = t;
-  return function(x) { return Math.max(a, Math.min(b, x)); };
-}
-
-// normalize(a, b)(x) takes a domain value x in [a,b] and returns the corresponding parameter t in [0,1].
-// interpolate(a, b)(t) takes a parameter t in [0,1] and returns the corresponding range value x in [a,b].
-function bimap(domain, range, interpolate) {
-  var d0 = domain[0], d1 = domain[1], r0 = range[0], r1 = range[1];
-  if (d1 < d0) d0 = normalize(d1, d0), r0 = interpolate(r1, r0);
-  else d0 = normalize(d0, d1), r0 = interpolate(r0, r1);
-  return function(x) { return r0(d0(x)); };
-}
-
-function polymap(domain, range, interpolate) {
-  var j = Math.min(domain.length, range.length) - 1,
-      d = new Array(j),
-      r = new Array(j),
-      i = -1;
-
-  // Reverse descending domains.
-  if (domain[j] < domain[0]) {
-    domain = domain.slice().reverse();
-    range = range.slice().reverse();
-  }
-
-  while (++i < j) {
-    d[i] = normalize(domain[i], domain[i + 1]);
-    r[i] = interpolate(range[i], range[i + 1]);
-  }
-
-  return function(x) {
-    var i = bisect(domain, x, 1, j) - 1;
-    return r[i](d[i](x));
-  };
-}
-
-function copy$1(source, target) {
-  return target
-      .domain(source.domain())
-      .range(source.range())
-      .interpolate(source.interpolate())
-      .clamp(source.clamp())
-      .unknown(source.unknown());
-}
-
-function transformer$1() {
-  var domain = unit,
-      range = unit,
-      interpolate = interpolate$1,
-      transform,
-      untransform,
-      unknown,
-      clamp = identity$2,
-      piecewise,
-      output,
-      input;
-
-  function rescale() {
-    var n = Math.min(domain.length, range.length);
-    if (clamp !== identity$2) clamp = clamper(domain[0], domain[n - 1]);
-    piecewise = n > 2 ? polymap : bimap;
-    output = input = null;
-    return scale;
-  }
-
-  function scale(x) {
-    return x == null || isNaN(x = +x) ? unknown : (output || (output = piecewise(domain.map(transform), range, interpolate)))(transform(clamp(x)));
-  }
-
-  scale.invert = function(y) {
-    return clamp(untransform((input || (input = piecewise(range, domain.map(transform), interpolateNumber)))(y)));
-  };
-
-  scale.domain = function(_) {
-    return arguments.length ? (domain = Array.from(_, number), rescale()) : domain.slice();
-  };
-
-  scale.range = function(_) {
-    return arguments.length ? (range = Array.from(_), rescale()) : range.slice();
-  };
-
-  scale.rangeRound = function(_) {
-    return range = Array.from(_), interpolate = interpolateRound, rescale();
-  };
-
-  scale.clamp = function(_) {
-    return arguments.length ? (clamp = _ ? true : identity$2, rescale()) : clamp !== identity$2;
-  };
-
-  scale.interpolate = function(_) {
-    return arguments.length ? (interpolate = _, rescale()) : interpolate;
-  };
-
-  scale.unknown = function(_) {
-    return arguments.length ? (unknown = _, scale) : unknown;
-  };
-
-  return function(t, u) {
-    transform = t, untransform = u;
-    return rescale();
-  };
-}
-
-function continuous() {
-  return transformer$1()(identity$2, identity$2);
-}
-
-function formatDecimal(x) {
-  return Math.abs(x = Math.round(x)) >= 1e21
-      ? x.toLocaleString("en").replace(/,/g, "")
-      : x.toString(10);
-}
-
-// Computes the decimal coefficient and exponent of the specified number x with
-// significant digits p, where x is positive and p is in [1, 21] or undefined.
-// For example, formatDecimalParts(1.23) returns ["123", 0].
-function formatDecimalParts(x, p) {
-  if (!isFinite(x) || x === 0) return null; // NaN, ±Infinity, ±0
-  var i = (x = p ? x.toExponential(p - 1) : x.toExponential()).indexOf("e"), coefficient = x.slice(0, i);
-
-  // The string returned by toExponential either has the form \d\.\d+e[-+]\d+
-  // (e.g., 1.2e+3) or the form \de[-+]\d+ (e.g., 1e+3).
-  return [
-    coefficient.length > 1 ? coefficient[0] + coefficient.slice(2) : coefficient,
-    +x.slice(i + 1)
-  ];
-}
-
-function exponent(x) {
-  return x = formatDecimalParts(Math.abs(x)), x ? x[1] : NaN;
-}
-
-function formatGroup(grouping, thousands) {
-  return function(value, width) {
-    var i = value.length,
-        t = [],
-        j = 0,
-        g = grouping[0],
-        length = 0;
-
-    while (i > 0 && g > 0) {
-      if (length + g + 1 > width) g = Math.max(1, width - length);
-      t.push(value.substring(i -= g, i + g));
-      if ((length += g + 1) > width) break;
-      g = grouping[j = (j + 1) % grouping.length];
-    }
-
-    return t.reverse().join(thousands);
-  };
-}
-
-function formatNumerals(numerals) {
-  return function(value) {
-    return value.replace(/[0-9]/g, function(i) {
-      return numerals[+i];
-    });
-  };
-}
-
-// [[fill]align][sign][symbol][0][width][,][.precision][~][type]
-var re = /^(?:(.)?([<>=^]))?([+\-( ])?([$#])?(0)?(\d+)?(,)?(\.\d+)?(~)?([a-z%])?$/i;
-
-function formatSpecifier(specifier) {
-  if (!(match = re.exec(specifier))) throw new Error("invalid format: " + specifier);
-  var match;
-  return new FormatSpecifier({
-    fill: match[1],
-    align: match[2],
-    sign: match[3],
-    symbol: match[4],
-    zero: match[5],
-    width: match[6],
-    comma: match[7],
-    precision: match[8] && match[8].slice(1),
-    trim: match[9],
-    type: match[10]
-  });
-}
-
-formatSpecifier.prototype = FormatSpecifier.prototype; // instanceof
-
-function FormatSpecifier(specifier) {
-  this.fill = specifier.fill === undefined ? " " : specifier.fill + "";
-  this.align = specifier.align === undefined ? ">" : specifier.align + "";
-  this.sign = specifier.sign === undefined ? "-" : specifier.sign + "";
-  this.symbol = specifier.symbol === undefined ? "" : specifier.symbol + "";
-  this.zero = !!specifier.zero;
-  this.width = specifier.width === undefined ? undefined : +specifier.width;
-  this.comma = !!specifier.comma;
-  this.precision = specifier.precision === undefined ? undefined : +specifier.precision;
-  this.trim = !!specifier.trim;
-  this.type = specifier.type === undefined ? "" : specifier.type + "";
-}
-
-FormatSpecifier.prototype.toString = function() {
-  return this.fill
-      + this.align
-      + this.sign
-      + this.symbol
-      + (this.zero ? "0" : "")
-      + (this.width === undefined ? "" : Math.max(1, this.width | 0))
-      + (this.comma ? "," : "")
-      + (this.precision === undefined ? "" : "." + Math.max(0, this.precision | 0))
-      + (this.trim ? "~" : "")
-      + this.type;
-};
-
-// Trims insignificant zeros, e.g., replaces 1.2000k with 1.2k.
-function formatTrim(s) {
-  out: for (var n = s.length, i = 1, i0 = -1, i1; i < n; ++i) {
-    switch (s[i]) {
-      case ".": i0 = i1 = i; break;
-      case "0": if (i0 === 0) i0 = i; i1 = i; break;
-      default: if (!+s[i]) break out; if (i0 > 0) i0 = 0; break;
-    }
-  }
-  return i0 > 0 ? s.slice(0, i0) + s.slice(i1 + 1) : s;
-}
-
-var prefixExponent;
-
-function formatPrefixAuto(x, p) {
-  var d = formatDecimalParts(x, p);
-  if (!d) return prefixExponent = undefined, x.toPrecision(p);
-  var coefficient = d[0],
-      exponent = d[1],
-      i = exponent - (prefixExponent = Math.max(-8, Math.min(8, Math.floor(exponent / 3))) * 3) + 1,
-      n = coefficient.length;
-  return i === n ? coefficient
-      : i > n ? coefficient + new Array(i - n + 1).join("0")
-      : i > 0 ? coefficient.slice(0, i) + "." + coefficient.slice(i)
-      : "0." + new Array(1 - i).join("0") + formatDecimalParts(x, Math.max(0, p + i - 1))[0]; // less than 1y!
-}
-
-function formatRounded(x, p) {
-  var d = formatDecimalParts(x, p);
-  if (!d) return x + "";
-  var coefficient = d[0],
-      exponent = d[1];
-  return exponent < 0 ? "0." + new Array(-exponent).join("0") + coefficient
-      : coefficient.length > exponent + 1 ? coefficient.slice(0, exponent + 1) + "." + coefficient.slice(exponent + 1)
-      : coefficient + new Array(exponent - coefficient.length + 2).join("0");
-}
-
-var formatTypes = {
-  "%": (x, p) => (x * 100).toFixed(p),
-  "b": (x) => Math.round(x).toString(2),
-  "c": (x) => x + "",
-  "d": formatDecimal,
-  "e": (x, p) => x.toExponential(p),
-  "f": (x, p) => x.toFixed(p),
-  "g": (x, p) => x.toPrecision(p),
-  "o": (x) => Math.round(x).toString(8),
-  "p": (x, p) => formatRounded(x * 100, p),
-  "r": formatRounded,
-  "s": formatPrefixAuto,
-  "X": (x) => Math.round(x).toString(16).toUpperCase(),
-  "x": (x) => Math.round(x).toString(16)
-};
-
-function identity$1(x) {
-  return x;
-}
-
-var map = Array.prototype.map,
-    prefixes = ["y","z","a","f","p","n","µ","m","","k","M","G","T","P","E","Z","Y"];
-
-function formatLocale(locale) {
-  var group = locale.grouping === undefined || locale.thousands === undefined ? identity$1 : formatGroup(map.call(locale.grouping, Number), locale.thousands + ""),
-      currencyPrefix = locale.currency === undefined ? "" : locale.currency[0] + "",
-      currencySuffix = locale.currency === undefined ? "" : locale.currency[1] + "",
-      decimal = locale.decimal === undefined ? "." : locale.decimal + "",
-      numerals = locale.numerals === undefined ? identity$1 : formatNumerals(map.call(locale.numerals, String)),
-      percent = locale.percent === undefined ? "%" : locale.percent + "",
-      minus = locale.minus === undefined ? "−" : locale.minus + "",
-      nan = locale.nan === undefined ? "NaN" : locale.nan + "";
-
-  function newFormat(specifier, options) {
-    specifier = formatSpecifier(specifier);
-
-    var fill = specifier.fill,
-        align = specifier.align,
-        sign = specifier.sign,
-        symbol = specifier.symbol,
-        zero = specifier.zero,
-        width = specifier.width,
-        comma = specifier.comma,
-        precision = specifier.precision,
-        trim = specifier.trim,
-        type = specifier.type;
-
-    // The "n" type is an alias for ",g".
-    if (type === "n") comma = true, type = "g";
-
-    // The "" type, and any invalid type, is an alias for ".12~g".
-    else if (!formatTypes[type]) precision === undefined && (precision = 12), trim = true, type = "g";
-
-    // If zero fill is specified, padding goes after sign and before digits.
-    if (zero || (fill === "0" && align === "=")) zero = true, fill = "0", align = "=";
-
-    // Compute the prefix and suffix.
-    // For SI-prefix, the suffix is lazily computed.
-    var prefix = (options && options.prefix !== undefined ? options.prefix : "") + (symbol === "$" ? currencyPrefix : symbol === "#" && /[boxX]/.test(type) ? "0" + type.toLowerCase() : ""),
-        suffix = (symbol === "$" ? currencySuffix : /[%p]/.test(type) ? percent : "") + (options && options.suffix !== undefined ? options.suffix : "");
-
-    // What format function should we use?
-    // Is this an integer type?
-    // Can this type generate exponential notation?
-    var formatType = formatTypes[type],
-        maybeSuffix = /[defgprs%]/.test(type);
-
-    // Set the default precision if not specified,
-    // or clamp the specified precision to the supported range.
-    // For significant precision, it must be in [1, 21].
-    // For fixed precision, it must be in [0, 20].
-    precision = precision === undefined ? 6
-        : /[gprs]/.test(type) ? Math.max(1, Math.min(21, precision))
-        : Math.max(0, Math.min(20, precision));
-
-    function format(value) {
-      var valuePrefix = prefix,
-          valueSuffix = suffix,
-          i, n, c;
-
-      if (type === "c") {
-        valueSuffix = formatType(value) + valueSuffix;
-        value = "";
-      } else {
-        value = +value;
-
-        // Determine the sign. -0 is not less than 0, but 1 / -0 is!
-        var valueNegative = value < 0 || 1 / value < 0;
-
-        // Perform the initial formatting.
-        value = isNaN(value) ? nan : formatType(Math.abs(value), precision);
-
-        // Trim insignificant zeros.
-        if (trim) value = formatTrim(value);
-
-        // If a negative value rounds to zero after formatting, and no explicit positive sign is requested, hide the sign.
-        if (valueNegative && +value === 0 && sign !== "+") valueNegative = false;
-
-        // Compute the prefix and suffix.
-        valuePrefix = (valueNegative ? (sign === "(" ? sign : minus) : sign === "-" || sign === "(" ? "" : sign) + valuePrefix;
-        valueSuffix = (type === "s" && !isNaN(value) && prefixExponent !== undefined ? prefixes[8 + prefixExponent / 3] : "") + valueSuffix + (valueNegative && sign === "(" ? ")" : "");
-
-        // Break the formatted value into the integer “value” part that can be
-        // grouped, and fractional or exponential “suffix” part that is not.
-        if (maybeSuffix) {
-          i = -1, n = value.length;
-          while (++i < n) {
-            if (c = value.charCodeAt(i), 48 > c || c > 57) {
-              valueSuffix = (c === 46 ? decimal + value.slice(i + 1) : value.slice(i)) + valueSuffix;
-              value = value.slice(0, i);
-              break;
-            }
-          }
-        }
-      }
-
-      // If the fill character is not "0", grouping is applied before padding.
-      if (comma && !zero) value = group(value, Infinity);
-
-      // Compute the padding.
-      var length = valuePrefix.length + value.length + valueSuffix.length,
-          padding = length < width ? new Array(width - length + 1).join(fill) : "";
-
-      // If the fill character is "0", grouping is applied after padding.
-      if (comma && zero) value = group(padding + value, padding.length ? width - valueSuffix.length : Infinity), padding = "";
-
-      // Reconstruct the final output based on the desired alignment.
-      switch (align) {
-        case "<": value = valuePrefix + value + valueSuffix + padding; break;
-        case "=": value = valuePrefix + padding + value + valueSuffix; break;
-        case "^": value = padding.slice(0, length = padding.length >> 1) + valuePrefix + value + valueSuffix + padding.slice(length); break;
-        default: value = padding + valuePrefix + value + valueSuffix; break;
-      }
-
-      return numerals(value);
-    }
-
-    format.toString = function() {
-      return specifier + "";
-    };
-
-    return format;
-  }
-
-  function formatPrefix(specifier, value) {
-    var e = Math.max(-8, Math.min(8, Math.floor(exponent(value) / 3))) * 3,
-        k = Math.pow(10, -e),
-        f = newFormat((specifier = formatSpecifier(specifier), specifier.type = "f", specifier), {suffix: prefixes[8 + e / 3]});
-    return function(value) {
-      return f(k * value);
-    };
-  }
-
-  return {
-    format: newFormat,
-    formatPrefix: formatPrefix
-  };
-}
-
-var locale;
-var format;
-var formatPrefix;
-
-defaultLocale({
-  thousands: ",",
-  grouping: [3],
-  currency: ["$", ""]
-});
-
-function defaultLocale(definition) {
-  locale = formatLocale(definition);
-  format = locale.format;
-  formatPrefix = locale.formatPrefix;
-  return locale;
-}
-
-function precisionFixed(step) {
-  return Math.max(0, -exponent(Math.abs(step)));
-}
-
-function precisionPrefix(step, value) {
-  return Math.max(0, Math.max(-8, Math.min(8, Math.floor(exponent(value) / 3))) * 3 - exponent(Math.abs(step)));
-}
-
-function precisionRound(step, max) {
-  step = Math.abs(step), max = Math.abs(max) - step;
-  return Math.max(0, exponent(max) - exponent(step)) + 1;
-}
-
-function tickFormat(start, stop, count, specifier) {
-  var step = tickStep(start, stop, count),
-      precision;
-  specifier = formatSpecifier(specifier == null ? ",f" : specifier);
-  switch (specifier.type) {
-    case "s": {
-      var value = Math.max(Math.abs(start), Math.abs(stop));
-      if (specifier.precision == null && !isNaN(precision = precisionPrefix(step, value))) specifier.precision = precision;
-      return formatPrefix(specifier, value);
-    }
-    case "":
-    case "e":
-    case "g":
-    case "p":
-    case "r": {
-      if (specifier.precision == null && !isNaN(precision = precisionRound(step, Math.max(Math.abs(start), Math.abs(stop))))) specifier.precision = precision - (specifier.type === "e");
-      break;
-    }
-    case "f":
-    case "%": {
-      if (specifier.precision == null && !isNaN(precision = precisionFixed(step))) specifier.precision = precision - (specifier.type === "%") * 2;
-      break;
-    }
-  }
-  return format(specifier);
-}
-
-function linearish(scale) {
-  var domain = scale.domain;
-
-  scale.ticks = function(count) {
-    var d = domain();
-    return ticks(d[0], d[d.length - 1], count == null ? 10 : count);
-  };
-
-  scale.tickFormat = function(count, specifier) {
-    var d = domain();
-    return tickFormat(d[0], d[d.length - 1], count == null ? 10 : count, specifier);
-  };
-
-  scale.nice = function(count) {
-    if (count == null) count = 10;
-
-    var d = domain();
-    var i0 = 0;
-    var i1 = d.length - 1;
-    var start = d[i0];
-    var stop = d[i1];
-    var prestep;
-    var step;
-    var maxIter = 10;
-
-    if (stop < start) {
-      step = start, start = stop, stop = step;
-      step = i0, i0 = i1, i1 = step;
-    }
-
-    while (maxIter-- > 0) {
-      step = tickIncrement(start, stop, count);
-      if (step === prestep) {
-        d[i0] = start;
-        d[i1] = stop;
-        return domain(d);
-      } else if (step > 0) {
-        start = Math.floor(start / step) * step;
-        stop = Math.ceil(stop / step) * step;
-      } else if (step < 0) {
-        start = Math.ceil(start * step) / step;
-        stop = Math.floor(stop * step) / step;
-      } else {
-        break;
-      }
-      prestep = step;
-    }
-
-    return scale;
-  };
-
-  return scale;
-}
-
-function linear() {
-  var scale = continuous();
-
-  scale.copy = function() {
-    return copy$1(scale, linear());
-  };
-
-  initRange.apply(scale, arguments);
-
-  return linearish(scale);
-}
-
-function transformer() {
-  var x0 = 0,
-      x1 = 1,
-      t0,
-      t1,
-      k10,
-      transform,
-      interpolator = identity$2,
-      clamp = false,
-      unknown;
-
-  function scale(x) {
-    return x == null || isNaN(x = +x) ? unknown : interpolator(k10 === 0 ? 0.5 : (x = (transform(x) - t0) * k10, clamp ? Math.max(0, Math.min(1, x)) : x));
-  }
-
-  scale.domain = function(_) {
-    return arguments.length ? ([x0, x1] = _, t0 = transform(x0 = +x0), t1 = transform(x1 = +x1), k10 = t0 === t1 ? 0 : 1 / (t1 - t0), scale) : [x0, x1];
-  };
-
-  scale.clamp = function(_) {
-    return arguments.length ? (clamp = !!_, scale) : clamp;
-  };
-
-  scale.interpolator = function(_) {
-    return arguments.length ? (interpolator = _, scale) : interpolator;
-  };
-
-  function range(interpolate) {
-    return function(_) {
-      var r0, r1;
-      return arguments.length ? ([r0, r1] = _, interpolator = interpolate(r0, r1), scale) : [interpolator(0), interpolator(1)];
-    };
-  }
-
-  scale.range = range(interpolate$1);
-
-  scale.rangeRound = range(interpolateRound);
-
-  scale.unknown = function(_) {
-    return arguments.length ? (unknown = _, scale) : unknown;
-  };
-
-  return function(t) {
-    transform = t, t0 = t(x0), t1 = t(x1), k10 = t0 === t1 ? 0 : 1 / (t1 - t0);
-    return scale;
-  };
-}
-
-function copy(source, target) {
-  return target
-      .domain(source.domain())
-      .interpolator(source.interpolator())
-      .clamp(source.clamp())
-      .unknown(source.unknown());
-}
-
-function sequential$1() {
-  var scale = linearish(transformer()(identity$2));
-
-  scale.copy = function() {
-    return copy(scale, sequential$1());
-  };
-
-  return initInterpolator.apply(scale, arguments);
-}
-
-const sequential = ["#f7fbff", "#08306b"];
-const categorical = ["#4477aa", "#ee6677", "#228833", "#ccbb44", "#66ccee", "#aa3377", "#bbbbbb"];
-const ANNOTATION_DEFAULTS = Object.freeze({ cellWidth: 32, cellHeight: 20, gap: 24,
-  titleFontSize: 10, columnFontSize: 10, labelFontSize: 10, headingRotation: -60, missingColour: "#eeeeee",
-  cellGap: 0, cellBorderWidth: 0, cellBorderColour: "#ffffff", width: 120, colour: "#267c9e" });
-const ANNOTATION_PALETTES = {
-  Blue: sequential,
-  "Blue–red": ["#2166ac", "#f7f7f7", "#b2182b"],
-  Viridis: ["#440154", "#21918c", "#fde725"],
-  Qualitative: categorical,
-};
-
-// Validate at the JSON boundary; renderers only consume projected records.
-function validateAnnotationPanels(panels, clusters, { previousPanels = null, tree = null } = {}) {
-  if (panels == null) return;
-  const fail = (message) => { throw new TypeError(`Invalid annotationPanels: ${message}`); };
-  if (!Array.isArray(panels)) fail("expected an array.");
-  const ids = new Set(), previous = new Map(previousPanels?.map((panel) => [panel.uid, panel]));
-  let clusterIds;
-  for (const panel of panels) {
-    if (!panel || typeof panel !== "object") fail("each panel must be an object.");
-    if (typeof panel.uid !== "string" || !panel.uid.trim() || ids.has(panel.uid)) fail("panels require unique, non-empty uid strings.");
-    ids.add(panel.uid);
-    const before = previous.get(panel.uid);
-    if (before === panel) continue;
-    if (!["heatmap", "bar", "groups"].includes(panel.type)) fail(`unsupported type for '${panel.uid}'; expected heatmap, bar or groups.`);
-    if (panel.title != null && typeof panel.title !== "string") fail("title must be text.");
-    for (const key of ["show", "showKey", "showColumnLabels", "showYAxisLine", "showXGridLines"]) {
-      if (panel[key] !== undefined && typeof panel[key] !== "boolean") fail(`${key} must be a boolean.`);
-    }
-    if (panel.tickStep != null && (!Number.isFinite(panel.tickStep) || panel.tickStep <= 0)) fail("tickStep must be positive, or null for automatic ticks.");
-    if (panel.headingRotation !== undefined && (!Number.isFinite(panel.headingRotation) || panel.headingRotation < -90 || panel.headingRotation > 0)) fail("headingRotation must be between -90 and 0 degrees.");
-    for (const key of ["cellWidth", "cellHeight", "titleFontSize", "columnFontSize", "labelFontSize", "width"]) {
-      if (panel[key] !== undefined && (!Number.isFinite(panel[key]) || panel[key] <= 0)) fail(`${key} must be positive.`);
-    }
-    if (panel.gap !== undefined && (!Number.isFinite(panel.gap) || panel.gap < 0)) fail("gap must be non-negative.");
-    for (const key of ["cellGap", "cellBorderWidth"]) {
-      if (panel[key] !== undefined && (!Number.isFinite(panel[key]) || panel[key] < 0)) fail(`${key} must be non-negative.`);
-    }
-    if ((panel.cellGap ?? 0) >= Math.min(panel.cellWidth ?? ANNOTATION_DEFAULTS.cellWidth,
-      panel.cellHeight ?? ANNOTATION_DEFAULTS.cellHeight)) fail("cellGap must be smaller than cellWidth and cellHeight.");
-    if (panel.cellBorderColour !== undefined && (typeof panel.cellBorderColour !== "string" || !color(panel.cellBorderColour))) fail("cellBorderColour must be a CSS colour.");
-    if (panel.colour !== undefined && (typeof panel.colour !== "string" || !color(panel.colour))) fail("colour must be a CSS colour.");
-    if (panel.type === "groups") {
-      clusterIds ??= new Set(clusters.map((cluster) => cluster.uid));
-      validateGroupPanel(panel, clusterIds, tree, fail);
-      continue;
-    }
-    if (!Array.isArray(panel.columns) || !panel.columns.length ||
-        panel.columns.some((column) => typeof column !== "string" || !column.trim()) ||
-        new Set(panel.columns).size !== panel.columns.length) fail("columns must be unique, non-empty strings.");
-    if (panel.type === "bar" && panel.columns.length !== 1) fail("bar panels require exactly one column.");
-    if (!panel.values || typeof panel.values !== "object" || Array.isArray(panel.values)) fail("values must map cluster IDs to row arrays.");
-    const scale = panel.scale ?? {};
-    if (!scale || typeof scale !== "object" || Array.isArray(scale)) fail("scale must be an object.");
-    const type = scale.type ?? "continuous";
-    if (panel.type === "bar" && type !== "continuous") fail("bar panels require a continuous scale.");
-    if (!["continuous", "categorical"].includes(type)) fail("scale.type must be continuous or categorical.");
-    if (scale.colours !== undefined && (!Array.isArray(scale.colours) || !scale.colours.length ||
-        scale.colours.some((value) => typeof value !== "string" || !color(value)))) fail("scale.colours must contain valid CSS colours.");
-    if (type === "continuous" && scale.colours?.length < 2) fail("continuous scales need at least two colours.");
-    if (panel.missingColour !== undefined && (typeof panel.missingColour !== "string" || !color(panel.missingColour))) fail("missingColour must be a CSS colour.");
-    if (scale.domain !== undefined) {
-      if (!Array.isArray(scale.domain)) fail("scale.domain must be an array.");
-      if (type === "continuous" && (scale.domain.length !== 2 || !scale.domain.every(Number.isFinite) || scale.domain[0] >= scale.domain[1])) fail("continuous domain must be [min, max] with min < max.");
-      if (panel.type === "bar" && (scale.domain[0] > 0 || scale.domain[1] < 0)) fail("bar domains must include zero.");
-      if (type === "categorical" && (scale.domain.some((value) => typeof value !== "string") || new Set(scale.domain).size !== scale.domain.length)) fail("categorical domain must contain unique strings.");
-    }
-    // Presentation changes leave the matrix valid unless they change its
-    // shape, value type or allowed categories. JSON loading always checks it.
-    const oldScale = before?.scale ?? {};
-    const sameCategories = sameArray(oldScale.domain, scale.domain);
-    const sameValueRules = before?.columns?.length === panel.columns.length &&
-      (oldScale.type ?? "continuous") === type && (type !== "categorical" || sameCategories);
-    if (!(before?.values === panel.values && sameValueRules)) {
-      clusterIds ??= new Set(clusters.map((cluster) => cluster.uid));
-      const categories = type === "categorical" && scale.domain ? new Set(scale.domain) : null;
-      for (const [uid, values] of Object.entries(panel.values)) {
-        if (!clusterIds.has(uid)) fail(`unknown cluster '${uid}'.`);
-        if (sameValueRules && before.values[uid] === values) continue;
-        if (!Array.isArray(values) || values.length !== panel.columns.length) fail(`row '${uid}' must have one value per column.`);
-        for (const value of values) {
-          if (value === null) continue;
-          if (type === "continuous" ? !Number.isFinite(value) : typeof value !== "string") fail(`invalid ${type} value in row '${uid}'.`);
-          if (categories && !categories.has(value)) fail(`category '${value}' is absent from scale.domain.`);
-        }
-      }
-    }
-    if (panel.type === "bar" && panel.tickStep != null) barTicks(resolveAnnotationScale(panel).domain, panel.width ?? ANNOTATION_DEFAULTS.width, panel.tickStep);
-  }
-}
-
-function barTicks(domain, width, step) {
-  if (step == null) return linear().domain(domain).ticks(Math.max(2, Math.min(6, Math.floor(width / 40))));
-  const [min, max] = domain.map((value) => value / step);
-  const tolerance = Number.EPSILON * Math.max(1, Math.abs(min), Math.abs(max)) * 4;
-  const first = Math.ceil(min - tolerance), count = Math.floor(max + tolerance) - first + 1;
-  if (!Number.isSafeInteger(count) || count > 1000) throw new TypeError("Invalid annotationPanels: tickStep is too small for this range (maximum 1000 ticks).");
-  return Array.from({ length: count }, (_, i) => Number(((first + i) * step).toPrecision(15)));
-}
-
-const numberLabel = (value) => Number(value.toPrecision(3)).toString();
-const text = (value, x, y, extra = {}) => ({ text: String(value), x, y, anchor: "start", ...extra });
-
-/** Right edge of scale/identity decorations; gene legends are placed separately. */
-function annotationChromeRightEdge(chrome, measureText = null) {
-  let right = -Infinity;
-  const bar = chrome?.scaleBar, identity = chrome?.colourBar;
-  if (bar?.visible) {
-    const label = textBounds(bar.label, { fontSize: bar.fontSize, fontFamily: bar.fontFamily, anchor: "middle" }, measureText);
-    right = Math.max(right, bar.position.x + bar.length + (bar.strokeWidth || 0) / 2,
-      bar.position.x + bar.length / 2 + label.maxX);
-  }
-  if (identity?.visible) {
-    const label = textBounds(identity.label, { fontSize: identity.fontSize, fontFamily: identity.fontFamily, anchor: "middle" }, measureText);
-    const start = textBounds(identity.startLabel, { fontSize: identity.fontSize, fontFamily: identity.fontFamily }, measureText);
-    right = Math.max(right, identity.position.x + identity.width + 0.5,
-      identity.position.x + identity.width / 2 + label.maxX, identity.position.x + start.maxX);
-  }
-  return right;
-}
-
-/** Visible legend footprint; column spacing is not trailing figure padding. */
-function legendContentBounds(legend, measureText = null) {
-  const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
-  const include = (minX, maxX, minY, maxY) => {
-    bounds.minX = Math.min(bounds.minX, minX); bounds.maxX = Math.max(bounds.maxX, maxX);
-    bounds.minY = Math.min(bounds.minY, minY); bounds.maxY = Math.max(bounds.maxY, maxY);
-  };
-  if (!legend.visible || !legend.items.length) return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-  for (const heading of legend.headings || []) {
-    const box = textBounds(heading.label, { fontSize: legend.fontSize, fontFamily: legend.fontFamily, baseline: "middle" }, measureText);
-    include(heading.x + box.minX, heading.x + box.maxX, heading.y + box.minY, heading.y + box.maxY);
-  }
-  for (const item of legend.items) {
-    const symbol = (item.symbol || legend.symbol).bounds;
-    include(item.x + symbol.minX, item.x + symbol.maxX, item.y + symbol.minY, item.y + symbol.maxY);
-    const addText = (value, fontSize, y) => {
-      if (!value) return;
-      const text = textBounds(value, { fontSize, fontFamily: legend.fontFamily, baseline: "middle" }, measureText);
-      include(item.x + item.textX + text.minX, item.x + item.textX + text.maxX,
-        item.y + y + text.minY, item.y + y + text.maxY);
-    };
-    addText(item.label, item.fontSize || legend.fontSize, item.textY);
-    addText(item.subtitle, legend.subtitleFontSize, item.subtitleY);
-  }
-  return bounds;
-}
-
-/** Top ink extent relative to a legend's origin, including tall text/subtitles. */
-function legendTopExtent(legend, measureText = null) {
-  return Math.min(0, legendContentBounds(legend, measureText).minY);
-}
-
-// Values are replaced at data boundaries and shared by presentation edits.
-// Retain only their inferred domain, not a second flattened copy of the matrix.
-const domainCache = new WeakMap();
-function inferredDomain(values, type, isBar) {
-  let cached = domainCache.get(values);
-  if (!cached) { cached = {}; domainCache.set(values, cached); }
-  const key = type === "categorical" ? "categories" : isBar ? "bars" : "numeric";
-  if (cached[key]) return cached[key];
-  const categories = new Set();
-  let min = Infinity, max = -Infinity, count = 0;
-  for (const row of Object.values(values)) for (const value of row) {
-    if (value === null) continue;
-    count++;
-    if (type === "categorical") categories.add(value);
-    else { min = Math.min(min, value); max = Math.max(max, value); }
-  }
-  if (isBar) { min = Math.min(0, min); max = Math.max(0, max); }
-  return cached[key] = type === "categorical" ? [...categories]
-    : !count || isBar && min === max ? [0, 1]
-    : min === max ? [min - 0.5, max + 0.5] : [min, max];
-}
-
-/** Resolve scales identically for layout and the appearance editor. */
-function resolveAnnotationScale(source) {
-  const scale = source.scale ?? {}, type = scale.type ?? "continuous";
-  const domain = scale.domain ?? inferredDomain(source.values, type, source.type === "bar");
-  const colours = scale.colours ?? (type === "continuous" ? sequential : categorical);
-  const colour = type === "categorical"
-    ? ordinal(domain, colours).unknown(source.missingColour ?? "#eeeeee")
-    : linear().domain(colours.map((_, i) => domain[0] + (domain[1] - domain[0]) * i / (colours.length - 1))).range(colours).clamp(true);
-  return { type, domain, colours, colour };
-}
-
-// Draw the fill and a non-overlapping inset border ring using ordinary rects.
-// All backends consume the same primitives, including instanced WebGPU cells.
-function cellRectangles(rect, borderWidth, borderColour) {
-  const result = [rect];
-  const width = Math.min(borderWidth, rect.width / 2, rect.height / 2);
-  if (!width) return result;
-  const { x, y, width: w, height: h } = rect;
-  result.push(
-    { x, y, width: w, height: width, fill: borderColour },
-    { x, y: y + h - width, width: w, height: width, fill: borderColour },
-  );
-  if (h > width * 2) result.push(
-    { x, y: y + width, width, height: h - width * 2, fill: borderColour },
-    { x: x + w - width, y: y + width, width, height: h - width * 2, fill: borderColour },
-  );
-  return result;
-}
-
-function barRectangles(value, position, width, height, fill, missingColour, borderWidth, borderColour) {
-  const zero = position(0);
-  if (value === null) {
-    const markerWidth = Math.min(6, width);
-    return [{ x: Math.max(0, Math.min(width - markerWidth, zero - markerWidth / 2)),
-      y: -height / 2, width: markerWidth, height, fill: missingColour }];
-  }
-  const end = position(value);
-  // The baseline remains visible for zero values and when bars are narrower
-  // than a pixel. It is a rectangle, so all renderers share its geometry.
-  const rects = [{ x: Math.max(0, Math.min(width - Math.min(1, width), zero - 0.5)),
-    y: -height / 2, width: Math.min(1, width), height, fill: "#999999" }];
-  if (end !== zero) rects.push(...cellRectangles({ x: Math.min(zero, end), y: -height / 2,
-    width: Math.abs(end - zero), height, fill }, borderWidth, borderColour));
-  return rects;
-}
-
-function sameCellStyle(before, after) {
-  return before && sameArray(before.columns, after.columns) &&
-    ["type", "width", "cellWidth", "cellHeight", "cellGap", "cellBorderWidth", "cellBorderColour", "colour", "missingColour"]
-      .every((field) => before[field] === after[field]) &&
-    before.scale?.type === after.scale?.type &&
-    sameArray(before.scale?.colours, after.scale?.colours);
-}
-
-function samePanelRows(panel, clusters) {
-  return panel?.rows.length === clusters.size && panel.rows.every((row) => clusters.has(row.uid));
-}
-
-function layoutMatrixPanel(source, clusters, { before, labelFontSize, columnFontSize, cellHeight, theme }) {
-  const isBar = source.type === "bar";
-  const cellWidth = isBar ? source.width ?? ANNOTATION_DEFAULTS.width : source.cellWidth ?? ANNOTATION_DEFAULTS.cellWidth;
-  const width = cellWidth * source.columns.length;
-  const { type, domain, colour } = resolveAnnotationScale(source);
-  const cellGap = isBar ? 0 : source.cellGap ?? ANNOTATION_DEFAULTS.cellGap;
-  const borderWidth = source.cellBorderWidth ?? ANNOTATION_DEFAULTS.cellBorderWidth;
-  const borderColour = source.cellBorderColour ?? ANNOTATION_DEFAULTS.cellBorderColour;
-  const missingColour = source.missingColour ?? theme?.missing ?? ANNOTATION_DEFAULTS.missingColour;
-  const position = isBar ? linear().domain(domain).range([0, width]).clamp(true) : null;
-  const reuseRows = sameCellStyle(before?.definition, source) && sameArray(before.domain, domain) &&
-    before.missingColour === missingColour;
-  const sameRows = samePanelRows(before, clusters);
-  const previousRows = reuseRows && (before.definition.values !== source.values || !sameRows)
-    ? new Map(before.rows.map((row) => [row.uid, row])) : null;
-  const rows = reuseRows && sameRows && before.definition.values === source.values ? before.rows : [...clusters.keys()].map((uid) => {
-    if (previousRows?.has(uid) && before.definition.values[uid] === source.values[uid]) return previousRows.get(uid);
-    return { uid, cells: source.columns.map((_, i) => {
-      const value = Object.hasOwn(source.values, uid) ? source.values[uid][i] : null;
-      const rect = { x: i * cellWidth + cellGap / 2, y: -cellHeight / 2 + cellGap / 2,
-        width: cellWidth - cellGap, height: cellHeight - cellGap,
-        fill: value === null ? missingColour : colour(value) };
-      return { ...rect, value, column: source.columns[i], columnIndex: i,
-        rects: isBar ? barRectangles(value, position, width, cellHeight,
-          source.colour ?? ANNOTATION_DEFAULTS.colour, missingColour,
-          borderWidth, borderColour) : cellRectangles(rect, borderWidth, borderColour) };
-    }) };
-  });
-  const rotation = source.headingRotation ?? (isBar ? 0 : ANNOTATION_DEFAULTS.headingRotation);
-  const header = source.showColumnLabels === false ? [] : source.columns.map((column, i) => text(column, isBar ? 0 : (i + 0.5) * cellWidth, 0, { rotation, fontSize: columnFontSize }));
-  const tickPositions = isBar ? barTicks(domain, width, source.tickStep) : [];
-  if (isBar && !tickPositions.includes(0)) tickPositions.push(0);
-  tickPositions.sort((a, b) => a - b);
-  const gridX = isBar ? tickPositions.map((value) => Math.max(0, Math.min(width - 1, position(value) - 0.5)))
-    : [];
-  const footer = [], key = [];
-  if (source.showKey !== false && isBar) {
-    key.push({ x: 0, y: 0, width, height: 1, fill: theme?.muted ?? "#555555" });
-    for (const [i, value] of tickPositions.entries()) {
-      const tickX = position(value);
-      key.push({ x: gridX[i], y: 0,
-        width: Math.min(1, width), height: 5, fill: theme?.muted ?? "#555555" });
-      footer.push(text(source.tickStep == null ? numberLabel(value) : String(value), tickX, labelFontSize + 9,
-        { anchor: tickX === 0 ? "start" : tickX === width ? "end" : "middle" }));
-    }
-  } else if (source.showKey !== false && type === "continuous") {
-    for (let i = 0; i < 32; i++) key.push({ x: i * width / 32, y: 0, width: width / 32 + 0.1, height: 8,
-      fill: colour(domain[0] + (domain[1] - domain[0]) * i / 31) });
-    footer.push(text(numberLabel(domain[0]), 0, 8 + labelFontSize + 3),
-      text(numberLabel(domain[1]), width, 8 + labelFontSize + 3, { anchor: "end" }));
-  } else if (source.showKey !== false) domain.forEach((category, i) => {
-    key.push({ x: 0, y: i * (labelFontSize + 6), width: 10, height: 10, fill: colour(category) });
-    footer.push(text(category, 15, i * (labelFontSize + 6) + 9));
-  });
-  for (const item of footer) item.fontSize = labelFontSize;
-  return { width, rows, header, footer, key, domain, missingColour, gridX };
-}
-
-const panelLayoutInputs = new WeakMap();
-
-/** Project JSON annotations once, using the same row coordinates as loci. */
-function layoutAnnotationPanels(definitions, clusters, bounds,
-  { fontFamily = "sans-serif", rowOffset = 0, anchorX = bounds?.maxX, measureText = null,
-    textMetricsRevision = 0, previousPanels = null, theme = null, tree = null } = {}) {
-  if (!definitions?.length || !bounds || !clusters.size) return [];
-  const previous = new Map(previousPanels?.map((panel) => [panel.uid, panel]));
-  let right = anchorX;
-  const panels = definitions.filter((source) => source.show !== false).map((source) => {
-    const before = previous.get(source.uid);
-    const inputs = panelLayoutInputs.get(before);
-    const place = (panel) => {
-      // x remains the origin of the data marks; gap separates full footprints.
-      const x = right + (source.gap ?? ANNOTATION_DEFAULTS.gap) - panel.horizontalBounds.minX;
-      const placed = panel.x === x ? panel : { ...panel, x };
-      right = x + panel.horizontalBounds.maxX;
-      panelLayoutInputs.set(placed, { measureText, textMetricsRevision, theme, tree });
-      return placed;
-    };
-    if (inputs && before.definition === source && before.fontFamily === fontFamily && before.rowOffset === rowOffset &&
-        inputs.measureText === measureText && inputs.textMetricsRevision === textMetricsRevision &&
-        inputs.theme === theme && (source.type !== "groups" || inputs.tree === tree) &&
-        samePanelRows(before, clusters)) return place(before);
-    const titleFontSize = source.titleFontSize ?? ANNOTATION_DEFAULTS.titleFontSize;
-    const columnFontSize = source.columnFontSize ?? ANNOTATION_DEFAULTS.columnFontSize;
-    const labelFontSize = source.labelFontSize ?? ANNOTATION_DEFAULTS.labelFontSize;
-    const cellHeight = source.cellHeight ?? ANNOTATION_DEFAULTS.cellHeight;
-    const measureBounds = (value, options = {}) => textBounds(value,
-      { ...options, fontSize: options.fontSize ?? labelFontSize, fontFamily, fontWeight: options.weight ?? 400 }, measureText);
-    const geometry = source.type === "groups"
-      ? layoutGroupPanel(source, clusters, { tree, measureBounds })
-      : layoutMatrixPanel(source, clusters, { before, labelFontSize, columnFontSize, cellHeight, theme });
-    const { header = [], footer = [], key = [] } = geometry;
-    for (const item of [...header, ...footer]) item.bounds = measureBounds(item.text, item);
-    const headingHeight = Math.max(0, ...header.map((item) => -item.bounds.minY));
-    const title = source.title ?? source.uid;
-    let titleDescent = 0;
-    if (title) {
-      const item = text(title, 0, 0, { weight: 700, kind: "title", fontSize: titleFontSize });
-      item.bounds = measureBounds(title, item);
-      titleDescent = Math.max(0, item.bounds.maxY);
-      header.push(item);
-    }
-    const panel = { ...geometry, uid: source.uid, definition: source, title, cellHeight, rowOffset,
-      labelFontSize, fontFamily, textColour: theme?.foreground ?? "#333333", header, footer, key,
-      axisColour: theme?.muted ?? "#555555", gridColour: color(theme?.muted ?? "#555555").copy({ opacity: 0.25 }).formatRgb(),
-      headingHeight, titleDescent };
-    const texts = [...header, ...footer];
-    panel.horizontalBounds = {
-      minX: Math.min(0, ...texts.map((item) => item.x + item.bounds.minX), ...key.map((item) => item.x)),
-      maxX: Math.max(panel.width, ...texts.map((item) => item.x + item.bounds.maxX),
-        ...key.map((item) => item.x + item.width)),
-    };
-    return place(panel);
-  });
-  return sameArray(panels, previousPanels) ? previousPanels : panels;
-}
-
-// Keep the static projection and only the latest preview per scene. Weak keys
-// let retired scenes go; a long drag cannot accumulate preview snapshots.
-const frameCache = new WeakMap();
-const emptyFrames = Object.freeze([]);
-const rowIndexes = new WeakMap();
-
-function rowBoundary(rows, y, upper = false) {
-  let low = 0, high = rows.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (rows[mid].y < y || upper && rows[mid].y === y) low = mid + 1; else high = mid;
-  }
-  return low;
-}
-
-function rowsInRange(panel, minY, maxY) {
-  let sorted = rowIndexes.get(panel);
-  if (!sorted) { sorted = [...panel.rows].sort((a, b) => a.y - b.y); rowIndexes.set(panel, sorted); }
-  return sorted.slice(rowBoundary(sorted, minY - panel.cellHeight / 2),
-    rowBoundary(sorted, maxY + panel.cellHeight / 2, true));
-}
-
-/** Cull shared records, retaining source cells and their contiguous column range. */
-function annotationPanelsInViewport(scene, preview, viewport, { geometry = true, labels = true } = {}) {
-  const panels = annotationPanelsForFrame(scene, preview);
-  if (!viewport) return panels;
-  const visible = [];
-  for (const panel of panels) {
-    const texts = labels ? panel.texts.filter((item) => boundsInViewport({
-      minX: panel.x + item.x + item.bounds.minX, maxX: panel.x + item.x + item.bounds.maxX,
-      minY: item.y + item.bounds.minY, maxY: item.y + item.bounds.maxY }, viewport)) : emptyFrames;
-    const rects = geometry ? panel.rects.filter((rect) => boundsInViewport({
-      minX: panel.x + rect.x, maxX: panel.x + rect.x + rect.width,
-      minY: rect.y, maxY: rect.y + rect.height }, viewport)) : emptyFrames;
-    let rows = emptyFrames;
-    if (geometry && panel.x <= viewport.maxX && panel.x + panel.width >= viewport.minX) {
-      const count = panel.rows[0]?.cells.length || 1, cellWidth = panel.width / count;
-      const firstCell = Math.max(0, Math.floor((viewport.minX - panel.x) / cellWidth));
-      const lastCell = Math.min(count, Math.floor((viewport.maxX - panel.x) / cellWidth) + 1);
-      rows = rowsInRange(panel, viewport.minY, viewport.maxY).map((row) => ({ ...row, firstCell, lastCell }));
-    }
-    if (rows.length || rects.length || texts.length) visible.push({ ...panel, rows, rects, texts });
-  }
-  return visible;
-}
-
-/** Read-only frame records shared by rendering, bounds and hit testing. */
-function annotationPanelsForFrame(scene, preview = null) {
-  if (!scene.annotationPanels?.length) return emptyFrames;
-  let cached = frameCache.get(scene);
-  if (!cached) { cached = {}; frameCache.set(scene, cached); }
-  if (!preview && cached.static) return cached.static;
-  if (preview && cached.preview === preview) return cached.frame;
-  const frames = projectAnnotationFrame(scene, preview);
-  if (!preview) cached.static = frames;
-  else { cached.preview = preview; cached.frame = frames; }
-  return frames;
-}
-
-function projectAnnotationFrame(scene, preview) {
-  const dx = annotationOffsetForPreview(scene, preview);
-  // Shared header and key baselines keep every panel aligned, including when
-  // their labels, font sizes or cell heights differ.
-  const cellHeight = Math.max(...scene.annotationPanels.map((panel) => panel.cellHeight));
-  const headingHeight = Math.max(...scene.annotationPanels.map((panel) => panel.headingHeight));
-  const titleDescent = Math.max(...scene.annotationPanels.map((panel) => panel.titleDescent));
-  const titleOffset = headingHeight > 0 ? headingHeight + 6 + titleDescent : 0;
-  const frames = scene.annotationPanels.map((panel) => {
-    const rows = panel.rows.map((row) => ({ ...row,
-      y: scene.clusters.get(row.uid).y + panel.rowOffset + clusterOffsetForPreview(preview, row.uid) }));
-    let minY = Infinity, maxY = -Infinity;
-    for (const row of rows) { minY = Math.min(minY, row.y); maxY = Math.max(maxY, row.y); }
-    const top = minY - cellHeight / 2 - 10, bottom = maxY + cellHeight / 2 + 20;
-    const groupMarks = panel.markerGroups ? groupPanelMarks(panel, rows) : null;
-    const decorations = [];
-    const axisTop = minY - panel.cellHeight / 2;
-    const axisBottom = panel.definition.type === "bar" && panel.definition.showKey !== false
-      ? bottom + 1 : maxY + panel.cellHeight / 2;
-    if (rows.length && panel.definition.showXGridLines) for (const x of panel.gridX ?? []) {
-      decorations.push({ x, y: axisTop, width: 1, height: axisBottom - axisTop,
-        fill: panel.gridColour, background: true, kind: "x-grid" });
-    }
-    if (panel.definition.type === "bar" && panel.definition.showYAxisLine && rows.length) decorations.push({ x: 0, y: axisTop,
-      width: 1, height: axisBottom - axisTop, fill: panel.axisColour, kind: "y-axis" });
-    return { ...panel, x: panel.x + dx, rows: groupMarks ? [] : rows,
-      texts: [...(groupMarks?.texts ?? []), ...panel.header.map((item) => ({ ...item, y: (item.kind === "title" ? -titleOffset : item.y) + top })),
-        ...panel.footer.map((item) => ({ ...item, y: item.y + bottom }))],
-      rects: [...decorations, ...(groupMarks?.rects ?? panel.key.map((item) => ({ ...item, y: item.y + bottom })))]
-        .map((item, keyIndex) => ({ ...item, keyIndex })) };
-  });
-  let minY = Infinity, maxY = -Infinity;
-  for (const frame of frames) {
-    const bounds = annotationPanelBounds(frame);
-    minY = Math.min(minY, bounds.minY); maxY = Math.max(maxY, bounds.maxY);
-  }
-  return frames.map((frame) => ({ ...frame, verticalBounds: { minY, maxY } }));
-}
-
-function annotationFigureBounds(bounds, panels, clusters, frames = null) {
-  if (!bounds || !panels.length) return bounds;
-  const result = { ...bounds };
-  for (const panel of frames || annotationPanelsForFrame({ annotationPanels: panels, clusters })) {
-    includeBounds(result, annotationPanelBounds(panel));
-  }
-  return result;
-}
-
-/** Panel area includes whitespace between rows, headings and the colour key. */
-function annotationPanelBounds(panel) {
-  const bounds = { minX: panel.x + panel.horizontalBounds.minX,
-    maxX: panel.x + panel.horizontalBounds.maxX, minY: Infinity, maxY: -Infinity };
-  if (panel.verticalBounds) return { ...bounds, ...panel.verticalBounds };
-  for (const item of panel.texts) {
-    bounds.minY = Math.min(bounds.minY, item.y + item.bounds.minY);
-    bounds.maxY = Math.max(bounds.maxY, item.y + item.bounds.maxY);
-  }
-  for (const rect of panel.rects) {
-    bounds.minY = Math.min(bounds.minY, rect.y);
-    bounds.maxY = Math.max(bounds.maxY, rect.y + rect.height);
-  }
-  for (const row of panel.rows) {
-    bounds.minY = Math.min(bounds.minY, row.y - panel.cellHeight / 2);
-    bounds.maxY = Math.max(bounds.maxY, row.y + panel.cellHeight / 2);
-  }
-  return bounds;
-}
-
-/** Shared cell hit testing, independent of DOM elements or raster backends. */
-function hitTestAnnotationCell(scene, point, preview = null) {
-  if (!scene?.annotationPanels?.length) return null;
-  const panels = annotationPanelsForFrame(scene, preview);
-  for (let index = panels.length - 1; index >= 0; index--) {
-    const panel = panels[index];
-    if (point.x < panel.x || point.x > panel.x + panel.width) continue;
-    for (const row of rowsInRange(panel, point.y, point.y)) {
-      const cell = row.cells.find((cell) => point.x >= panel.x + cell.x && point.x <= panel.x + cell.x + cell.width &&
-        point.y >= row.y + cell.y && point.y <= row.y + cell.y + cell.height);
-      if (cell) return { panelUid: panel.uid, title: panel.title, clusterUid: row.uid,
-        clusterName: scene.clusters.get(row.uid).source.name || row.uid,
-        column: cell.column, value: cell.value };
-    }
-  }
-  return null;
 }
 
 function worldPolygon(points, x, y) {
@@ -7693,26 +9095,6 @@ function afterPaint(action) {
   return () => { cancelled = true; if (frame !== null) cancelAnimationFrame(frame); frame = null; };
 }
 
-const rendererModes = new Set(["svg", "canvas", "webgpu"]);
-
-function isRendererMode(renderer) {
-  return rendererModes.has(renderer);
-}
-
-function isCanvasRenderer(renderer) {
-  return renderer === "canvas";
-}
-
-function isWebGpuRenderer(renderer) {
-  return renderer === "webgpu";
-}
-
-// Canvas and WebGPU share the retained scene, pointer interaction, minimap,
-// and preview paths. SVG is intentionally separate because D3 owns its DOM.
-function isRasterRenderer(renderer) {
-  return isCanvasRenderer(renderer) || isWebGpuRenderer(renderer);
-}
-
 /** Own displayed scenes, transient geometry and their scheduled work. */
 function createScenePlayback({ canvasBackend, options, canPaint, paint, prepareFlip, commitFlip,
   setGpuScene, onFlipComplete, animate: animate$1 = animate, defer = afterPaint,
@@ -9278,7 +10660,7 @@ function tweenValue(transition, name, value) {
 
 function interpolate(a, b) {
   var c;
-  return (typeof b === "number" ? interpolateNumber
+  return (typeof b === "number" ? interpolateNumber$1
       : b instanceof color ? interpolateRgb
       : (c = color(b)) ? (b = c, interpolateRgb)
       : interpolateString)(a, b);
@@ -10662,449 +12044,6 @@ function createZoom() {
   return zoom;
 }
 
-function removeMissing(records, allowed) {
-  for (const uid of records.keys()) if (!allowed.has(uid)) records.delete(uid);
-}
-
-function flipGeneState(state, length) {
-  [state.start, state.end] = [length - state.end, length - state.start];
-  if (state.strand !== 0) state.strand = -state.strand;
-}
-
-function biologicalGeneState(locus, gene, flipped) {
-  const bio = gene.bio || gene, origin = (locus.bio || locus).start;
-  const state = { start: bio.start - origin, end: bio.end - origin, strand: bio.strand };
-  if (flipped) flipGeneState(state, locus.end - locus.start);
-  return state;
-}
-
-function reconcileLocusTrims(state, locus, genes) {
-  if (!state.trimLeft && !state.trimRight) return state;
-  const byId = new Map(locus.genes.map((gene) => [gene.uid, gene]));
-  const missingLeft = state.trimLeft && !byId.has(state.trimLeft.uid);
-  const missingRight = state.trimRight && !byId.has(state.trimRight.uid);
-  let left = null, right = null;
-  if (missingLeft || missingRight) for (const gene of locus.genes) {
-    const display = genes.get(gene.uid);
-    if (display.start < state.start || display.end > state.end) continue;
-    if (!left || display.start < genes.get(left.uid).start) left = gene;
-    if (!right || display.end > genes.get(right.uid).end) right = gene;
-  }
-  return { ...state,
-    trimLeft: missingLeft ? left : byId.get(state.trimLeft?.uid) || null,
-    trimRight: missingRight ? right : byId.get(state.trimRight?.uid) || null,
-  };
-}
-
-function createChartState(data, previous = null) {
-  const loci = new Map(previous?.loci);
-  const genes = new Map(previous?.genes);
-  const clusterOffsets = new Map(previous?.clusterOffsets);
-  const locusOffsets = new Map(previous?.locusOffsets);
-  const camera = previous?.camera || { x: 0, y: 0, k: 1 };
-  const dragging = previous?.dragging || false;
-  const preview = {
-    clusterOrder: previous?.preview?.clusterOrder ? [...previous.preview.clusterOrder] : null,
-    clusterPositions: new Map(previous?.preview?.clusterPositions),
-    locusOffsets: new Map(previous?.preview?.locusOffsets),
-    loci: new Map(previous?.preview?.loci),
-  };
-  const clusterIds = data.clusters.map((cluster) => cluster.uid);
-  const clusterIdSet = new Set(clusterIds);
-  const excludedClusters = new Set([...previous?.excludedClusters || []].filter((uid) => clusterIdSet.has(uid)));
-  const excludedLoci = new Set([...previous?.excludedLoci || []]);
-  const previousOrder = previous?.clusterOrder || [];
-  const previousOrderSet = new Set(previousOrder);
-  const clusterOrder = data.tree ? treeClusterOrder(data.tree) : [
-    ...previousOrder.filter((uid) => clusterIdSet.has(uid)),
-    ...clusterIds.filter((uid) => !previousOrderSet.has(uid)),
-  ];
-  if (preview.clusterOrder) {
-    const previewOrderSet = new Set(preview.clusterOrder);
-    preview.clusterOrder = [
-      ...preview.clusterOrder.filter((uid) => clusterIdSet.has(uid)),
-      ...clusterIds.filter((uid) => !previewOrderSet.has(uid)),
-    ];
-  }
-  const locusIds = new Set();
-  const geneKeys = new Set();
-  for (const cluster of data.clusters) {
-    if (!clusterOffsets.has(cluster.uid)) clusterOffsets.set(cluster.uid, 0);
-    for (const locus of cluster.loci) {
-      locusIds.add(locus.uid);
-      if (!loci.has(locus.uid)) {
-        loci.set(locus.uid, {
-          start: locus.start,
-          end: locus.end,
-          flipped: false,
-          trimLeft: null,
-          trimRight: null,
-        });
-      }
-      for (const gene of locus.genes) {
-        const key = gene.uid;
-        geneKeys.add(key);
-        if (!genes.has(key)) {
-          genes.set(key, biologicalGeneState(locus, gene, loci.get(locus.uid).flipped));
-        }
-      }
-      loci.set(locus.uid, reconcileLocusTrims(loci.get(locus.uid), locus, genes));
-    }
-  }
-  removeMissing(loci, locusIds);
-  removeMissing(genes, geneKeys);
-  removeMissing(clusterOffsets, clusterIdSet);
-  removeMissing(locusOffsets, locusIds);
-  removeMissing(preview.locusOffsets, locusIds);
-  removeMissing(preview.clusterPositions, clusterIdSet);
-  removeMissing(preview.loci, locusIds);
-  for (const uid of excludedLoci) if (!locusIds.has(uid)) excludedLoci.delete(uid);
-  for (const cluster of data.clusters) {
-    if (cluster.loci.length && cluster.loci.every((locus) => excludedLoci.has(locus.uid))) excludedClusters.add(cluster.uid);
-  }
-  return { loci, genes, clusterOffsets, locusOffsets, clusterOrder, camera, dragging, preview, excludedClusters, excludedLoci, minimumGenes: previous?.minimumGenes ?? 0 };
-}
-
-function isDragging(chartState) {
-  return chartState.dragging;
-}
-
-function setDragging(chartState, dragging) {
-  chartState.dragging = dragging;
-}
-
-function getClusterOrder(chartState) {
-  return chartState.preview.clusterOrder || chartState.clusterOrder;
-}
-
-function setPreviewClusterOrder(chartState, order) {
-  chartState.preview.clusterOrder = [...order];
-}
-
-function getClusterPosition(chartState, uid, fallback) {
-  return chartState.preview.clusterPositions.get(uid) ?? fallback;
-}
-
-function setPreviewClusterPosition(chartState, uid, position) {
-  chartState.preview.clusterPositions.set(uid, position);
-}
-
-function commitPreviewClusterOrder(chartState) {
-  if (chartState.preview.clusterOrder) {
-    const order = chartState.preview.clusterOrder;
-    const included = new Set(order);
-    chartState.clusterOrder = [...order, ...chartState.clusterOrder.filter((uid) => !included.has(uid))];
-    chartState.preview.clusterOrder = null;
-  }
-  chartState.preview.clusterPositions.clear();
-  return chartState.clusterOrder;
-}
-
-function getClusterOffset(chartState, uid) {
-  return chartState.clusterOffsets.get(uid) ?? 0;
-}
-
-function setClusterOffset(chartState, uid, offset) {
-  chartState.clusterOffsets.set(uid, offset);
-}
-
-function getLocusOffset(chartState, uid) {
-  return chartState.preview.locusOffsets.get(uid) ?? getCommittedLocusOffset(chartState, uid);
-}
-
-function getCommittedLocusOffset(chartState, uid) {
-  return chartState.locusOffsets.get(uid) ?? 0;
-}
-
-function setLocusOffset(chartState, uid, offset) {
-  chartState.locusOffsets.set(uid, offset);
-}
-
-function setPreviewLocusOffset(chartState, uid, offset) {
-  chartState.preview.locusOffsets.set(uid, offset);
-}
-
-function commitPreviewLocusOffset(chartState, uid) {
-  const offset = chartState.preview.locusOffsets.get(uid);
-  if (offset !== undefined) {
-    chartState.locusOffsets.set(uid, offset);
-    chartState.preview.locusOffsets.delete(uid);
-  }
-  return getCommittedLocusOffset(chartState, uid);
-}
-
-function initializeLocusOffsets(chartState, defaults) {
-  for (const [uid, offset] of defaults) {
-    if (!chartState.locusOffsets.has(uid)) chartState.locusOffsets.set(uid, offset);
-  }
-}
-
-function getCamera(chartState) {
-  return chartState.camera;
-}
-
-function setCamera(chartState, { x, y, k }) {
-  chartState.camera = { x, y, k };
-}
-
-function getLocusState(chartState, locus) {
-  return chartState.preview.loci.get(locus.uid) || chartState.loci.get(locus.uid);
-}
-
-function getGeneState(chartState, gene) {
-  return chartState.genes.get(gene.uid);
-}
-
-function restoreScaledLocusGenes(chartState, locus) {
-  const { flipped } = getLocusState(chartState, locus);
-  for (const gene of locus.genes) Object.assign(getGeneState(chartState, gene), biologicalGeneState(locus, gene, flipped));
-}
-
-function getDisplayGenes(chartState, genes, { scaleGenes = true } = {}) {
-  // Restored genes can have biological coordinates among already packed genes.
-  const startFor = scaleGenes ? (gene) => getGeneState(chartState, gene).start : (gene) => (gene.bio || gene).start;
-  const ordered = [...genes].sort((left, right) => startFor(left) - startFor(right));
-  if (!scaleGenes && chartState.loci.get(genes[0]?.locusUid)?.flipped) ordered.reverse();
-  return ordered;
-}
-
-function formatLocusText(loci, chartState, hideCoordinates) {
-  return loci
-    .map((locus) => {
-      let start;
-      let end;
-
-      const state = getLocusState(chartState, locus);
-      if (locus.bio) {
-        let startDiff = state.start - locus.start;
-        let endDiff = locus.end - state.end;
-        if (state.flipped) [startDiff, endDiff] = [endDiff, startDiff];
-        start = locus.bio.start + startDiff + 1;
-        end = locus.bio.end - endDiff;
-      } else {
-        start = state.start + 1;
-        end = state.end;
-      }
-
-      if (state.flipped) [start, end] = [end, start];
-
-      const reversed = state.flipped ? " (reversed)" : "";
-      if (hideCoordinates || state.start == null || state.end == null)
-        return `${locus.name}${reversed}`;
-      return `${locus.name}${reversed}:${start.toFixed(0)}-${end.toFixed(0)}`;
-    })
-    .join(", ");
-}
-
-/**
- * Synchronize derived display coordinates after a trim, flip, or a change to
- * unscaled-gene mode. This is state work: it deliberately does not depend on
- * a renderer or a D3 scale.
- */
-function synchronizeLocusState(chartState, locus, scaleGenes) {
-  let fullEnd = locus.end;
-  if (!scaleGenes) {
-    fullEnd = 0;
-    for (const gene of getDisplayGenes(chartState, locus.genes, { scaleGenes: false })) {
-      const state = getGeneState(chartState, gene);
-      state.start = fullEnd;
-      fullEnd += 1000;
-      state.end = fullEnd;
-    }
-  }
-
-  const state = getLocusState(chartState, locus);
-  const oldStart = state.start;
-  state.start = state.trimLeft
-    ? getGeneState(chartState, state.trimLeft).start
-    : 0;
-  state.end = state.trimRight
-    ? getGeneState(chartState, state.trimRight).end
-    : fullEnd;
-
-  return { oldStart };
-}
-
-function boundaryIndex(values, target, edge) {
-  let low = 0;
-  let high = values.length;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (values[middle] < target) low = middle + 1;
-    else high = middle;
-  }
-  if (edge === "left") return Math.min(low, values.length - 1);
-  if (low === 0) return 0;
-  if (low === values.length) return values.length - 1;
-  return target - values[low - 1] <= values[low] - target ? low - 1 : low;
-}
-
-/**
- * Apply a trim at the display boundary under a resize handle. The left handle
- * rounds forward to a gene start; the right handle selects the nearest gene
- * end, matching the drawn gene geometry.
- * `coordinateFor` is supplied by the caller, keeping the state transition
- * independent of D3 scales and any particular renderer.
- */
-function trimLocus(chartState, locus, {
-  edge,
-  position,
-  coordinateFor,
-  scaleGenes,
-}) {
-  const state = getLocusState(chartState, locus);
-  const genes = getDisplayGenes(chartState, locus.genes, { scaleGenes });
-
-  if (edge === "left") {
-    const visible = genes.filter(
-      (gene) => getGeneState(chartState, gene).end <= state.end
-    );
-    const boundaries = [
-      locus.start,
-      ...visible.map((gene) => getGeneState(chartState, gene).start),
-    ];
-    const index = boundaryIndex(boundaries.map(coordinateFor), position, edge);
-    state.start = boundaries[index];
-    state.trimLeft = index === 0 ? null : visible[index - 1];
-    return { state, coordinate: coordinateFor(state.start) };
-  }
-
-  if (edge === "right") {
-    const visible = genes.filter(
-      (gene) => getGeneState(chartState, gene).start >= state.start
-    );
-    const boundaries = [
-      ...visible.map((gene) => getGeneState(chartState, gene).end),
-      scaleGenes ? locus.end : state.end,
-    ];
-    const index = boundaryIndex(boundaries.map(coordinateFor), position, edge);
-    state.end = boundaries[index];
-    state.trimRight = visible[index] || null;
-    return { state, coordinate: coordinateFor(state.end) };
-  }
-
-  throw new Error(`Unknown locus trim edge: ${edge}`);
-}
-
-/** Trim both flanks of a locus to its displayed outermost genes. */
-function trimLocusToGeneBounds(chartState, locus) {
-  const state = chartState.loci.get(locus.uid);
-  const genes = getDisplayGenes(chartState, locus.genes.filter((gene) => {
-    const display = getGeneState(chartState, gene);
-    return display.start >= state.start && display.end <= state.end;
-  }));
-  if (!genes.length) return false;
-  const first = genes[0];
-  const last = genes.reduce((rightmost, gene) =>
-    getGeneState(chartState, gene).end > getGeneState(chartState, rightmost).end ? gene : rightmost);
-  const start = getGeneState(chartState, first).start;
-  const end = getGeneState(chartState, last).end;
-  const changed =
-    state.start !== start ||
-    state.end !== end ||
-    state.trimLeft !== first ||
-    state.trimRight !== last;
-  if (!changed) return false;
-  Object.assign(state, { start, end, trimLeft: first, trimRight: last });
-  return true;
-}
-
-/** Restore a locus's full extent without changing its orientation or offset. */
-function restoreLocusBounds(chartState, locus) {
-  const state = chartState.loci.get(locus.uid);
-  const changed =
-    state.start !== locus.start ||
-    state.end !== locus.end ||
-    state.trimLeft !== null ||
-    state.trimRight !== null;
-  if (!changed) return false;
-  Object.assign(state, {
-    start: locus.start,
-    end: locus.end,
-    trimLeft: null,
-    trimRight: null,
-  });
-  return true;
-}
-
-function finalizeLocusTrim(chartState, locus) {
-  const state = getLocusState(chartState, locus);
-  if (state.end === locus.end) state.trimRight = null;
-  if (state.start === locus.start) state.trimLeft = null;
-}
-
-function previewLocusTrim(chartState, locus, options) {
-  if (!chartState.preview.loci.has(locus.uid)) {
-    chartState.preview.loci.set(locus.uid, { ...chartState.loci.get(locus.uid) });
-  }
-  return trimLocus(chartState, locus, options);
-}
-
-function commitPreviewLocusState(chartState, locus) {
-  const state = chartState.preview.loci.get(locus.uid);
-  if (!state) return getLocusState(chartState, locus);
-  chartState.loci.set(locus.uid, state);
-  chartState.preview.loci.delete(locus.uid);
-  return state;
-}
-
-/**
- * Align each represented cluster with an anchor gene. Coordinate projection is
- * injected by the controller, so this state transition remains independent of
- * D3 and of a particular renderer.
- */
-function anchorGeneGroup(chartState, {
-  anchor,
-  genes,
-  locusForGene,
-  coordinateForGene,
-  matchCoordinateForGene = coordinateForGene,
-  flipMismatchedLoci = false,
-  onLocusFlipped = () => {},
-}) {
-  const anchorsByCluster = new Map();
-  const anchorState = getGeneState(chartState, anchor);
-  for (const gene of genes) {
-    const clusterGenes = anchorsByCluster.get(gene.clusterUid) || [];
-    clusterGenes.push(gene); anchorsByCluster.set(gene.clusterUid, clusterGenes);
-  }
-  const target = coordinateForGene(anchor), matchTarget = matchCoordinateForGene(anchor);
-  const matches = [];
-  for (const [clusterUid, clusterGenes] of anchorsByCluster) {
-    if (clusterGenes.some((gene) => gene.uid === anchor.uid)) continue;
-    const closest = clusterGenes.reduce((best, gene) =>
-      Math.abs(matchCoordinateForGene(gene) - matchTarget) < Math.abs(matchCoordinateForGene(best) - matchTarget) ? gene : best);
-    matches.push({ clusterUid, gene: closest });
-  }
-  const flipped = new Set();
-  for (const { gene } of matches) {
-    if (flipMismatchedLoci && !flipped.has(gene.locusUid) && getGeneState(chartState, gene).strand !== anchorState.strand) {
-      const locus = locusForGene(gene); flipLocus(chartState, locus); onLocusFlipped(locus); flipped.add(gene.locusUid);
-    }
-  }
-  const changes = [];
-  for (const { clusterUid, gene } of matches) {
-    const offset = target - coordinateForGene(gene);
-    setClusterOffset(chartState, clusterUid, getClusterOffset(chartState, clusterUid) + offset);
-    changes.push({ clusterUid, offset, gene });
-  }
-  return changes;
-}
-
-function flipLocus(chartState, locus) {
-  const state = getLocusState(chartState, locus);
-  state.flipped = !state.flipped;
-  const length = locus.end - locus.start;
-
-  [state.trimLeft, state.trimRight] = [
-    state.trimRight,
-    state.trimLeft,
-  ];
-
-  for (const gene of locus.genes) flipGeneState(getGeneState(chartState, gene), length);
-  return true;
-}
-
 // Map the current hierarchy to immutable analysis ranks. The displayed row
 // order can change without changing which directed links exist.
 function factorisedLinkIndex(source, clusters) {
@@ -11380,421 +12319,6 @@ function createPlotSelection({ getIndex, getSourceIndex = getIndex, getState, ge
   };
 }
 
-const fail$3 = (message) => { throw new TypeError(`Invalid tree rooting: ${message}`); };
-
-function canRerootTree(tree) {
-  return Boolean(tree && tree.distance?.kind !== "mergeHeight" &&
-    (tree.rooting || tree.nodes.find((node) => node.uid === tree.root)?.children?.length > 1));
-}
-
-function joinedEdge(first, second) {
-  const joined = { ...second, ...first };
-  delete joined.branchLength;
-  if (first.branchLength !== undefined && second.branchLength !== undefined) joined.branchLength = first.branchLength + second.branchLength;
-  return joined;
-}
-
-function suppressNode(graph, uid, primary) {
-  const neighbours = [...graph.edges.get(uid)];
-  if (neighbours.length !== 2) fail$3("only a degree-two display root can be suppressed.");
-  const record = { node: structuredClone(graph.nodes.get(uid)), index: [...graph.nodes.keys()].indexOf(uid), edges: structuredClone(neighbours) };
-  if (neighbours[1][0] === primary) neighbours.reverse();
-  const [[a, first], [b, second]] = neighbours, joined = joinedEdge(first, second);
-  for (const [node, other] of [[a, b], [b, a]]) {
-    graph.edges.set(node, new Map([...graph.edges.get(node)].map(([key, edge]) => key === uid ? [other, joined] : [key, edge])));
-  }
-  graph.nodes.delete(uid); graph.edges.delete(uid);
-  return record;
-}
-
-function graphFor(tree, restore = false) {
-  const nodes = new Map(tree.nodes.map((node) => [node.uid, node]));
-  const parents = new Map(), edges = new Map(tree.nodes.map((node) => [node.uid, new Map()]));
-  for (const node of tree.nodes) for (const child of node.children || []) {
-    const record = nodes.get(child), edge = {};
-    for (const key of ["branchLength", "support"]) if (record[key] !== undefined) edge[key] = structuredClone(record[key]);
-    const branch = tree.presentation?.nodes?.[child]?.branch;
-    if (branch) edge.branch = structuredClone(branch);
-    edges.get(node.uid).set(child, edge); edges.get(child).set(node.uid, edge);
-    parents.set(child, node.uid);
-  }
-  for (const node of tree.nodes) {
-    const order = [...node.children || [], ...parents.has(node.uid) ? [parents.get(node.uid)] : []];
-    edges.set(node.uid, new Map(order.map((uid) => [uid, edges.get(node.uid).get(uid)])));
-  }
-  if (tree.rooting !== undefined) {
-    const baseline = tree.rooting;
-    if (!isPlainObject(baseline) || Object.keys(baseline).some((key) => !["root", "node", "outgroup", "children", "suppressed"].includes(key)) ||
-        baseline.node !== tree.root || typeof baseline.root !== "string" || baseline.root === baseline.node ||
-        !Array.isArray(baseline.children) || nodes.get(tree.root).children?.length !== 2 ||
-        !nodes.get(tree.root).children.includes(baseline.outgroup)) fail$3("invalid saved rooting baseline.");
-    const suppressed = baseline.suppressed, known = new Set(nodes.keys());
-    if (suppressed !== undefined) {
-      if (!isPlainObject(suppressed) || Object.keys(suppressed).some((key) => !["node", "index", "edges"].includes(key)) ||
-          !isPlainObject(suppressed.node) || suppressed.node.uid !== baseline.root || nodes.has(baseline.root) ||
-          suppressed.node.cluster !== undefined || suppressed.node.branchLength !== undefined || suppressed.node.support !== undefined ||
-          !Number.isInteger(suppressed.index) || suppressed.index < 0 || suppressed.index >= nodes.size ||
-          !Array.isArray(suppressed.edges) || suppressed.edges.length !== 2 || !Array.isArray(suppressed.node.children) ||
-          suppressed.node.children.length !== 2 || new Set(suppressed.node.children).size !== 2 ||
-          suppressed.edges.some((entry) => !Array.isArray(entry) || entry.length !== 2 || !nodes.has(entry[0]) || entry[0] === tree.root ||
-            !suppressed.node.children.includes(entry[0]) || !isPlainObject(entry[1]) ||
-            Object.keys(entry[1]).some((key) => !["branchLength", "support", "branch"].includes(key))) ||
-          new Set(suppressed.edges.map(([uid]) => uid)).size !== 2) fail$3("invalid suppressed display root.");
-      known.add(baseline.root);
-    }
-    if (!known.has(baseline.root)) fail$3("the original root is missing.");
-    const seen = new Set();
-    for (const entry of baseline.children) {
-      if (!Array.isArray(entry) || entry.length !== 2 || !known.has(entry[0]) || entry[0] === baseline.node || seen.has(entry[0]) ||
-          !Array.isArray(entry[1]) || !entry[1].length || entry[1].some((uid) => typeof uid !== "string" || uid === baseline.node || !known.has(uid))) {
-        fail$3("invalid original child ordering.");
-      }
-      seen.add(entry[0]);
-    }
-    suppressNode({ nodes, edges }, tree.root, baseline.outgroup);
-    if (restore && suppressed) {
-      const [[a, first], [b, second]] = structuredClone(suppressed.edges), current = edges.get(a).get(b);
-      if (!current) fail$3("the suppressed root branch is missing.");
-      const original = joinedEdge(first, second);
-      if (current.branch?.colour !== original.branch?.colour || current.branch?.width !== original.branch?.width) {
-        for (const edge of [first, second]) {
-          if (current.branch) edge.branch = structuredClone(current.branch);
-          else delete edge.branch;
-        }
-      }
-      for (const [uid, other, edge] of [[a, b, first], [b, a, second]]) {
-        edges.set(uid, new Map([...edges.get(uid)].map(([key, value]) => key === other ? [baseline.root, edge] : [key, value])));
-      }
-      const entries = [...nodes]; entries.splice(suppressed.index, 0, [baseline.root, suppressed.node]);
-      nodes.clear(); for (const [uid, node] of entries) nodes.set(uid, node);
-      edges.set(baseline.root, new Map([[a, first], [b, second]]));
-    }
-  }
-  return { nodes, edges };
-}
-
-function orient(tree, graph, root, ordering = null) {
-  const nodes = new Map([...graph.nodes].map(([uid, node]) => {
-    const copy = structuredClone(node);
-    delete copy.children; delete copy.branchLength; delete copy.support;
-    return [uid, copy];
-  }));
-  const records = new Map(Object.entries(tree.presentation?.nodes || {}).filter(([uid]) => nodes.has(uid))
-    .map(([uid, record]) => {
-      const copy = structuredClone(record); delete copy.branch;
-      return [uid, copy];
-    }));
-  const visited = new Set();
-  const visit = (uid, parent = null) => {
-    if (visited.has(uid)) fail$3("invalid original topology.");
-    visited.add(uid);
-    const node = nodes.get(uid), neighbours = [...graph.edges.get(uid).keys()].filter((key) => key !== parent);
-    const children = ordering ? ordering.get(uid) || [] : neighbours;
-    if (children.length !== neighbours.length || new Set(children).size !== children.length || children.some((key) => !neighbours.includes(key))) {
-      fail$3("saved rooting does not match the tree topology.");
-    }
-    if (children.length) {
-      if (node.cluster !== undefined) fail$3("a leaf cannot become an internal node.");
-      node.children = [...children];
-    } else if (node.cluster === undefined) fail$3("cannot reroot a tree with a unary display root.");
-    for (const child of children) {
-      const edge = graph.edges.get(uid).get(child), target = nodes.get(child);
-      for (const key of ["branchLength", "support"]) if (edge[key] !== undefined) target[key] = structuredClone(edge[key]);
-      if (edge.branch) records.set(child, { ...records.get(child), branch: structuredClone(edge.branch) });
-      visit(child, uid);
-    }
-  };
-  visit(root);
-  if (visited.size !== nodes.size) fail$3("the saved topology is incomplete.");
-  const result = { ...structuredClone(tree), root, nodes: [...nodes.values()] };
-  if (result.presentation) {
-    const entries = [...records].filter(([, record]) => Object.keys(record).length);
-    if (entries.length) result.presentation.nodes = Object.fromEntries(entries);
-    else delete result.presentation.nodes;
-    const previous = new Map(tree.nodes.map((node) => [node.uid, node]));
-    const leaves = (map, uid) => {
-      const node = map.get(uid);
-      return node?.children ? node.children.flatMap((child) => leaves(map, child)) : [uid];
-    };
-    for (const [uid, record] of Object.entries(result.presentation.subtrees || {})) {
-      if (!nodes.has(uid)) { delete result.presentation.subtrees[uid]; continue; }
-      if (!record.collapsed && !record.rowsCollapsed && record.rowRepresentative === undefined) continue;
-      const before = new Set(leaves(previous, uid)), after = leaves(nodes, uid);
-      if (before.size !== after.length || after.some((leaf) => !before.has(leaf))) {
-        delete record.collapsed;
-        delete record.rowsCollapsed;
-        delete record.rowRepresentative;
-        if (!Object.keys(record).length) delete result.presentation.subtrees[uid];
-      }
-    }
-    if (result.presentation.subtrees && !Object.keys(result.presentation.subtrees).length) delete result.presentation.subtrees;
-    if (!Object.keys(result.presentation).length) delete result.presentation;
-  }
-  return result;
-}
-
-function resetTreeRoot(tree) {
-  if (tree.rooting === undefined) return structuredClone(tree);
-  const graph = graphFor(tree, true);
-  const result = orient(tree, graph, tree.rooting.root, new Map(tree.rooting.children));
-  delete result.rooting;
-  return result;
-}
-
-function rerootTree(tree, nodeId) {
-  if (tree.distance?.kind === "mergeHeight") fail$3("merge-height trees cannot be rerooted.");
-  if (nodeId === tree.root) fail$3("the selected node is already the root.");
-  const selected = tree.nodes.find((node) => node.uid === nodeId);
-  if (!selected) fail$3(`unknown node '${nodeId}'.`);
-  const parent = tree.nodes.find((node) => node.children?.includes(nodeId))?.uid;
-  const parentSide = parent === tree.rooting?.node
-    ? tree.nodes.find((node) => node.uid === tree.root).children.find((uid) => uid !== nodeId) : parent;
-  const graph = graphFor(tree);
-  const originalRoot = tree.rooting?.root || tree.root, oldRoot = graph.nodes.get(originalRoot);
-  const originalChildren = tree.rooting ? new Map(tree.rooting.children).get(originalRoot) : oldRoot?.children;
-  const suppress = oldRoot && graph.edges.get(originalRoot).size === 2 && !oldRoot.label &&
-    !tree.presentation?.nodes?.[originalRoot]?.label && !tree.presentation?.subtrees?.[originalRoot];
-  const suppressed = tree.rooting?.suppressed || (suppress ? suppressNode(graph, originalRoot, originalChildren[0]) : undefined);
-  if (suppressed && oldRoot) {
-    suppressed.node.children = [...originalChildren];
-    delete suppressed.node.branchLength; delete suppressed.node.support;
-    suppressed.edges.sort(([a], [b]) => originalChildren.indexOf(a) - originalChildren.indexOf(b));
-  }
-  const targetId = nodeId === suppressed?.node.uid ? suppressed.edges.find(([uid]) => uid !== parentSide)[0] : nodeId;
-  let root = tree.rooting?.node || "clustermap-root";
-  if (!tree.rooting) while (tree.nodes.some((node) => node.uid === root)) root += "-";
-  const other = parentSide === suppressed?.node.uid ? suppressed.edges.find(([uid]) => uid !== targetId)?.[0] : parentSide;
-  const edge = graph.edges.get(targetId)?.get(other);
-  if (!edge) fail$3("the selected branch does not exist.");
-  const first = structuredClone(edge), second = structuredClone(edge);
-  delete second.support;
-  if (edge.branchLength !== undefined) {
-    first.branchLength = edge.branchLength / 2;
-    second.branchLength = edge.branchLength - first.branchLength;
-  }
-  graph.edges.get(targetId).delete(other); graph.edges.get(other).delete(targetId);
-  graph.edges.get(targetId).set(root, first); graph.edges.get(other).set(root, second);
-  graph.nodes.set(root, tree.rooting ? tree.nodes.find((node) => node.uid === root) : { uid: root });
-  graph.edges.set(root, new Map([[targetId, first], [other, second]]));
-  const result = orient(tree, graph, root);
-  result.rooting = { root: tree.rooting?.root || tree.root, node: root, outgroup: targetId,
-    children: tree.rooting ? structuredClone(tree.rooting.children) : tree.nodes.filter((node) => node.children).map((node) => [node.uid, [...node.children]]),
-    ...(suppressed ? { suppressed: structuredClone(suppressed) } : {}) };
-  return result;
-}
-
-const linkStore = (value) => value instanceof CompactLinkStore || value instanceof FactorisedMatches || value instanceof MixedLinkStore;
-
-// Chart data is JSON-like: it is also the format used for data/project export.
-// Clone plain values at the boundary so chart edits never mutate caller-owned
-// records, including nested link endpoints and user metadata.
-function normalizeGene(gene, locusUid, clusterUid) {
-  return {
-    ...gene,
-    locusUid,
-    clusterUid,
-    bio: gene.bio || {
-      start: gene.start,
-      end: gene.end,
-      strand: gene.strand,
-    },
-  };
-}
-
-function normalizeLocus(locus, clusterUid) {
-  const bio = locus.bio || { start: locus.start, end: locus.end };
-  return {
-    ...locus,
-    clusterUid,
-    bio,
-    start: 0,
-    end: bio.end - bio.start,
-    genes: locus.genes.map((gene) =>
-      normalizeGene(gene, locus.uid, clusterUid)
-    ),
-  };
-}
-
-function validateRecordIds(data) {
-  const ids = new Map();
-  const records = (kind, values) => {
-    if (!Array.isArray(values)) throw new TypeError(`Invalid chart data: ${kind} must be an array.`);
-    const known = ids.get(kind) || new Set();
-    ids.set(kind, known);
-    for (const record of values) {
-      if (!isPlainObject(record) || !isRecordId(record.uid)) throw new TypeError(`Invalid chart data: ${kind} require records with non-empty string or finite numeric IDs.`);
-      validateRecordFields(record, (message) => { throw new TypeError(`Invalid chart data: ${kind} '${record.uid}' ${message}.`); });
-      if (known.has(record.uid)) throw new TypeError(`Invalid chart data: duplicate ${kind} ID '${record.uid}'.`);
-      known.add(record.uid);
-    }
-  };
-  if (!isPlainObject(data)) throw new TypeError("Chart data must be an object.");
-  records("clusters", data.clusters);
-  for (const cluster of data.clusters) {
-    records("loci", cluster.loci);
-    for (const locus of cluster.loci) {
-      records("genes", locus.genes);
-      if (locus.features !== undefined) records("features", locus.features);
-    }
-  }
-  if (!linkStore(data.links)) records("links", data.links);
-  records("groups", data.groups ?? []);
-}
-
-function validateRecords(data) {
-  const fail = (message) => { throw new TypeError(`Invalid chart data: ${message}.`); };
-  const range = (record, description, gene = false) => {
-    if (!isPlainObject(record) || !Number.isFinite(record.start) || !Number.isFinite(record.end) || record.end < record.start) {
-      fail(`${description} requires finite start <= end`);
-    }
-    if (gene && ![-1, 0, 1].includes(record.strand)) fail(`${description} strand must be -1, 0 or 1`);
-  };
-  for (const cluster of data.clusters) for (const locus of cluster.loci) {
-    range(locus, `locus '${locus.uid}'`);
-    if (locus.offset !== undefined && !Number.isFinite(locus.offset)) fail(`locus '${locus.uid}' offset must be finite`);
-    if (locus.bio !== undefined) range(locus.bio, `locus '${locus.uid}' bio`);
-    for (const feature of locus.features || []) {
-      range(feature, `feature '${feature.uid}'`);
-      validateMarkerFields(feature, (message) => fail(`feature '${feature.uid}' ${message}`));
-      const role = sbolRole(feature.role);
-      if (!role) fail(`feature '${feature.uid}' requires a supported SBOL role`);
-      if (![-1, 0, 1].includes(feature.strand)) fail(`feature '${feature.uid}' strand must be -1, 0 or 1`);
-      if ((role === "promoter" || role === "transcription_start_site") && feature.strand === 0) {
-        fail(`feature '${feature.uid}' requires a direction`);
-      }
-    }
-    for (const gene of locus.genes) {
-      range(gene, `gene '${gene.uid}'`, true);
-      if (gene.bio !== undefined) range(gene.bio, `gene '${gene.uid}' bio`, true);
-      if (gene.domains !== undefined) {
-        if (!Array.isArray(gene.domains)) fail(`gene '${gene.uid}' domains must be an array`);
-        const bio = gene.bio || gene, length = bio.end - bio.start;
-        if (gene.domains.length && ![-1, 1].includes(bio.strand)) fail(`gene '${gene.uid}' domains require a directional strand`);
-        for (const domain of gene.domains) {
-          if (!isPlainObject(domain) || !Number.isSafeInteger(domain.start) || !Number.isSafeInteger(domain.end) ||
-              domain.start < 0 || domain.start >= domain.end || domain.end > length ||
-              (domain.accession != null && typeof domain.accession !== "string") ||
-              (domain.source != null && (typeof domain.source !== "string" || !domain.source.trim()))) {
-            fail(`gene '${gene.uid}' contains an invalid domain`);
-          }
-          validateRecordFields(domain, (message) => fail(`gene '${gene.uid}' domain ${message}`));
-        }
-      }
-    }
-  }
-  for (const link of linkStore(data.links) ? [] : data.links) {
-    for (const side of ["query", "target"]) {
-      const endpoint = link[side];
-      if (!isPlainObject(endpoint)) fail(`link '${link.uid}' ${side} requires an endpoint`);
-      if (endpoint.kind === "span") {
-        if (!isRecordId(endpoint.locusId) || !Number.isSafeInteger(endpoint.start) ||
-            !Number.isSafeInteger(endpoint.end) || endpoint.start < 0 || endpoint.end <= endpoint.start) {
-          fail(`link '${link.uid}' ${side} requires a locus ID and a non-empty zero-based half-open span`);
-        }
-      } else if ((endpoint.kind !== undefined && endpoint.kind !== "gene") || !isRecordId(endpointGeneId(endpoint))) {
-        fail(`link '${link.uid}' ${side} requires a gene ID`);
-      }
-    }
-    if (link.orientation !== undefined && link.orientation !== 1 && link.orientation !== -1) {
-      fail(`link '${link.uid}' orientation must be 1 or -1`);
-    }
-  }
-  const members = new Set();
-  for (const group of data.groups ?? []) {
-    if (!Array.isArray(group.genes)) fail(`group '${group.uid}' genes must be an array`);
-    for (const uid of group.genes) {
-      if (!isRecordId(uid)) fail(`group '${group.uid}' requires gene IDs`);
-      if (members.has(uid)) fail(`duplicate group membership for gene '${uid}'`);
-      members.add(uid);
-    }
-  }
-  if (data.config !== undefined) {
-    if (!isPlainObject(data.config)) fail("config must be an object");
-    if (data.config.updateGroups !== undefined && typeof data.config.updateGroups !== "boolean") fail("config.updateGroups must be boolean");
-  }
-}
-
-function normalizeChartData(data, treeConfig = {}) {
-  if (isPlainObject(data)) data = { ...data, links: linkQuerySource(data.links) };
-  validateRecordIds(data);
-  validateRecords(data);
-  const source = clonePlainValue({ ...data, links: [] });
-  const links = linkStore(data.links) ? data.links : linkStoreFromRecords(data.links);
-  if (source.tree != null) {
-    validateTree(source.tree, source.clusters);
-    validateTreePresentation(source.tree, treeConfig);
-  }
-  validateAnnotationPanels(source.annotationPanels, source.clusters, { tree: source.tree });
-  return {
-    ...source,
-    clusters: source.clusters.map((cluster) => ({
-      ...cluster,
-      loci: cluster.loci.map((locus) => normalizeLocus(locus, cluster.uid)),
-    })),
-    links,
-    groups: source.groups?.map((group) => ({
-      ...group,
-      genes: group.genes ? [...group.genes] : group.genes,
-    })),
-  };
-}
-
-function validateTree(tree, clusters) {
-  const fail = (message) => { throw new TypeError(`Invalid tree: ${message}`); };
-  if (!tree || typeof tree !== "object" || !Array.isArray(tree.nodes)) fail("expected an object with nodes.");
-  if (tree.rooted != null && typeof tree.rooted !== "boolean") fail("rooted must be a boolean or null.");
-  const nodes = new Map();
-  for (const node of tree.nodes) {
-    if (!node || typeof node.uid !== "string" || !node.uid.trim()) fail("node IDs must be non-empty strings.");
-    if (nodes.has(node.uid)) fail(`duplicate node ID '${node.uid}'.`);
-    nodes.set(node.uid, node);
-  }
-  if (!nodes.has(tree.root)) fail(`root '${tree.root}' does not exist.`);
-  const clusterIds = new Set(clusters.map(({ uid }) => uid));
-  const seenClusters = new Set();
-  const visited = new Set();
-  const visiting = new Set();
-  const visit = (uid, root = false) => {
-    if (visiting.has(uid)) fail(`cycle at node '${uid}'.`);
-    if (visited.has(uid)) fail(`node '${uid}' has more than one parent.`);
-    const node = nodes.get(uid);
-    if (!node) fail(`child '${uid}' does not exist.`);
-    if (node.label !== undefined && typeof node.label !== "string") fail(`label for '${uid}' must be text.`);
-    if (root && (node.branchLength !== undefined || node.support !== undefined)) fail("the root cannot have branchLength or support.");
-    if (node.branchLength !== undefined && (!Number.isFinite(node.branchLength) || node.branchLength < 0)) fail(`branchLength for '${uid}' must be finite and non-negative.`);
-    if (node.support !== undefined) {
-      const support = node.support;
-      if (!support || typeof support !== "object" || Array.isArray(support) || !Number.isFinite(support.value)) {
-        fail(`support for '${uid}' must be an object with a finite value.`);
-      }
-      if (support.scale !== undefined && !["percent", "proportion", "unspecified"].includes(support.scale)) {
-        fail(`support scale for '${uid}' must be percent, proportion or unspecified.`);
-      }
-      if ((support.scale === "percent" && (support.value < 0 || support.value > 100)) ||
-          (support.scale === "proportion" && (support.value < 0 || support.value > 1))) {
-        fail(`support for '${uid}' is outside its ${support.scale} scale.`);
-      }
-      if (support.type !== undefined && typeof support.type !== "string") fail(`support type for '${uid}' must be text.`);
-    }
-    visiting.add(uid);
-    if (node.children !== undefined) {
-      if (!Array.isArray(node.children) || !node.children.length || node.cluster !== undefined) fail(`internal node '${uid}' must have children and no cluster.`);
-      for (const child of node.children) visit(child);
-    } else {
-      if (!node.cluster || !clusterIds.has(node.cluster)) fail(`leaf '${uid}' must reference an existing cluster.`);
-      if (seenClusters.has(node.cluster)) fail(`cluster '${node.cluster}' is referenced more than once.`);
-      seenClusters.add(node.cluster);
-    }
-    visiting.delete(uid); visited.add(uid);
-  };
-  visit(tree.root, true);
-  if (visited.size !== nodes.size) fail("all nodes must be reachable from the root.");
-  if (seenClusters.size !== clusterIds.size) fail("every plotted cluster must be referenced by exactly one leaf.");
-  validateTreePresentation(tree);
-  if (tree.rooting !== undefined) validateTree(resetTreeRoot(tree), clusters);
-  return tree;
-}
-
 const svgViews = new WeakMap();
 
 const sameView = (one, two) => one.length === two.length && one.every((panel, i) => {
@@ -11885,7 +12409,7 @@ function drawCanvasAnnotations(context, scene, preview = null, { showGeometry = 
   }
 }
 
-const fail$2 = (message) => { throw new TypeError(`Invalid chart operation: ${message}`); };
+const fail$1 = (message) => { throw new TypeError(`Invalid chart operation: ${message}`); };
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 const types = new Set(["tree.presentation.update", "tree.presentation.reset", "tree.presentation.restore"]);
@@ -11894,20 +12418,20 @@ const isTreeTopologyOperation = (operation) => ["tree.reroot", "tree.reroot.rese
 const isTreeOperation = (operation) => isTreePresentationOperation(operation) || isTreeTopologyOperation(operation);
 
 function normalizeTreeOperation(tree, operation) {
-  if (!tree) fail$2("tree edits require a loaded tree.");
+  if (!tree) fail$1("tree edits require a loaded tree.");
   if (isTreeTopologyOperation(operation)) {
     if (operation.type === "tree.ladderize") {
       const nodeId = operation.nodeId ?? tree.root;
-      if (typeof nodeId !== "string" || !treeMetrics(tree).nodes.get(nodeId)?.children) fail$2("ladderization requires a known internal node.");
-      if (!["ascending", "descending"].includes(operation.direction)) fail$2("ladderization direction must be ascending or descending.");
+      if (typeof nodeId !== "string" || !treeMetrics(tree).nodes.get(nodeId)?.children) fail$1("ladderization requires a known internal node.");
+      if (!["ascending", "descending"].includes(operation.direction)) fail$1("ladderization direction must be ascending or descending.");
       return { type: operation.type, nodeId, direction: operation.direction };
     }
     if (operation.type === "tree.reroot") {
-      if (typeof operation.nodeId !== "string" || !operation.nodeId.trim()) fail$2("rerooting requires a nodeId.");
+      if (typeof operation.nodeId !== "string" || !operation.nodeId.trim()) fail$1("rerooting requires a nodeId.");
       return { type: operation.type, nodeId: operation.nodeId };
     }
     if (operation.type === "tree.restore") {
-      if (!object(operation.tree)) fail$2("tree.restore requires a tree.");
+      if (!object(operation.tree)) fail$1("tree.restore requires a tree.");
       return { type: operation.type, tree: structuredClone(operation.tree) };
     }
     return { type: operation.type };
@@ -11916,34 +12440,34 @@ function normalizeTreeOperation(tree, operation) {
     return { type: operation.type, ...(own(operation, "presentation") ? { presentation: structuredClone(operation.presentation) } : {}) };
   }
   const { type, scope } = operation;
-  if (!["tree", "node", "subtree", "manual"].includes(scope)) fail$2("unknown tree presentation scope.");
-  if (scope === "manual" && type !== "tree.presentation.reset") fail$2("manual scope is only for resetting all manual styles.");
-  if (scope === "tree" && type === "tree.presentation.reset") fail$2("use manual scope to reset all manual styles; update colouring to reset its policy.");
+  if (!["tree", "node", "subtree", "manual"].includes(scope)) fail$1("unknown tree presentation scope.");
+  if (scope === "manual" && type !== "tree.presentation.reset") fail$1("manual scope is only for resetting all manual styles.");
+  if (scope === "tree" && type === "tree.presentation.reset") fail$1("use manual scope to reset all manual styles; update colouring to reset its policy.");
   let ids;
   if (["node", "subtree"].includes(scope)) {
-    if (!Array.isArray(operation.ids) || !operation.ids.length) fail$2(`${scope} scope requires node IDs.`);
+    if (!Array.isArray(operation.ids) || !operation.ids.length) fail$1(`${scope} scope requires node IDs.`);
     ids = [...new Set(operation.ids)];
     const nodes = treeMetrics(tree).nodes;
     for (const uid of ids) {
-      if (!nodes.has(uid)) fail$2(`unknown tree node '${uid}'.`);
-      if (scope === "subtree" && !nodes.get(uid).children) fail$2(`subtree '${uid}' is not internal.`);
+      if (!nodes.has(uid)) fail$1(`unknown tree node '${uid}'.`);
+      if (scope === "subtree" && !nodes.get(uid).children) fail$1(`subtree '${uid}' is not internal.`);
     }
-  } else if (operation.ids !== undefined) fail$2(`${scope} scope does not accept ids.`);
+  } else if (operation.ids !== undefined) fail$1(`${scope} scope does not accept ids.`);
   const result = { type, scope, ...(ids ? { ids } : {}) };
   if (type === "tree.presentation.update") {
-    if (!object(operation.changes) || !Object.keys(operation.changes).length) fail$2("tree presentation updates require changes.");
+    if (!object(operation.changes) || !Object.keys(operation.changes).length) fail$1("tree presentation updates require changes.");
     const allowed = scope === "tree" ? ["colouring", "collapseCut"] : scope === "subtree" ? ["branch", "collapsed", "rowsCollapsed", "rowRepresentative"] : ["branch", "label"];
-    if (Object.keys(operation.changes).some((key) => !allowed.includes(key))) fail$2("unsupported tree presentation update field.");
+    if (Object.keys(operation.changes).some((key) => !allowed.includes(key))) fail$1("unsupported tree presentation update field.");
     const fields = { branch: ["colour", "width"], label: ["text", "colour", "fontSize", "fontWeight", "fontStyle"], colouring: ["mode", "cutHeight", "palette", "showCutLine"], collapseCut: ["height", "showLine"] };
     for (const [key, value] of Object.entries(operation.changes)) {
       if (value === null) continue;
       if (key === "collapsed" || key === "rowsCollapsed") {
-        if (typeof value !== "boolean") fail$2(`${key} must be boolean.`);
+        if (typeof value !== "boolean") fail$1(`${key} must be boolean.`);
         continue;
       }
       if (key === "rowRepresentative") continue; // Validated against the subtree after the update.
       if (!object(value) || Object.keys(value).some((field) => !fields[key].includes(field))) {
-        fail$2(`unsupported ${key} fields in tree presentation update.`);
+        fail$1(`unsupported ${key} fields in tree presentation update.`);
       }
     }
     result.changes = structuredClone(operation.changes);
@@ -15786,281 +16310,6 @@ function interpolateRainbow(t) {
   return c + "";
 }
 
-// Each leaf declares the earliest stage affected by changes to that setting.
-const field = (value, effect, validation = {}) => ({ value, effect, ...validation });
-const configSchema = {
-  // Optional row-aligned metadata panels. Synteny remains the default view.
-  annotations: { enabled: field(false, "geometry"), rowCountBar: field(false, "geometry") },
-  tree: {
-    show: field(true, "presentation"),
-    colouring: {
-      mode: field(TREE_COLOURING_DEFAULTS.mode, "presentation", { external: true }),
-      cutHeight: field(TREE_COLOURING_DEFAULTS.cutHeight, "presentation", { external: true }),
-      palette: field(TREE_COLOURING_DEFAULTS.palette, "presentation", { external: true }),
-      showCutLine: field(TREE_COLOURING_DEFAULTS.showCutLine, "presentation", { external: true }),
-    },
-    width: field(100, "presentation", { positive: true }),
-    useBranchLengths: field(true, "presentation"),
-    node: { show: field(true, "presentation") },
-    rootStem: { show: field(false, "presentation") },
-    branch: { width: field(1.5, "presentation", { positive: true }), colour: field(null, "presentation") },
-    support: { show: field(true, "presentation"), fontSize: field(9, "presentation", { positive: true }), precision: field(1, "presentation", { integer: true, range: [0, 100] }) },
-    scaleBar: { show: field(true, "presentation"), label: field("", "presentation", { empty: true }) },
-    leafGuide: { show: field(false, "presentation"), colour: field(null, "presentation"), width: field(1, "presentation", { positive: true }), dash: field("4 3", "presentation", { kind: "dash" }) },
-  },
-  plot: {
-    // Figure appearance is stable across interface and system themes.
-    background: field("#ffffff", "geometry", { kind: "colour" }),
-    showFigureFrame: field(true, "geometry"),
-    transitionDuration: field(250, "geometry"),
-    renderer: field("svg", "geometry", { kind: "renderer" }),
-    // Canvas may reduce resolution during motion and at small zoom scales.
-    // Disable for fixed-resolution output or renderer comparisons.
-    adaptiveResolution: field(true, "geometry"),
-    minZoom: field(0, "geometry"),
-    maxZoom: field(8, "geometry", { positive: true }),
-    minimap: {
-      show: field(false, "presentation"),
-      width: field(220, "presentation", { positive: true }),
-      height: field(160, "presentation", { positive: true }),
-      margin: field(12, "presentation"),
-      showLinks: field(false, "presentation"),
-    },
-    scaleFactor: field(15, "geometry", { positive: true }),
-    scaleGenes: field(true, "geometry"),
-    fontFamily:
-      field('system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Oxygen, Cantarell, sans-serif', "geometry"),
-  },
-  legend: {
-    symbol: field("arrow", "geometry", { choices: ["circle", "square", "arrow"] }),
-    symbolScale: field(1, "geometry", { positive: true }),
-    symbolBorderWidth: field(1, "geometry"),
-    symbolBorderColour: field(null, "geometry"),
-    columns: field(1, "geometry", { positive: true, integer: true }),
-    columnWidth: field(160, "geometry", { positive: true }),
-    entryHeight: field(18, "geometry", { positive: true }),
-    fontSize: field(14, "geometry", { positive: true }),
-    subtitleFontSize: field(10, "geometry", { positive: true }),
-    groupSettings: { show: field(true, "geometry") },
-    domains: {
-      show: field(true, "geometry"),
-      showSource: field(true, "geometry"),
-      columns: field(1, "geometry", { positive: true, integer: true }),
-      columnWidth: field(160, "geometry", { positive: true }),
-      entryHeight: field(18, "geometry", { positive: true }),
-      fontSize: field(14, "geometry", { positive: true }),
-      symbol: field("rectangle", "geometry", { choices: ["circle", "square", "rectangle", "arrow"] }),
-      symbolScale: field(1, "geometry", { positive: true }),
-      symbolBorderWidth: field(1, "geometry"),
-      symbolBorderColour: field(null, "geometry"),
-    },
-    onClickSymbol: field(null, "geometry", { kind: "callback" }),
-    onClickText: field(null, "geometry", { kind: "callback" }),
-    // Optional hook exposed as a deliberate action in the group context menu.
-    // Consumers can use it to reveal a group in an adjacent inspector.
-    onReveal: field(null, "geometry", { kind: "callback" }),
-    // "right" keeps the historical layout. "bottom" places the legend
-    // below the chart's content bounds, aligned with its left edge.
-    position: field("right", "geometry", { choices: ["right", "bottom"] }),
-    show: field(true, "geometry"),
-    marginLeft: field(20, "geometry", { signed: true }),
-    marginTop: field(20, "geometry", { signed: true }),
-  },
-  colourBar: {
-    fontSize: field(10, "geometry", { positive: true }),
-    height: field(12, "geometry", { positive: true }),
-    show: field(true, "geometry"),
-    width: field(150, "geometry", { positive: true }),
-    marginTop: field(20, "geometry", { signed: true }),
-    minColour: field("#ffffff", "geometry", { kind: "colour" }),
-    maxColour: field("#000000", "geometry", { kind: "colour" }),
-    // Bounds describe the colour mapping only; link.threshold remains the
-    // separate visibility filter. "data" resolves against all link records.
-    domain: {
-      min: field(0, "geometry", { range: [0, 1] }),
-      max: field(1, "geometry", { range: [0, 1] }),
-      minMode: field("fixed", "geometry", { choices: ["fixed", "data"] }),
-      maxMode: field("fixed", "geometry", { choices: ["fixed", "data"] }),
-    },
-  },
-  scaleBar: {
-    colour: field(null, "geometry"),
-    fontSize: field(10, "geometry", { positive: true }),
-    height: field(12, "geometry", { positive: true }),
-    basePair: field(2500, "geometry", { positive: true }),
-    show: field(true, "geometry"),
-    stroke: field(1, "geometry"),
-    marginTop: field(20, "geometry", { signed: true }),
-  },
-  link: {
-    show: field(true, "geometry"),
-    asLine: field(false, "geometry"),
-    anchor: field("centre", "geometry", { choices: ["centre", "edge"] }),
-    padding: field(0, "geometry"),
-    straight: field(false, "geometry"),
-    threshold: field(0, "linkFilter", { range: [0, 1] }),
-    strokeWidth: field(0.5, "geometry"),
-    groupColour: field(false, "geometry"),
-    bestOnly: field(false, "linkFilter"),
-    label: {
-      show: field(false, "geometry"),
-      fontSize: field(10, "geometry", { positive: true }),
-      background: field(true, "geometry"),
-      position: field(0.5, "geometry", { range: [0, 1] }),
-    },
-  },
-  cluster: {
-    nameFontSize: field(12, "geometry", { positive: true }),
-    lociFontSize: field(10, "geometry", { positive: true }),
-    hideLocusLabels: field(false, "geometry"),
-    hideLocusCoordinates: field(false, "geometry"),
-    spacing: field(40, "geometry"),
-    alignLabels: field(true, "clusterLabels"),
-    labelAlignment: field("right", "clusterLabels", { choices: ["left", "right"] }),
-  },
-  locus: {
-    trimIndicators: {
-      show: field(TRIM_INDICATOR_DEFAULTS.show, "geometry"),
-      fontSize: field(TRIM_INDICATOR_DEFAULTS.fontSize, "geometry", { positive: true, range: [6, 48] }),
-      fontWeight: field(TRIM_INDICATOR_DEFAULTS.fontWeight, "geometry", { range: [100, 900] }),
-      borderWidth: field(TRIM_INDICATOR_DEFAULTS.borderWidth, "geometry", { range: [0, 12] }),
-      borderOpacity: field(TRIM_INDICATOR_DEFAULTS.borderOpacity, "geometry", { range: [0, 1] }),
-    },
-    trackBar: {
-      colour: field(null, "geometry"),
-      stroke: field(1, "geometry"),
-    },
-    spacing: field(50, "geometry"),
-  },
-  feature: { size: field(1, "geometry", { positive: true }) },
-  gene: {
-    domains: { show: field(false, "geometry"), hiddenSources: field([], "geometry", { kind: "domainSources" }), style: field("inset", "geometry", { choices: ["inset", "overlay"] }), height: field(1, "geometry", { range: [0.1, 4] }), borderWidth: field(1, "geometry", { range: [0, 5] }), borderColour: field("#30343b", "geometry"), geneFill: field("neutral", "geometry", { choices: ["group", "neutral", "mixed"] }) },
-    shape: {
-      bodyHeight: field(12, "geometry"),
-      tipHeight: field(5, "geometry"),
-      tipLength: field(12, "geometry"),
-      onClick: field(null, "geometry", { kind: "callback" }),
-      // Optional hook exposed as a deliberate action in the gene context menu.
-      // It intentionally does not replace the normal click-to-anchor behaviour.
-      onReveal: field(null, "geometry", { kind: "callback" }),
-      stroke: field(null, "geometry"),
-      strokeWidth: field(1, "geometry"),
-    },
-    label: {
-      anchor: field("start", "geometry", { choices: ["start", "middle", "end"] }),
-      fontSize: field(10, "geometry", { positive: true }),
-      rotation: field(25, "geometry", { signed: true }),
-      position: field("top", "geometry", { choices: ["top", "middle", "bottom"] }),
-      spacing: field(2, "geometry", { signed: true }),
-      show: field(false, "geometry"),
-      start: field(0.5, "geometry", { range: [0, 1] }),
-      name: field("uid", "geometry"),
-      scope: { mode: field("all", "geometry", { choices: ["all", "selected"] }),
-        clusters: field([], "geometry", { kind: "recordIds" }), loci: field([], "geometry", { kind: "recordIds" }), genes: field([], "geometry", { kind: "recordIds" }) },
-    },
-  },
-};
-
-function schemaDefaults(schema) {
-  return Object.fromEntries(Object.entries(schema).map(([key, entry]) => [key,
-    Object.hasOwn(entry, "effect") ? clonePlainValue(entry.value) : schemaDefaults(entry),
-  ]));
-}
-const defaultConfig = schemaDefaults(configSchema);
-
-/** Compare settings using the effects declared alongside their defaults. */
-function configurationEffects(before, after) {
-  let presentationOnly = true, clusterLabels = false, refilterLinks = false;
-  const visit = (left, right, schema) => {
-    if (Object.is(left, right)) return;
-    if (schema && !Object.hasOwn(schema, "effect") && isPlainObject(left) && isPlainObject(right)) {
-      for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-        visit(left[key], right[key], schema[key]);
-      }
-      return;
-    }
-    if (Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
-        left.every((value, index) => Object.is(value, right[index]))) return;
-    switch (schema?.effect) {
-      case "presentation": break;
-      case "clusterLabels": clusterLabels = true; break;
-      case "geometry": presentationOnly = false; break;
-      default: presentationOnly = false; refilterLinks = true; break;
-    }
-  };
-  visit(before, after, configSchema);
-  return { presentationOnly, clusterLabels, refilterLinks };
-}
-
-/** Return independent, recursively cloned defaults for one chart instance. */
-function createDefaultConfig() {
-  return clonePlainValue(defaultConfig);
-}
-
-const fail$1 = (path, message) => { throw new TypeError(`Invalid configuration: ${path} ${message}`); };
-
-function validateValue(value, schema, path) {
-  const fallback = schema.value;
-  // The tree model owns the colouring contract, including palette entries.
-  if (schema.external) return;
-  if (fallback === null) {
-    if (schema.kind === "callback") {
-      if (value !== null && typeof value !== "function") fail$1(path, "must be a function or null.");
-    } else if (value !== null && (typeof value !== "string" || !color(value))) fail$1(path, "must be a valid colour or null.");
-    return;
-  }
-  if (schema.kind === "recordIds") {
-    if (!Array.isArray(value) || value.some((item) => !isRecordId(item)) || new Set(value).size !== value.length) fail$1(path, "must be an array of unique record IDs.");
-    return;
-  }
-  if (schema.kind === "domainSources") {
-    if (!Array.isArray(value) || value.some((item) => typeof item !== "string") || new Set(value).size !== value.length) fail$1(path, "must be an array of unique source strings.");
-    return;
-  }
-  if (typeof value !== typeof fallback) fail$1(path, `must be ${typeof fallback}.`);
-  if (typeof fallback === "number") {
-    if (!Number.isFinite(value)) fail$1(path, "must be finite.");
-    if (!schema.signed && value < 0) fail$1(path, "must be non-negative.");
-    if (schema.positive && value <= 0) fail$1(path, "must be positive.");
-    if (schema.integer && !Number.isInteger(value)) fail$1(path, "must be an integer.");
-    const range = schema.range;
-    if (range && (value < range[0] || value > range[1])) fail$1(path, `must be between ${range[0]} and ${range[1]}.`);
-  } else if (typeof fallback === "string") {
-    if (!schema.empty && !value.trim()) fail$1(path, "must not be empty.");
-    if (schema.choices && !schema.choices.includes(value)) fail$1(path, `must be one of ${schema.choices.join(", ")}.`);
-    if (schema.kind === "renderer" && !isRendererMode(value)) fail$1(path, "must be svg, canvas or webgpu.");
-    if (schema.kind === "colour" && !color(value)) fail$1(path, "must be a valid colour.");
-    if (schema.kind === "dash" && value.trim().split(/[\s,]+/).some((part) => !part || !Number.isFinite(Number(part)) || Number(part) < 0)) fail$1(path, "must contain non-negative dash lengths.");
-  }
-}
-
-function merge(target, patch, schema, path = "config") {
-  if (!isPlainObject(patch)) fail$1(path, "must be a plain object.");
-  const result = { ...target };
-  for (const [key, value] of Object.entries(patch)) {
-    const name = path === "config" ? key : `${path}.${key}`;
-    if (!Object.hasOwn(schema, key)) fail$1(name, "is not a supported setting.");
-    const entry = schema[key];
-    if (!Object.hasOwn(entry, "effect")) result[key] = merge(target[key], value, entry, name);
-    else {
-      validateValue(value, entry, name);
-      result[key] = clonePlainValue(value);
-    }
-  }
-  return result;
-}
-
-/** Prepare an owned, validated configuration before replacing live settings. */
-function mergeConfig(current, patch) {
-  const candidate = merge(current, patch, configSchema);
-  validateTreeColouring(candidate.tree.colouring);
-  if (candidate.plot.minZoom > candidate.plot.maxZoom) fail$1("plot.minZoom", "must not exceed plot.maxZoom.");
-  const domain = candidate.colourBar.domain;
-  if (domain.minMode === "fixed" && domain.maxMode === "fixed" && domain.min > domain.max) fail$1("colourBar.domain.min", "must not exceed colourBar.domain.max.");
-  if (candidate.gene.shape.bodyHeight + candidate.gene.shape.tipHeight * 2 <= 0) fail$1("gene.shape", "must have positive total height.");
-  return candidate;
-}
-
 function connectedComponents(links, availableGenes) {
   const parent = new Map();
   const rank = new Map();
@@ -16534,10 +16783,13 @@ function validateConfiguration(options, tree = null) {
   return candidate;
 }
 
-function configure(options, tree = null) {
-  const candidate = validateConfiguration(options, tree);
+// Project preparation validates a complete candidate before installation.
+function installConfiguration(candidate) {
   Object.assign(config, candidate);
   renderedConfig = null;
+}
+function configure(options, tree = null) {
+  installConfiguration(validateConfiguration(options, tree));
 }
 
 const scales = {
@@ -16867,6 +17119,7 @@ return {
   get renderConfig() { return renderConfig(); },
   configure,
   validateConfiguration,
+  installConfiguration,
   lookup,
   ids,
   locusTextForCluster,
@@ -19027,204 +19280,6 @@ function createRasterInteractionBindings({
   };
 }
 
-const finiteNumber = (value) => Number.isFinite(value) ? value : null;
-const stateEntries = (value) => value ?? [];
-const snapshotVersion = 2;
-
-function offsetEntries(entries) {
-  return [...entries].filter(([, value]) => Number.isFinite(value) && value !== 0);
-}
-
-function locusSnapshot(state) {
-  return {
-    start: state.start,
-    end: state.end,
-    flipped: Boolean(state.flipped),
-    trimLeft: state.trimLeft?.uid ?? null,
-    trimRight: state.trimRight?.uid ?? null,
-  };
-}
-
-function geneSnapshot(state) {
-  return { start: state.start, end: state.end, strand: state.strand };
-}
-
-function createSnapshotBaseline(data) {
-  const genes = new Map();
-  const loci = new Map();
-  const clusterOrder = [];
-  for (const cluster of data.clusters) {
-    clusterOrder.push(cluster.uid);
-    for (const locus of cluster.loci) {
-      loci.set(locus.uid, { start: locus.start, end: locus.end });
-      const locusBio = locus.bio || locus;
-      for (const gene of locus.genes) {
-        const geneBio = gene.bio || gene;
-        genes.set(gene.uid, {
-          start: geneBio.start - locusBio.start,
-          end: geneBio.end - locusBio.start,
-          strand: geneBio.strand,
-        });
-      }
-    }
-  }
-  return { genes, loci, clusterOrder };
-}
-
-function sameState(left, right) {
-  return left && right && left.start === right.start && left.end === right.end && left.strand === right.strand;
-}
-
-function changedLocusEntries(state, loci) {
-  return [...state.loci]
-    .filter(([uid, value]) => {
-      const locus = loci.get(uid);
-      return locus && (
-        value.start !== locus.start ||
-        value.end !== locus.end ||
-        value.flipped ||
-        value.trimLeft ||
-        value.trimRight
-      );
-    })
-    .map(([uid, value]) => [uid, locusSnapshot(value)]);
-}
-
-function snapshotFromBaseline(state, data, baseline) {
-  const defaultOrder = baseline.clusterOrder;
-  const genes = [];
-  for (const [uid, value] of state.genes) {
-    if (!sameState(value, baseline.genes.get(uid))) genes.push([uid, geneSnapshot(value)]);
-  }
-  return {
-    version: snapshotVersion,
-    ...(state.excludedClusters.size ? { excludedClusters: [...state.excludedClusters] } : {}),
-    ...(state.excludedLoci.size ? { excludedLoci: [...state.excludedLoci] } : {}),
-    ...(state.minimumGenes ? { minimumGenes: state.minimumGenes } : {}),
-    // Tree child order changes with edits. Keep its leaf order explicit so an
-    // undo snapshot can restore it even if it matched source cluster order.
-    clusterOrder: !data.tree && state.clusterOrder.length === defaultOrder.length && state.clusterOrder.every((uid, index) => uid === defaultOrder[index])
-      ? []
-      : [...state.clusterOrder],
-    clusterOffsets: offsetEntries(state.clusterOffsets),
-    locusOffsets: offsetEntries(state.locusOffsets),
-    loci: changedLocusEntries(state, baseline.loci),
-    genes,
-    camera: { ...state.camera },
-  };
-}
-
-/**
- * One baseline per chart, shared by history, state reads, and project exports.
- * reset(data) rebuilds eagerly, including for in-place source edits; reset()
- * releases the cache. Geometry/state-only edits do not invalidate the baseline.
- * Returned snapshots own their values and never retain the baseline Maps.
- */
-function createChartStateSerializer() {
-  let source = null;
-  let baseline = null;
-  function reset(data = null) {
-    source = data;
-    baseline = data ? createSnapshotBaseline(data) : null;
-  }
-  return {
-    reset,
-    serialize(state, data) {
-      if (source !== data || !baseline) reset(data);
-      return snapshotFromBaseline(state, data, baseline);
-    },
-  };
-}
-
-function validateSnapshot(snapshot) {
-  const fail = (message) => { throw new TypeError(`Invalid chart state: ${message}`); };
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) fail("expected an object.");
-  if (snapshot.version !== snapshotVersion) fail(`unsupported version; expected version ${snapshotVersion}.`);
-  if (snapshot.minimumGenes !== undefined && (!Number.isSafeInteger(snapshot.minimumGenes) || snapshot.minimumGenes < 0)) fail("minimumGenes must be a non-negative integer.");
-  const record = (value) => value && typeof value === "object" && !Array.isArray(value);
-  for (const field of ["excludedClusters", "excludedLoci", "clusterOrder"]) {
-    const values = snapshot[field];
-    if (values !== undefined && (!Array.isArray(values) || values.some((uid) => !isRecordId(uid)) || new Set(values).size !== values.length)) {
-      fail(`${field} must contain unique record IDs.`);
-    }
-  }
-  for (const field of ["clusterOffsets", "locusOffsets", "loci", "genes"]) {
-    const values = snapshot[field];
-    if (values === undefined) continue;
-    if (!Array.isArray(values)) fail(`${field} must be an array.`);
-    const ids = new Set();
-    for (const entry of values) {
-      if (!Array.isArray(entry) || entry.length !== 2 || !isRecordId(entry[0]) || ids.has(entry[0])) fail(`${field} requires unique [ID, value] entries.`);
-      ids.add(entry[0]);
-      const value = entry[1];
-      if (field.endsWith("Offsets")) {
-        if (!Number.isFinite(value)) fail(`${field} values must be finite numbers.`);
-        continue;
-      }
-      if (!record(value)) fail(`${field} values must be objects.`);
-      for (const key of ["start", "end"]) if (value[key] !== undefined && !Number.isFinite(value[key])) fail(`${field}.${key} must be finite.`);
-      if (value.start !== undefined && value.end !== undefined && value.start > value.end) fail(`${field} start must not exceed end.`);
-      if (field === "loci") {
-        if (value.flipped !== undefined && typeof value.flipped !== "boolean") fail("flipped must be a boolean.");
-        for (const key of ["trimLeft", "trimRight"]) if (value[key] != null && !isRecordId(value[key])) fail(`${key} must be a gene ID or null.`);
-      } else if (value.strand !== undefined && ![-1, 0, 1].includes(value.strand)) fail("strand must be -1, 0 or 1.");
-    }
-  }
-  if (snapshot.camera !== undefined && (!record(snapshot.camera) ||
-      ![snapshot.camera.x, snapshot.camera.y, snapshot.camera.k].every(Number.isFinite) || snapshot.camera.k <= 0)) fail("camera requires finite x/y and a positive scale.");
-}
-
-/** Restore a durable chart snapshot, ignoring records absent from this data. */
-function chartStateFromSnapshot(data, snapshot) {
-  validateSnapshot(snapshot);
-  const loci = data.clusters.flatMap((cluster) => cluster.loci);
-  const genesByLocus = new Map(loci.map((locus) => [
-    locus.uid,
-    new Map(locus.genes.map((gene) => [gene.uid, gene])),
-  ]));
-  const restored = createChartState(data, {
-    excludedClusters: Array.isArray(snapshot.excludedClusters) ? snapshot.excludedClusters : [],
-    excludedLoci: Array.isArray(snapshot.excludedLoci) ? snapshot.excludedLoci : [],
-    minimumGenes: snapshot.minimumGenes ?? 0,
-  });
-  const applyOffsets = (entries, allowed, target) => stateEntries(entries).forEach(([uid, value]) => {
-    if (allowed.has(uid) && finiteNumber(value) !== null) target.set(uid, value);
-  });
-  applyOffsets(snapshot.clusterOffsets, restored.clusterOffsets, restored.clusterOffsets);
-  applyOffsets(snapshot.locusOffsets, restored.loci, restored.locusOffsets);
-  stateEntries(snapshot.loci).forEach(([uid, value]) => {
-    const target = restored.loci.get(uid);
-    if (!target) return;
-    ["start", "end"].forEach((key) => {
-      if (finiteNumber(value[key]) !== null) target[key] = value[key];
-    });
-    if (target.start > target.end) throw new TypeError("Invalid chart state: locus start must not exceed end.");
-    target.trimLeft = genesByLocus.get(uid).get(value.trimLeft) || null;
-    target.trimRight = genesByLocus.get(uid).get(value.trimRight) || null;
-    if (value.flipped !== undefined) target.flipped = value.flipped;
-  });
-  stateEntries(snapshot.genes).forEach(([key, value]) => {
-    const target = restored.genes.get(key);
-    if (!target) return;
-    ["start", "end", "strand"].forEach((property) => {
-      if (finiteNumber(value[property]) !== null) target[property] = value[property];
-    });
-  });
-  for (const gene of restored.genes.values()) {
-    if (gene.start > gene.end) throw new TypeError("Invalid chart state: gene start must not exceed end.");
-  }
-  const camera = snapshot.camera || {};
-  if (Array.isArray(snapshot.clusterOrder)) {
-    const order = snapshot.clusterOrder.filter((uid) => restored.clusterOffsets.has(uid));
-    restored.clusterOrder = [...new Set([...order, ...restored.clusterOrder])];
-    setTreeClusterOrder(data.tree, restored.clusterOrder);
-  }
-  if (finiteNumber(camera.x) !== null && finiteNumber(camera.y) !== null && finiteNumber(camera.k) !== null && camera.k > 0) {
-    restored.camera = { x: camera.x, y: camera.y, k: camera.k };
-  }
-  return restored;
-}
-
 const styleFields = new Set(["show", "title", "columns", "scale", "cellWidth", "cellHeight", "gap",
   "groups", "markerWidth", "laneGap", "titleFontSize", "columnFontSize", "labelFontSize", "missingColour", "headingRotation", "showColumnLabels", "showKey",
   "cellGap", "cellBorderWidth", "cellBorderColour", "width", "colour", "showYAxisLine", "showXGridLines", "tickStep"]);
@@ -19993,8 +20048,6 @@ function createChartModel() {
 }
 
 let nextChartInstance = 0;
-const projectFormat = "clinker-project";
-const projectVersion = 1;
 const previousConfigPatch = (config, patch) => Object.fromEntries(
   Object.entries(patch || {})
     .filter(([key]) => Object.hasOwn(config || {}, key))
@@ -20004,14 +20057,6 @@ const previousConfigPatch = (config, patch) => Object.fromEntries(
         : clonePlainValue(config[key]),
     ])
 );
-const serializableConfig = (value) => {
-  if (typeof value === "function" || value === undefined) return undefined;
-  if (Array.isArray(value)) return value.map(serializableConfig);
-  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value)
-    .map(([key, child]) => [key, serializableConfig(child)])
-    .filter(([, child]) => child !== undefined));
-  return value;
-};
 
 function clusterMap() {
   /* A ClusterMap plot. */
@@ -21306,90 +21351,34 @@ function clusterMap() {
     if (camera) my.camera(camera);
     return my;
   };
-  // All export forms use committed tree presentation, even during a preview.
-  // Blob exports share source records; object snapshots own their data.
-  function projectContent(data) {
-    if (model.hasTreePreview && data?.tree) {
-      data = { ...data, tree: model.committedTree() };
-    }
-    return { data, config: serializableConfig(runtime.config),
-      state: chartState ? stateSnapshots.serialize(chartState, model.data) : null };
-  }
-
-  function projectForExport({ base, extensions = {} } = {}) {
-    if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
-    if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
-    const fields = {};
-    for (const key of Object.keys(extensions)) {
-      const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
-      if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
-      if (key === "linkEdits") continue;
-      Object.defineProperty(fields, key, { value: descriptor.value, enumerable: true });
-    }
-    const links = model.data.links;
-    let data = model.data, linkEdits;
-    if (base !== undefined) {
-      if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore) || !base.isUnedited ||
-          !(links instanceof CompactLinkStore || links instanceof FactorisedMatches || links instanceof MixedLinkStore) || !links.sharesBase(base)) {
-        throw new TypeError("Project export requires its original unedited link base.");
-      }
-      const { links: omitted, ...rest } = model.data;
-      data = rest;
-      linkEdits = links.snapshotEdits();
-    } else {
-      if (links instanceof FactorisedMatches || links instanceof MixedLinkStore) throw new TypeError("Project export requires the original link base.");
-    }
-    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data),
-      ...(linkEdits ? { linkEdits } : {}) };
-  }
-
-  /** Export one project format, optionally referencing a host-owned link base. */
+  // Capture committed presentation before the synchronous serializer owns it.
+  const projectForExport = (options) => prepareProjectExport({ data: model.data, config: runtime.config,
+    state: chartState ? stateSnapshots.serialize(chartState, model.data) : null,
+    tree: model.hasTreePreview ? model.committedTree() : undefined }, options);
   my.exportProject = (options) => projectObject(projectForExport(options));
   my.exportProjectBlob = (options) => projectBlob(projectForExport(options));
 
   /** Restore a project into the mounted chart or mount it directly. */
   my.loadProject = function (snapshot, { base, container: target } = {}) {
-    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
-      throw new TypeError("A project snapshot must be an object.");
-    }
-    if (snapshot.format !== projectFormat || snapshot.version !== projectVersion) {
-      throw new TypeError("Unsupported ClusterMap project snapshot.");
-    }
-    if (!snapshot.data || !snapshot.config) {
-      throw new TypeError("A project snapshot requires data and config.");
-    }
     if (target !== undefined && (!target || target.nodeType !== 1)) throw new TypeError("Project container must be an element.");
     if (!container && !target) throw new Error("A container is required to load a project before mounting.");
     if (container && target && target !== container.node()) throw new TypeError("A mounted chart cannot be moved to another container.");
-    let data = snapshot.data;
-    if (Object.hasOwn(snapshot, "linkEdits")) {
-      if (!isPlainObject(data) || Object.hasOwn(data, "links") ||
-          !(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore)) {
-        throw new TypeError("Project link edits require their original link base.");
-      }
-      data = { ...data, links: base.applyEdits(snapshot.linkEdits) };
-    } else if (base !== undefined) throw new TypeError("Project does not contain link edits for a base.");
-    const candidate = runtime.validateConfiguration(snapshot.config);
-    const prepared = normalizeChartData(data, candidate.tree);
-    const state = snapshot.state ? chartStateFromSnapshot(prepared, snapshot.state) : createChartState(prepared);
-    runtime.validateConfiguration(snapshot.config, prepared.tree);
-    // A project contains the committed groups, including their presentation.
-    // Normal data imports still derive groups, and later structural edits
-    // continue to refresh them when automatic grouping is enabled.
-    const replacement = prepareData(prepared, state, { preserveGroups: Array.isArray(data.groups) });
-    runtime.configure(snapshot.config, prepared.tree);
+    const project = prepareProjectImport(snapshot, runtime.config, { base });
+    // Supplied groups, including an empty list, are authoritative on restore.
+    const replacement = prepareData(project.data, project.state, { preserveGroups: project.preserveGroups });
+    runtime.installConfiguration(project.config);
     if (target) container = select(target).attr("width", "100%").attr("height", "100%");
     installData(replacement);
     // Saved offsets are already expressed at the project's scale. Do not
     // reproject them from the scale of the previously mounted chart.
     runtime.adoptConfiguredScale();
-    container.datum(prepared);
-    hasInitialView = Boolean(snapshot.state);
+    container.datum(project.data);
+    hasInitialView = project.hasState;
     clearHistory(false);
     redraw({ animate: false });
     emitChange({ type: "data.replace" });
     emitChange({ type: "config.change", config: runtime.config });
-    if (snapshot.state && changeListeners.size) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
+    if (project.hasState && changeListeners.size) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
     emitHistoryChange();
     return my;
   };

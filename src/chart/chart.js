@@ -3,11 +3,8 @@ import { createOrganizationControls } from "../ui/organizationControls.mjs";
 import { sbolRole } from "../features/sbol.mjs";
 import { color as parseColour } from "d3-color";
 import { createTreeNodeActions } from "../tree/nodeActions.mjs";
-import { CompactLinkStore } from "../data/linkStore.mjs";
-import { FactorisedMatches } from "../data/factorisedMatches.mjs";
-import { MixedLinkStore } from "../data/mixedLinkStore.mjs";
 import { linkQuery } from "../data/linkQuery.mjs";
-import { projectBlob, projectObject } from "./projectBlob.mjs";
+import { projectBlob, projectObject, prepareProjectExport, prepareProjectImport } from "./project.mjs";
 import { textFont } from "../scene/text.mjs";
 import { includeBounds } from "../scene/bounds.mjs";
 import { setTreeClusterOrder, treeClusterOrder, validateTreePresentation, treeCladesBelowHeight } from "../tree/model.mjs";
@@ -87,8 +84,6 @@ import { configurationEffects } from "./config.js";
 import { clonePlainValue, isPlainObject } from "../utils/values.mjs";
 
 let nextChartInstance = 0;
-const projectFormat = "clinker-project";
-const projectVersion = 1;
 const previousConfigPatch = (config, patch) => Object.fromEntries(
   Object.entries(patch || {})
     .filter(([key]) => Object.hasOwn(config || {}, key))
@@ -98,14 +93,6 @@ const previousConfigPatch = (config, patch) => Object.fromEntries(
         : clonePlainValue(config[key]),
     ])
 );
-const serializableConfig = (value) => {
-  if (typeof value === "function" || value === undefined) return undefined;
-  if (Array.isArray(value)) return value.map(serializableConfig);
-  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value)
-    .map(([key, child]) => [key, serializableConfig(child)])
-    .filter(([, child]) => child !== undefined));
-  return value;
-};
 
 export default function clusterMap() {
   /* A ClusterMap plot. */
@@ -1400,90 +1387,34 @@ export default function clusterMap() {
     if (camera) my.camera(camera);
     return my;
   };
-  // All export forms use committed tree presentation, even during a preview.
-  // Blob exports share source records; object snapshots own their data.
-  function projectContent(data) {
-    if (model.hasTreePreview && data?.tree) {
-      data = { ...data, tree: model.committedTree() };
-    }
-    return { data, config: serializableConfig(runtime.config),
-      state: chartState ? stateSnapshots.serialize(chartState, model.data) : null };
-  }
-
-  function projectForExport({ base, extensions = {} } = {}) {
-    if (!model.data) throw new Error("Cannot export a project before the chart has rendered.");
-    if (!isPlainObject(extensions)) throw new TypeError("Project extensions must be a plain object.");
-    const fields = {};
-    for (const key of Object.keys(extensions)) {
-      const descriptor = Object.getOwnPropertyDescriptor(extensions, key);
-      if (!("value" in descriptor)) throw new TypeError("Project export does not support accessors.");
-      if (key === "linkEdits") continue;
-      Object.defineProperty(fields, key, { value: descriptor.value, enumerable: true });
-    }
-    const links = model.data.links;
-    let data = model.data, linkEdits;
-    if (base !== undefined) {
-      if (!(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore) || !base.isUnedited ||
-          !(links instanceof CompactLinkStore || links instanceof FactorisedMatches || links instanceof MixedLinkStore) || !links.sharesBase(base)) {
-        throw new TypeError("Project export requires its original unedited link base.");
-      }
-      const { links: omitted, ...rest } = model.data;
-      data = rest;
-      linkEdits = links.snapshotEdits();
-    } else {
-      if (links instanceof FactorisedMatches || links instanceof MixedLinkStore) throw new TypeError("Project export requires the original link base.");
-    }
-    return { ...fields, format: projectFormat, version: projectVersion, ...projectContent(data),
-      ...(linkEdits ? { linkEdits } : {}) };
-  }
-
-  /** Export one project format, optionally referencing a host-owned link base. */
+  // Capture committed presentation before the synchronous serializer owns it.
+  const projectForExport = (options) => prepareProjectExport({ data: model.data, config: runtime.config,
+    state: chartState ? stateSnapshots.serialize(chartState, model.data) : null,
+    tree: model.hasTreePreview ? model.committedTree() : undefined }, options);
   my.exportProject = (options) => projectObject(projectForExport(options));
   my.exportProjectBlob = (options) => projectBlob(projectForExport(options));
 
   /** Restore a project into the mounted chart or mount it directly. */
   my.loadProject = function (snapshot, { base, container: target } = {}) {
-    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
-      throw new TypeError("A project snapshot must be an object.");
-    }
-    if (snapshot.format !== projectFormat || snapshot.version !== projectVersion) {
-      throw new TypeError("Unsupported ClusterMap project snapshot.");
-    }
-    if (!snapshot.data || !snapshot.config) {
-      throw new TypeError("A project snapshot requires data and config.");
-    }
     if (target !== undefined && (!target || target.nodeType !== 1)) throw new TypeError("Project container must be an element.");
     if (!container && !target) throw new Error("A container is required to load a project before mounting.");
     if (container && target && target !== container.node()) throw new TypeError("A mounted chart cannot be moved to another container.");
-    let data = snapshot.data;
-    if (Object.hasOwn(snapshot, "linkEdits")) {
-      if (!isPlainObject(data) || Object.hasOwn(data, "links") ||
-          !(base instanceof CompactLinkStore || base instanceof FactorisedMatches || base instanceof MixedLinkStore)) {
-        throw new TypeError("Project link edits require their original link base.");
-      }
-      data = { ...data, links: base.applyEdits(snapshot.linkEdits) };
-    } else if (base !== undefined) throw new TypeError("Project does not contain link edits for a base.");
-    const candidate = runtime.validateConfiguration(snapshot.config);
-    const prepared = normalizeChartData(data, candidate.tree);
-    const state = snapshot.state ? chartStateFromSnapshot(prepared, snapshot.state) : createChartState(prepared);
-    runtime.validateConfiguration(snapshot.config, prepared.tree);
-    // A project contains the committed groups, including their presentation.
-    // Normal data imports still derive groups, and later structural edits
-    // continue to refresh them when automatic grouping is enabled.
-    const replacement = prepareData(prepared, state, { preserveGroups: Array.isArray(data.groups) });
-    runtime.configure(snapshot.config, prepared.tree);
+    const project = prepareProjectImport(snapshot, runtime.config, { base });
+    // Supplied groups, including an empty list, are authoritative on restore.
+    const replacement = prepareData(project.data, project.state, { preserveGroups: project.preserveGroups });
+    runtime.installConfiguration(project.config);
     if (target) container = select(target).attr("width", "100%").attr("height", "100%");
     installData(replacement);
     // Saved offsets are already expressed at the project's scale. Do not
     // reproject them from the scale of the previously mounted chart.
     runtime.adoptConfiguredScale();
-    container.datum(prepared);
-    hasInitialView = Boolean(snapshot.state);
+    container.datum(project.data);
+    hasInitialView = project.hasState;
     clearHistory(false);
     redraw({ animate: false });
     emitChange({ type: "data.replace" });
     emitChange({ type: "config.change", config: runtime.config });
-    if (snapshot.state && changeListeners.size) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
+    if (project.hasState && changeListeners.size) emitChange({ type: "state.replace", state: stateSnapshots.serialize(chartState, model.data) });
     emitHistoryChange();
     return my;
   };

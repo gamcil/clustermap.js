@@ -152,10 +152,13 @@ function validateConfiguration(options, tree = null) {
   return candidate;
 }
 
-function configure(options, tree = null) {
-  const candidate = validateConfiguration(options, tree);
+// Project preparation validates a complete candidate before installation.
+function installConfiguration(candidate) {
   Object.assign(config, candidate);
   renderedConfig = null;
+}
+function configure(options, tree = null) {
+  installConfiguration(validateConfiguration(options, tree));
 }
 
 const scales = {
@@ -485,6 +488,7 @@ return {
   get renderConfig() { return renderConfig(); },
   configure,
   validateConfiguration,
+  installConfiguration,
   lookup,
   ids,
   locusTextForCluster,

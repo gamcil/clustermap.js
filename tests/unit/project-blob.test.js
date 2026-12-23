@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { projectBlob, projectObject } from "../../src/chart/projectBlob.mjs";
+import { projectBlob, projectObject } from "../../src/chart/project.mjs";
 
 test("chunked project serialization matches JSON and owns its output", async () => {
   const data = { links: Array.from({ length: 1000 }, (_, i) => ({ uid: i, text: `gene ${i}`, identity: i / 1000 })),

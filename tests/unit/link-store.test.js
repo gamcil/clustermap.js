@@ -4,7 +4,7 @@ import { CompactLinkStore, linkStoreFromRecords } from "../../src/data/linkStore
 
 test("object links retain metadata and endpoint shapes through the shared table and edits", async () => {
   const [{ normalizeChartData }, { applyChartOperations }, { projectBlob }] = await Promise.all([
-    import("../../src/data/normalize.mjs"), import("../../src/data/operations.mjs"), import("../../src/chart/projectBlob.mjs"),
+    import("../../src/data/normalize.mjs"), import("../../src/data/operations.mjs"), import("../../src/chart/project.mjs"),
   ]);
   const links = [
     { uid: 1, query: { kind: "gene", geneId: 2, note: { source: "a" } }, target: { uid: "2" },
