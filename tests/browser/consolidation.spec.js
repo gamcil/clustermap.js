@@ -639,6 +639,7 @@ for (const theme of ["light", "dark"]) {
       data.annotationPanels = [{ uid: "heat", type: "heatmap", title: "Heat", columns: ["Value"], values: { a: [1], b: [2], c: [3] } }];
       chart.config({ annotations: { enabled: true } }); chart.data(data);
     });
+    await waitForPaint(page);
     const cell = await page.locator("g.annotationRow rect").first().boundingBox();
     await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2);
     await page.getByRole("button", { name: "Edit annotation panel Heat", exact: true }).click();
@@ -3055,5 +3056,29 @@ test("late plot-control imports cannot reopen feature placement after chart remo
     await expect(page.getByRole("dialog", { name: "Plot settings" })).toBeVisible();
     await page.evaluate(() => chart.destroy());
     await expect(page.locator(".cm-plot-settings-toolbar, .cm-annotation-ui, .cm-feature-move-handle")).toHaveCount(0);
+  } finally { release(); }
+});
+
+test("annotation controls replay the first hover after a delayed import", async ({ page }) => {
+  let release, requested;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const request = new Promise((resolve) => { requested = resolve; });
+  await page.route("**/annotationOverlay.mjs*", async (route) => {
+    requested(route.request().url()); await gate; await route.continue();
+  });
+  try {
+    await page.evaluate(() => {
+      const data = chart.exportProject().data;
+      data.annotationPanels = [{ uid: "heat", type: "heatmap", title: "Heat", columns: ["Value"], values: { a: [1], b: [2], c: [3] } }];
+      chart.config({ annotations: { enabled: true } }); chart.data(data);
+    });
+    const moduleUrl = await request;
+    await waitForPaint(page);
+    const cell = await page.locator("g.annotationRow rect").first().boundingBox();
+    await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2);
+    release();
+    await page.evaluate(async (url) => { await import(url); }, moduleUrl);
+    await waitForPaint(page);
+    await expect(page.getByRole("button", { name: "Edit annotation panel Heat", exact: true })).toBeVisible();
   } finally { release(); }
 });

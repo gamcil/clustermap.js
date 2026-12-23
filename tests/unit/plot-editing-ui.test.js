@@ -15,6 +15,7 @@ class Element extends EventTarget {
   remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this); this.parentElement = null; }
   querySelectorAll(selector) { return this.children.flatMap((child) => [...(selector === child.tagName ? [child] : []), ...child.querySelectorAll(selector)]); }
   closest() { return this.tagName === "button" ? this : null; }
+  contains(node) { return node === this || this.children.some((child) => child.contains(node)); }
   click() { this.onclick?.({ target: this }); }
   getBoundingClientRect() { return { left: 0, top: 0, right: 500, bottom: 300, width: 500, height: 300 }; }
 }
@@ -121,5 +122,23 @@ test("overlay hover claims preserve annotation priority and avoid other open men
   plot.context.onEditMenuOpen();
   assert.equal(plot.hasHover || annotation.hasHover, false);
   assert.equal(f.events.filter(([name]) => name === "hide tree").length, 1);
+  f.ui.dispose();
+});
+
+for (const cancel of [null, "leave", "gesture", "refresh", "surface"]) test(`pending annotation hover is ${cancel ? `cleared by ${cancel}` : "replayed after loading"}`, async () => {
+  const f = fixture(), host = f.host();
+  f.update(host, { annotations: true }); await flush();
+  host.dispatchEvent(Object.assign(new Event("pointermove"), { clientX: 120, clientY: 80, buttons: 0 }));
+  if (cancel === "leave") host.dispatchEvent(new Event("pointerleave"));
+  if (cancel === "gesture") host.dispatchEvent(new Event("pointerdown"));
+  if (cancel === "refresh") f.ui.refresh();
+  if (cancel === "surface") f.update(host, { annotations: true, surface: f.host() });
+  f.loads[0].resolve(); await flush();
+  const moves = f.events.filter(([name]) => name === "move");
+  assert.equal(moves.length, cancel ? 0 : 1);
+  if (!cancel) {
+    assert.equal(moves[0][1].kind, "annotation");
+    assert.deepEqual(moves[0][2], { currentTarget: host, clientX: 120, clientY: 80, buttons: 0 });
+  }
   f.ui.dispose();
 });

@@ -7,6 +7,7 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
   otherMenuOpen, hideTreeActions, load = () => import("../annotations/overlay.mjs") }) {
   let container = null, surface = null, generation = 0;
   let annotationOverlay = null, annotationUiContext = null, annotationUiLoad = null;
+  let annotationPointer = null;
   let plotOverlay = null, plotUiContext = null, plotUiLoad = null, plotUiTrigger = null, plotSettingsToolbar = null;
   let figureControlScene = null, figureControlRows = [], figureControlLabels = new Map();
   let figureControlRegions = {}, figureControlTimer = null, detachFigureHover = () => {}, hideFigureControls = () => {};
@@ -16,6 +17,7 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
     plotUiTrigger = null;
   };
   const onEditMenuOpen = () => {
+    annotationPointer = null;
     hideFigureControls(); hideTreeActions(); plotOverlay?.clearHover(); annotationOverlay?.clearHover();
   };
   const claimEditHover = (owner) => {
@@ -52,6 +54,7 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
   }
   function updateAnnotations(enabled) {
     if (!enabled) {
+      annotationPointer = null;
       annotationUiContext = null;
       annotationOverlay?.dispose(); annotationOverlay = null;
       return;
@@ -70,6 +73,8 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
         })),
         getData, patch: (operations) => chart.patch(operations) });
       annotationOverlay.update(annotationUiContext);
+      if (annotationPointer?.surface === surface) annotationOverlay.move(annotationPointer.event);
+      annotationPointer = null;
     }).catch((error) => {
       if (mounted === generation) console.error("Could not load optional annotation controls", error);
     }).finally(() => { if (annotationUiLoad === pending) annotationUiLoad = null; });
@@ -107,6 +112,9 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
     };
     const hover = (event) => {
       if (mounted !== generation) return;
+      if (annotationUiContext && !annotationOverlay) annotationPointer = !event.buttons && !isBusy() && surface?.contains(event.target) ? {
+        surface, event: { currentTarget: surface, clientX: event.clientX, clientY: event.clientY, buttons: event.buttons },
+      } : null;
       if (event.pointerType === "touch") {
         if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 8) { touchStart = null; reveal(null); }
         return;
@@ -121,6 +129,7 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
     };
     const touch = (event) => {
       if (mounted !== generation) return;
+      annotationPointer = null;
       if (event.pointerType !== "touch" || isOpen() || otherMenuOpen()) return;
       touchStart = { x: event.clientX, y: event.clientY };
       const kind = regionAt(event);
@@ -129,7 +138,11 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
     };
     const touchEnd = () => { touchStart = null; };
     const touchCancel = () => { touchStart = null; reveal(null); };
-    const leave = (event) => { if (event.pointerType !== "touch") hideLater(); };
+    const leave = (event) => {
+      if (mounted !== generation) return;
+      annotationPointer = null;
+      if (event.pointerType !== "touch") hideLater();
+    };
     host.addEventListener("pointermove", hover);
     host.addEventListener("pointerleave", leave);
     host.addEventListener("pointerdown", touch);
@@ -228,6 +241,7 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
     generation++;
     clearPlotUiTrigger();
     annotationUiContext = plotUiContext = null;
+    annotationPointer = null;
     annotationUiLoad = plotUiLoad = null;
     annotationOverlay?.dispose(); annotationOverlay = null;
     plotOverlay?.dispose(); plotOverlay = null;
@@ -241,11 +255,12 @@ export function createPlotEditingUi({ chart, getData, getScene, getPreview, getC
   return {
     get isOpen() { return isOpen(); },
     position,
-    refresh() { annotationOverlay?.refresh(); plotOverlay?.refresh(); },
+    refresh() { annotationPointer = null; annotationOverlay?.refresh(); plotOverlay?.refresh(); },
     dispose,
     placeSequenceFeature(button) { usePlotUi((overlay) => overlay.startFeaturePlacement(button)); },
     update(next) {
       if (container !== next.container) { dispose(); container = next.container; }
+      if (surface !== next.surface) annotationPointer = null;
       surface = next.surface;
       updateAnnotations(next.annotationsEnabled && next.data.clusters?.length);
       plotUiContext = { surface, getScene, getCamera, isBusy, claimEditHover, onEditMenuOpen };
