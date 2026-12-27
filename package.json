@@ -11,6 +11,9 @@
     "./editor": {
       "import": "./dist/editor.mjs"
     },
+    "./editor/controls": {
+      "import": "./dist/editor-controls.mjs"
+    },
     "./editor/data-panel": {
       "import": "./dist/editor-data-panel.mjs"
     },

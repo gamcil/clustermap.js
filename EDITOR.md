@@ -81,7 +81,11 @@ Two independent charts can have different modes and palettes on the same page.
 Host CSS should scope app-owned controls; library rules do not theme arbitrary
 host buttons or scientific SVG content.
 
-Importing `clinker/editor` registers the full editor. The standalone panel
+Importing `clinker/editor` or `clinker/editor/controls` registers the full editor.
+The controls-only entry exports `mountPlotSelectionToolbar` and consumes the
+chart instance supplied by the host; it does not import or re-export core.
+The existing `clinker/editor` entry also re-exports the chart API.
+The standalone panel
 imports register their own elements; styles are bundled with each component,
 so no separate stylesheet or registration call is needed.
 
@@ -90,8 +94,12 @@ so no separate stylesheet or registration call is needed.
 When deploying the editor with a bundled chart:
 
 - Import `{ ClusterMap }` from `clinker/editor` to use the chart and register the editor. The `clinker` entry remains available for chart-only use.
-- Deploy the core bundle, `dist/editor.mjs`, `dist/annotationOverlay.mjs` and
+- If the host already imports core, import controls from `clinker/editor/controls`.
+  For direct browser imports this is `dist/editor-controls.mjs`. A versioned
+  core URL can be used independently; controls need no core URL rewriting.
+- Deploy the core bundle, `dist/editor-controls.mjs`, `dist/annotationOverlay.mjs` and
   the `dist/editor/` chunk directory together. Styles are embedded.
+  Include `dist/editor.mjs` as well when using the combined entry.
 - Map host theme tokens to the `--cm-*` properties above and set the chart's
   UI appearance with `chart.uiAppearance()`.
 
@@ -100,7 +108,7 @@ matching, project workflows, placement and application appearance. No external
 stylesheet service or CSS build dependency is needed.
 
 For the optional in-plot locus batch controls, import
-`mountPlotSelectionToolbar` from `clinker/editor` and call it with the mounted
+`mountPlotSelectionToolbar` from `clinker/editor/controls` (or `clinker/editor`) and call it with the mounted
 chart and a positioned plot container. Pass `{ editor }` as the optional third
 argument to enable its “Edit data…” action. It does not search the document or
 mount an editor. It includes its styles and returns a cleanup function.

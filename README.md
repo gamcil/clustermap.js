@@ -243,6 +243,17 @@ The editor entry exports the chart API and registers the data and appearance
 editor. Use `clinker` for the chart alone or `clinker/editor` for both; the
 chart-only entry does not load editor code or styles.
 
+If the host already imports the chart, use `clinker/editor/controls` to register
+the same editor and import `mountPlotSelectionToolbar` without loading another
+core module. This is useful for hosts that version their browser module URLs.
+
+```js
+import { ClusterMap } from "clinker";
+import { mountPlotSelectionToolbar } from "clinker/editor/controls";
+```
+
+The existing combined entry remains available:
+
 ```js
 import { ClusterMap } from "clinker/editor";
 const chart = ClusterMap();

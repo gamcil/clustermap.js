@@ -65,6 +65,7 @@ const core = {
 const editor = {
   input: {
     editor: "src/editor.js",
+    "editor-controls": "src/editor-controls.js",
     "editor-data-panel": "src/editor/data-panel.js",
     "editor-appearance-panel": "src/editor/appearance-panel.js",
     annotationOverlay: "src/annotations/overlay.mjs",
